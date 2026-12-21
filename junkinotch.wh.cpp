@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.169
+// @version         3.9.0-rc.3-pro.170
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -13,12 +13,12 @@
 
 // ==WindhawkModReadme==
 /*
-# JunkiNotch 3.9.0-rc.3-pro.169
+# JunkiNotch 3.9.0-rc.3-pro.170
 
 Mod C++23 cho Explorer trên Windows 11 x64. Nhấn Ctrl+Alt+S để mở Settings. Tìm phím tắt trong Giới thiệu, Gemini trong Trợ lý và Google Calendar trong Việc cần làm → Lịch và công việc. Settings lưu tùy chỉnh trong kho dữ liệu của mod. Khi giá trị gốc trong Windhawk thay đổi, thiết lập mới được ưu tiên.
 
 - Rê vào dãy chấm ở đáy bảng để hiện Music, Pomodoro, Water, Shelf, To-do, Prayer, Today và Widgets. Lăn trên dock hoặc vùng trống để chuyển trang. Bánh răng mở Settings. Ask và Translate nằm trong Widgets khi bật Assistant. Prayer dùng ước tính MWL theo giờ máy với Weather hoặc WIB cho Jakarta và Bandung. Dùng ‹ › dưới mỗi thẻ để chọn một trong chín widget. Bấm thẻ để mở trang. Today hiển thị thông báo trong ngày, lịch tuần và việc chưa hoàn tất.
-- Pro.169 làm tối nền thẻ Today ở giao diện tối. Khi bật xem trước, thanh gom thông báo ứng dụng trong 500 ms cho thẻ đơn hoặc 1,25 giây sau thẻ cuối của chuỗi, tối đa 2,2 giây từ thẻ đầu. Today hiển thị biểu tượng 22 px và tên ứng dụng khi kết nối Bridge 1.0.169.0 và bật xem trước. Bấm thông báo ứng dụng giữ nguyên danh sách. Lời nhắc nội bộ mở chi tiết. Chọn **+N khác** để xem tiếp hoặc **Xóa** để gỡ lịch sử hôm nay trong JunkiNotch. Lịch tuần chỉ hiển thị ngày. Bấm thẻ công việc để mở To-do. Trong Settings → Notifications có thể bật Today, lịch sử, xem trước và chọn ngày đầu tuần riêng cho Today (mặc định thứ Hai). Tiêu đề, tên và logo ứng dụng chỉ giữ trong bộ nhớ khi bật xem trước.
+- Pro.170 thêm dải kính chuyển từ xanh lá sang xanh dương dưới thông báo ứng dụng khi thanh thu gọn dùng giao diện tối. Khi bật xem trước, thanh gom thông báo ứng dụng trong 500 ms cho thẻ đơn hoặc 1,25 giây sau thẻ cuối của chuỗi, tối đa 2,2 giây từ thẻ đầu. Today hiển thị biểu tượng 22 px và tên ứng dụng khi kết nối Bridge 1.0.169.0 và bật xem trước. Bấm thông báo ứng dụng giữ nguyên danh sách. Lời nhắc nội bộ mở chi tiết. Chọn **+N khác** để xem tiếp hoặc **Xóa** để gỡ lịch sử hôm nay trong JunkiNotch. Lịch tuần chỉ hiển thị ngày. Bấm thẻ công việc để mở To-do. Trong Settings → Notifications có thể bật Today, lịch sử, xem trước và chọn ngày đầu tuần riêng cho Today (mặc định thứ Hai). Tiêu đề, tên và logo ứng dụng chỉ giữ trong bộ nhớ khi bật xem trước.
 - Pomodoro hiển thị tiến trình và tổng thời gian một vòng. Bấm tên pha khi dừng để đổi giữa tập trung và nghỉ ngắn.
 - Music dùng phiên phát SMTC. Lời bài hát và khả năng tua phụ thuộc nguồn phát, dữ liệu lời và thiết lập. LRCLIB có thể nhận thông tin bài hát khi cho phép tra cứu trực tuyến.
 - Trong Music mở rộng, thanh tua nở khi rê chuột và thanh âm lượng trượt ra từ loa. Giảm chuyển động sẽ bỏ hiệu ứng này.
@@ -5968,8 +5968,8 @@ static HttpFetchResult HttpGetHttpsUtf8Ex(
 
     HttpFetchResult res = HttpFetchResult::NetworkUnavailable;
     if (pOpen && pConn && pReq && pSend && pRecv && pQryHdr && pRead && pClose) {
-        HINTERNET_WH hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.169 (Windhawk)", 4, nullptr, nullptr, 0);
-        if (!hSess) hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.169 (Windhawk)", 0, nullptr, nullptr, 0);
+        HINTERNET_WH hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.170 (Windhawk)", 4, nullptr, nullptr, 0);
+        if (!hSess) hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.170 (Windhawk)", 0, nullptr, nullptr, 0);
         if (hSess) {
             if(pTimeouts){
                 const int t=options.lookupTimeout;
@@ -9854,6 +9854,7 @@ struct MaterialResourceCache {
     ComPtr<ID2D1SolidColorBrush> brAmber;
     ComPtr<ID2D1SolidColorBrush> brFocusIndicator;
     ComPtr<ID2D1Bitmap> idleGlow;
+    ComPtr<ID2D1LinearGradientBrush> brNoticeGlass;
     ComPtr<ID2D1LinearGradientBrush> brHostRimGrad;
     ComPtr<ID2D1RadialGradientBrush> liquidReflection;
     ComPtr<ID2D1LinearGradientBrush> mediaArtworkGlow,compactArtworkGlow,lyricFade;
@@ -11947,6 +11948,7 @@ static void ResetMaterialBrushes(MaterialResourceCache& mc) {
     mc.brAmber.Reset();
     mc.brFocusIndicator.Reset();
     mc.idleGlow.Reset();
+    mc.brNoticeGlass.Reset();
     mc.brHostRimGrad.Reset();
     mc.liquidReflection.Reset();
     mc.dockReflection.Reset();mc.dockRim.Reset();for(auto& brush:mc.pomodoroStart)brush.Reset();mc.utilityRim.Reset();mc.taskFace.Reset();mc.actionFace.Reset();mc.glassVeil.Reset();
@@ -17790,6 +17792,46 @@ static ID2D1Bitmap* EnsureWallpaperBackdropBitmap(
 // 4. Material Renderers (Solid / Mica / Acrylic / Liquid Glass)
 // ----------------------------------------------------------------------------
 
+// Drive the underlay with the existing spring, including its closing tail.
+static float NoticeGlassReveal(const JunkiNotchUiController& ui,const MaterialGeometry& g,const MaterialParameters& mp){
+    if(mp.isLight||ui.highContrastActive||!mp.transparencyEnabled||
+       ui.preOsdMode!=JunkiNotchVisualMode::Compact)return 0.f;
+    const bool opening=ui.mode==JunkiNotchVisualMode::OsdToast&&ui.activeOsd.appAlert();
+    const bool closing=ui.mode==JunkiNotchVisualMode::Compact&&ui.noticeClosing&&!ui.reminderClosing;
+    if(!opening&&!closing)return 0.f;
+    const float t=ClampVal((g.h-35.f)/24.f,0.f,1.f);
+    return t*t*(3.f-2.f*t);
+}
+
+// Paint inside the existing body clip. One device brush, no extra HWND or capture.
+static void DrawNoticeGlass(JunkiNotchUiController& ui,const MaterialGeometry& g,float reveal){
+    auto& mc=ui.matCache;
+    auto& brush=mc.brNoticeGlass;
+    if(!brush){
+        const D2D1_GRADIENT_STOP stops[]={
+            {0.f,D2D1::ColorF(0x000000)},{.25f,D2D1::ColorF(0x142f18)},
+            {.50f,D2D1::ColorF(0x0e1f24)},{.75f,D2D1::ColorF(0x08112e)},
+            {1.f,D2D1::ColorF(0x000000)}};
+        ComPtr<ID2D1GradientStopCollection> colors;
+        if(FAILED(ui.rt->CreateGradientStopCollection(stops,ARRAYSIZE(stops),colors.Put()))||!colors)return;
+        const D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES axis={{g.left,0.f},{g.right,0.f}};
+        if(FAILED(ui.rt->CreateLinearGradientBrush(axis,colors.Get(),brush.Put()))||!brush)return;
+    }
+    const float pad=std::min(16.f,g.w*.1f);
+    brush->SetStartPoint({g.left+pad,0.f});
+    brush->SetEndPoint({g.right-pad,0.f});
+    brush->SetOpacity(.99f*reveal);
+    const float seam=g.bottom-6.f*reveal;
+    const float radius=std::min(12.f,g.botR);
+    // The front face casts a narrow contact shadow over the top of the glass.
+    ui.rt->FillRectangle({g.left+pad,seam-3.f,g.right-pad,g.bottom-reveal},brush.Get());
+    auto ink=mc.brScratch.Get();
+    ink->SetColor(D2D1::ColorF(0.f,0.f,0.f,.36f*reveal));
+    ui.rt->FillRectangle({g.left,seam-1.f,g.right,seam+.25f},ink);
+    ink->SetColor(D2D1::ColorF(0.f,0.f,0.f,reveal));
+    ui.rt->FillRoundedRectangle(D2D1::RoundedRect({g.left,g.topY-radius,g.right,seam},radius,radius),ink);
+}
+
 static void DrawShadowIfEnabled(
     JunkiNotchUiController& ui, ID2D1Geometry* bodyGeo, const MaterialGeometry& g, const MaterialParameters& mp) {
 
@@ -17806,6 +17848,7 @@ static void DrawShadowIfEnabled(
         intensity = mp.shadowIntensity;
     }
     if (!drawShadow) return;
+    intensity*=1.f-.95f*NoticeGlassReveal(ui,g,mp);
 
     MaterialResourceCache& mc = ui.matCache;
     const bool darkGlass=mp.theme==JunkiNotchTheme::LiquidGlass&&mp.transparencyEnabled&&!mp.isLight;
@@ -29759,6 +29802,8 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
         mc.brScratch->SetColor(D2D1::ColorF(0.f,0.f,0.f,.985f));
         ui.rt->FillRectangle(fullCanvasRc,mc.brScratch.Get());
     }
+    const float noticeGlass=clipped?NoticeGlassReveal(ui,geom,mp):0.f;
+    if(noticeGlass>0.f)DrawNoticeGlass(ui,geom,noticeGlass);
     ui.pageTiming.Mark(4);
     // Stage 6: Render Unified Foreground Content
     const float cx = geom.cx;
@@ -32610,7 +32655,7 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
     DrawFlowQuickPanel(ui, cfg, geom, mc, fgPal);
 
     // Stage 7: Single Restrained Edge Hairline (borderless Dark Solid, razor directional rim on Glass)
-    if (geom.h >= 16.0f && mp.borderAlpha > 0.005f) {
+    if (noticeGlass<.999f && geom.h >= 16.0f && mp.borderAlpha > 0.005f) {
         if (ID2D1PathGeometry* rimGeo = GetCachedRimGeometry(ui, geom)) {
             const float edgeOpen=mp.transparencyEnabled&&!mp.isLight?ClampVal((geom.h-58.f)/114.f,0.f,1.f):0.f;
             float strokeW = (activeTheme == JunkiNotchTheme::LiquidGlass) ? .58f-.27f*edgeOpen : .72f;
@@ -33963,7 +34008,7 @@ struct View : SettingsUI::SettingsBase {
   fill(25,66,8,8,accent,4);fill(27,68,4,4,RGB(16,21,32),2);
   for(int j=0;j<3;++j)fill(36+4*j,67-(j%2)*2,2,6+(j%2)*4,white,1);
   txt(62,51,114,20,L"JunkiNotch",13,white,500);
-  fill(63,78,6,6,accent,3);txt(74,72,102,18,L"Pro.169",11,accent);
+  fill(63,78,6,6,accent,3);txt(74,72,102,18,L"Pro.170",11,accent);
   fill(18,103,156,1,RGB(42,42,44));
   fill(10,nav(page),172,30,RGB(42,42,45),8);
   for(int i:{0,1,2,3,4,14,5,6,7,8,9,10,11,12,13}){
@@ -34592,7 +34637,7 @@ struct View : SettingsUI::SettingsBase {
    toggle(L"notifications.enableBrightnessOsd",tr(L"Brightness",L"Độ sáng"));toggle(L"notifications.enableCapsLockOsd",L"Caps Lock");toggle(L"microphone.enableMuteOsd",tr(L"Microphone",L"Micrô"));
    section(tr(L"Popups",L"Thông báo"));toggle(L"notifications.enablePowerOsd",tr(L"Battery",L"Pin"));toggle(L"network.showStatusOsd",L"Wi-Fi");toggle(L"bluetooth.showConnectionOsd",L"Bluetooth");break;
   case 13:
-   section(L"Windhawk");row(L"JunkiNotch",L"Pro.169");
+   section(L"Windhawk");row(L"JunkiNotch",L"Pro.170");
    link(tr(L"Keyboard shortcuts",L"Phím tắt"),1);
    options(L"general.language",tr(L"Language",L"Ngôn ngữ"),tr(L"JunkiNotch and settings",L"JunkiNotch và cài đặt"),{{L"auto",tr(L"System",L"Hệ thống")},{L"vi",L"Tiếng Việt"},{L"en",L"English"}});
    break;

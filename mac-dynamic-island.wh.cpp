@@ -2,7 +2,7 @@
 // @id              mac-dynamic-island
 // @name            MacBook Dynamic Island
 // @description     MacBook-style Dynamic Island for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.159
+// @version         3.9.0-rc.3-pro.160
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -13,7 +13,7 @@
 
 // ==WindhawkModReadme==
 /*
-# MacBook Dynamic Island 3.9.0-rc.3-pro.159
+# MacBook Dynamic Island 3.9.0-rc.3-pro.160
 
 Mod C++23 cho Explorer trên Windows 11 x64. Nhấn Ctrl+Alt+S để mở Settings. Tìm phím tắt trong Giới thiệu, Gemini trong Trợ lý và Google Calendar trong Việc cần làm → Lịch và công việc. Settings lưu tùy chỉnh trong kho dữ liệu của mod. Khi giá trị gốc trong Windhawk thay đổi, thiết lập mới được ưu tiên.
 
@@ -21,6 +21,7 @@ Mod C++23 cho Explorer trên Windows 11 x64. Nhấn Ctrl+Alt+S để mở Settin
 - Pomodoro hiển thị tiến trình và tổng thời gian một vòng. Bấm tên pha khi dừng để đổi giữa tập trung và nghỉ ngắn.
 - Music dùng phiên phát SMTC. Lời bài hát và khả năng tua phụ thuộc nguồn phát, dữ liệu lời và thiết lập. LRCLIB có thể nhận thông tin bài hát khi cho phép tra cứu trực tuyến.
 - Trong Music mở rộng, thanh tua nở khi rê chuột và thanh âm lượng trượt ra từ loa. Giảm chuyển động sẽ bỏ hiệu ứng này.
+- Pro.160 làm các đoạn Pomodoro cùng giãn hoặc thu khi đổi vòng. Chấm sáng bám theo mép màu khi quay về vòng trước. Chế độ giảm chuyển động chuyển ngay.
 - Pro.159 cho chọn vòng trên thanh Pomodoro. Bấm số hoặc đoạn dài để tập trung, đoạn ngắn giữa hai vòng để nghỉ ngắn và Long để nghỉ dài. Đổi đoạn khi đang chạy sẽ đếm lại ngay. Khi tạm dừng, đoạn mới trở về trạng thái sẵn sàng.
 - Pro.158 giảm nhẹ quầng sáng Long break và tăng độ đậm chữ Resume tiếng Anh.
 - Pro.157 làm dịu mép ngoài vòng nghỉ dài và căn chữ Resume trong Pomodoro.
@@ -5942,8 +5943,8 @@ static HttpFetchResult HttpGetHttpsUtf8Ex(
 
     HttpFetchResult res = HttpFetchResult::NetworkUnavailable;
     if (pOpen && pConn && pReq && pSend && pRecv && pQryHdr && pRead && pClose) {
-        HINTERNET_WH hSess = pOpen(L"MacDynamicIsland/3.9.0-rc.3-pro.159 (Windhawk)", 4, nullptr, nullptr, 0);
-        if (!hSess) hSess = pOpen(L"MacDynamicIsland/3.9.0-rc.3-pro.159 (Windhawk)", 0, nullptr, nullptr, 0);
+        HINTERNET_WH hSess = pOpen(L"MacDynamicIsland/3.9.0-rc.3-pro.160 (Windhawk)", 4, nullptr, nullptr, 0);
+        if (!hSess) hSess = pOpen(L"MacDynamicIsland/3.9.0-rc.3-pro.160 (Windhawk)", 0, nullptr, nullptr, 0);
         if (hSess) {
             if(pTimeouts){
                 const int t=options.lookupTimeout;
@@ -11112,7 +11113,45 @@ struct IslandUiController {
     static constexpr int pomoFirst = 600; // Alternating focus and rest segments.
     static bool IsPomoSegment(int id){return id>=pomoFirst && id<pomoFirst+16;}
     float pomoHot[16]{};
-    ULONGLONG pomoReturnStart=0;
+    // Animate visual coverage separately from the countdown and session history.
+    struct PomoFill {
+        struct Segment { float value=0,velocity=0; };
+        Segment segments[16]{};
+        int count=0,selected=0;
+        ULONGLONG last=0,until=0;
+        void stop(){until=0;}
+        bool advance(ULONGLONG now){
+            if(!until)return false;
+            if(now>=until){stop();return false;}
+            if(now<=last)return true;
+            // Exact critically damped step. A new click retains the current velocity.
+            constexpr float rate=6.9f;
+            const float dt=float(now-last)*.001f, decay=std::exp(-rate*dt);
+            last=now;
+            for(int i=0;i<count;++i){
+                auto& part=segments[i];
+                const float target=i<selected?1.f:0.f;
+                const float delta=part.value-target;
+                const float slope=part.velocity+rate*delta;
+                part.value=ClampVal(target+(delta+slope*dt)*decay,0.f,1.f);
+                part.velocity=(part.velocity-rate*slope*dt)*decay;
+            }
+            return true;
+        }
+        void select(int total,int old,int next,float elapsed,ULONGLONG now,bool reduced){
+            if(reduced){stop();return;}
+            if(!advance(now)||count!=2*total||selected!=old){
+                count=2*total;
+                for(int i=0;i<count;++i)segments[i]={i<old?1.f:i==old?elapsed:0.f,0.f};
+            }
+            selected=next;
+            last=now;
+            until=now+1050;
+        }
+        float coverage(int i,float normal)const{
+            return until?std::max(segments[i].value,i==selected?normal:0.f):normal;
+        }
+    } pomoFill;
     bool pomoTrackMoving=false;
     int timerPresetSec = 25 * 60;
     int timerRemainingSec = 25 * 60;
@@ -14222,7 +14261,7 @@ static int CurrentPomoRound(const IslandUiController& ui,int total){
 static void AdvancePomodoroPhase(IslandUiController& ui, const ModSettings& cfg, bool autoStartNext) {
     const int total=std::max(2,cfg.pomodoroCyclesBeforeLong);
     const int round=CurrentPomoRound(ui,total);
-    ui.pomoReturnStart=0;
+    ui.pomoFill.stop();
     ui.timerSelectedRound=ui.timerPhase==0?round:round%total+1;
     if (ui.timerPhase == 0) {
         ui.timerCompletedCycles++;
@@ -28473,11 +28512,13 @@ static void DrawUtility(UiDrawCtx& c,float l,float t,const HwState& hw,float sli
         const float longW=18.f;
         const float shortHit=total>5?7.f:10.f;
         const float split=restX+restW*.5f-shortHit*.5f;
-        const auto now=GetTickCount64();
-        const float back=u.pomoReturnStart?ClampVal(1.f-float(now-u.pomoReturnStart)/600.f,0.f,1.f):0.f;
-        const float elapsed=std::max(1.f-progress,back*(.55f+.45f*back));
+        const int selected=2*(round-1)+(phaseId!=0);
+        const bool animating=u.pomoFill.until&&u.pomoFill.count==2*total&&u.pomoFill.selected==selected;
+        const float elapsed=1.f-progress;
+        const float head=animating?u.pomoFill.coverage(selected,elapsed):elapsed;
         auto segment=[&](int index,float x,float w,float fill,float left,float right){
             const bool rest=index%2;
+            if(animating)fill=u.pomoFill.coverage(index,fill);
             const auto r=rect(x,95,w,6);
             const auto pill=D2D1::RoundedRect(r,3,3);
             auto color=c.pal.textPrimary;
@@ -28486,7 +28527,7 @@ static void DrawUtility(UiDrawCtx& c,float l,float t,const HwState& hw,float sli
             scratch->SetColor(color);
             c.rt->FillRoundedRectangle(pill,scratch);
             if(fill>0.f){
-                const float fw=std::min(w,std::max(1.f,w*fill));
+                const float fw=std::min(w,std::max(6.f,w*fill));
                 ID2D1Brush* brush=accent;
                 if(!u.highContrastActive){
                     if(rest&&index<2*total-1){
@@ -28525,10 +28566,10 @@ static void DrawUtility(UiDrawCtx& c,float l,float t,const HwState& hw,float sli
         }
         segment(2*total-1,longX,longW,phaseId==2?elapsed:0.f,longX-1,362.f+align);
         textAt(336+align,105,28,vi?L"Dài":L"Long",1,true,phaseId==2?primary:muted);
-        if(u.timerRunning||paused){
+        if(u.timerRunning||paused||(animating&&head>0.f)){
             const float base=188.f+align+(round-1)*slot;
-            const float marker=phaseId==2?longX+longW*elapsed:
-                phaseId==1?base+restX+restW*elapsed:base+width*elapsed;
+            const float marker=phaseId==2?longX+longW*head:
+                phaseId==1?base+restX+restW*head:base+width*head;
 
             const D2D1_POINT_2F pt={l+marker,t+98.f};
             if(!u.highContrastActive){
@@ -33548,7 +33589,7 @@ struct View : SettingsUI::SettingsBase {
   fill(25,66,8,8,accent,4);fill(27,68,4,4,RGB(16,21,32),2);
   for(int j=0;j<3;++j)fill(36+4*j,67-(j%2)*2,2,6+(j%2)*4,white,1);
   txt(62,51,114,20,L"Dynamic Island",13,white,500);
-  fill(63,78,6,6,accent,3);txt(74,72,102,18,L"Pro.159",11,accent);
+  fill(63,78,6,6,accent,3);txt(74,72,102,18,L"Pro.160",11,accent);
   fill(18,103,156,1,RGB(42,42,44));
   fill(10,nav(page),172,30,RGB(42,42,45),8);
   for(int i:{0,1,2,3,4,14,5,6,7,8,9,10,11,12,13}){
@@ -34157,7 +34198,7 @@ struct View : SettingsUI::SettingsBase {
    toggle(L"notifications.enableBrightnessOsd",tr(L"Brightness",L"Độ sáng"));toggle(L"notifications.enableCapsLockOsd",L"Caps Lock");toggle(L"microphone.enableMuteOsd",tr(L"Microphone",L"Micrô"));
    section(tr(L"Popups",L"Thông báo"));toggle(L"notifications.enablePowerOsd",tr(L"Battery",L"Pin"));toggle(L"network.showStatusOsd",L"Wi-Fi");toggle(L"bluetooth.showConnectionOsd",L"Bluetooth");break;
   case 13:
-   section(L"Windhawk");row(L"MacBook Dynamic Island",L"Pro.159");
+   section(L"Windhawk");row(L"MacBook Dynamic Island",L"Pro.160");
    link(tr(L"Keyboard shortcuts",L"Phím tắt"),1);
    options(L"general.language",tr(L"Language",L"Ngôn ngữ"),tr(L"Island and settings",L"Island và cài đặt"),{{L"auto",tr(L"System",L"Hệ thống")},{L"vi",L"Tiếng Việt"},{L"en",L"English"}});
    break;
@@ -34778,6 +34819,9 @@ static void HandleClickAction(IslandUiController& ui, const HitRegion& hit, floa
             const int old=ui.pomodoroMode?2*(CurrentPomoRound(ui,count)-1)+(ui.timerPhase!=0):0;
             if(ui.pomodoroMode&&old==slot)return;
             const auto now=GetTickCount64();
+            const int duration=GetPomodoroPhaseDurationSec(ui.timerPhase,cfg);
+            const float elapsed=ui.pomodoroMode?ClampVal(1.f-float(ui.timerRemainingSec)/duration,0.f,1.f):0.f;
+            ui.pomoFill.select(count,old,slot,elapsed,now,IsReducedMotionActive(cfg));
             ui.pomodoroMode=true;
             ui.timeSubTab=1;
             ui.timerSelectedRound=round;
@@ -34788,7 +34832,6 @@ static void HandleClickAction(IslandUiController& ui, const HitRegion& hit, floa
             ui.timerLastTickMs=now;
             ui.timerMonoStartMs=ui.timerRunning?now:0;
             ui.timerDeadlineUtc100Ns=ui.timerRunning?GetCurrentUtc100Ns()+ui.timerRemainingMs*10000ULL:0;
-            ui.pomoReturnStart=ui.timerRunning&&slot<old&&!IsReducedMotionActive(cfg)?now:0;
             SaveUiTimerState(ui);
             return;
         }
@@ -35618,7 +35661,7 @@ static void HandleClickAction(IslandUiController& ui, const HitRegion& hit, floa
             break;
         }
         case HitId::TimerReset:
-            ui.pomoReturnStart=0;
+            ui.pomoFill.stop();
             ui.timerRunning = false;
             ui.timerCompleted = false;
             ui.timerCancelled = false;
@@ -36798,8 +36841,8 @@ static void StepAllAnimations(IslandUiController& ui, bool forceRender = false) 
         value=next;
         ui.pomoTrackMoving|=value!=target;
     }
-    if(!pomoMain||reduceIcons||!ui.timerRunning||nowTick-ui.pomoReturnStart>=600)ui.pomoReturnStart=0;
-    ui.pomoTrackMoving|=ui.pomoReturnStart!=0;
+    if(!pomoMain||reduceIcons||ui.pomoFill.count!=2*cfg.pomodoroCyclesBeforeLong)ui.pomoFill.stop();
+    ui.pomoTrackMoving|=ui.pomoFill.advance(nowTick);
     ui.renderDirty|=trackWasMoving||ui.pomoTrackMoving;
     const float pomoDest=!pomoMain||reduceIcons?1.f:
         ui.pressedId==HitId::PanelAction&&ui.pressedParam==10?.90f:

@@ -115,7 +115,8 @@ struct NextToast {
  unsigned session;
  ~NextToast(){
   if(session!=epoch||!connected)return;
-  if(!SetTimer(window,168,950,nullptr)){busy=false;pending.clear();}
+  // Resume on the STA after this coroutine unwinds. Only the overlay groups banners.
+  if(!PostMessageW(window,WM_APP+4,session,0)){busy=false;pending.clear();}
  }
 };
 struct AppPacket168 { AppPacket148 event; wchar_t app[171]; };
@@ -182,7 +183,7 @@ static void drain(){
  }
 }
 static void stop(){
- ++epoch;KillTimer(window,168);busy=false;pending.clear();
+ ++epoch;busy=false;pending.clear();
  if(connected){try{listener.NotificationChanged(token);}catch(...){}connected=false;}
  listener=nullptr;
 }
@@ -223,8 +224,8 @@ static LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM w,LPARAM l){
   EnableWindow(GetDlgItem(h,1),TRUE);
   if(w&&listener)subscribe();else label(L"Access unavailable. Check Windows notification access.");
   return 0;
- case WM_TIMER:
-  if(w==168){KillTimer(h,168);busy=false;drain();}
+ case WM_APP+4:
+  if(w==epoch&&connected){busy=false;drain();}
   return 0;
  case WM_APP+2:
   if(connected)try{

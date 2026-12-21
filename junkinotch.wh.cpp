@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.168
+// @version         3.9.0-rc.3-pro.169
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -13,12 +13,12 @@
 
 // ==WindhawkModReadme==
 /*
-# JunkiNotch 3.9.0-rc.3-pro.168
+# JunkiNotch 3.9.0-rc.3-pro.169
 
 Mod C++23 cho Explorer trên Windows 11 x64. Nhấn Ctrl+Alt+S để mở Settings. Tìm phím tắt trong Giới thiệu, Gemini trong Trợ lý và Google Calendar trong Việc cần làm → Lịch và công việc. Settings lưu tùy chỉnh trong kho dữ liệu của mod. Khi giá trị gốc trong Windhawk thay đổi, thiết lập mới được ưu tiên.
 
 - Rê vào dãy chấm ở đáy bảng để hiện Music, Pomodoro, Water, Shelf, To-do, Prayer, Today và Widgets. Lăn trên dock hoặc vùng trống để chuyển trang. Bánh răng mở Settings. Ask và Translate nằm trong Widgets khi bật Assistant. Prayer dùng ước tính MWL theo giờ máy với Weather hoặc WIB cho Jakarta và Bandung. Dùng ‹ › dưới mỗi thẻ để chọn một trong chín widget. Bấm thẻ để mở trang. Today hiển thị thông báo trong ngày, lịch tuần và việc chưa hoàn tất.
-- Pro.168 hiển thị biểu tượng 22 px và tên ứng dụng khi kết nối Bridge 1.0.168.0 và bật xem trước. Bấm thông báo ứng dụng giữ nguyên danh sách. Lời nhắc nội bộ mở chi tiết. Chọn **+N khác** để xem tiếp hoặc **Xóa** để gỡ lịch sử hôm nay trong JunkiNotch. Lịch tuần chỉ hiển thị ngày. Bấm thẻ công việc để mở To-do. Trong Settings → Notifications có thể bật Today, lịch sử, xem trước và chọn ngày đầu tuần riêng cho Today (mặc định thứ Hai). Tiêu đề, tên và logo ứng dụng chỉ giữ trong bộ nhớ khi bật xem trước.
+- Pro.169 làm tối nền thẻ Today ở giao diện tối. Khi bật xem trước, thanh gom thông báo ứng dụng trong 500 ms cho thẻ đơn hoặc 1,25 giây sau thẻ cuối của chuỗi, tối đa 2,2 giây từ thẻ đầu. Today hiển thị biểu tượng 22 px và tên ứng dụng khi kết nối Bridge 1.0.169.0 và bật xem trước. Bấm thông báo ứng dụng giữ nguyên danh sách. Lời nhắc nội bộ mở chi tiết. Chọn **+N khác** để xem tiếp hoặc **Xóa** để gỡ lịch sử hôm nay trong JunkiNotch. Lịch tuần chỉ hiển thị ngày. Bấm thẻ công việc để mở To-do. Trong Settings → Notifications có thể bật Today, lịch sử, xem trước và chọn ngày đầu tuần riêng cho Today (mặc định thứ Hai). Tiêu đề, tên và logo ứng dụng chỉ giữ trong bộ nhớ khi bật xem trước.
 - Pomodoro hiển thị tiến trình và tổng thời gian một vòng. Bấm tên pha khi dừng để đổi giữa tập trung và nghỉ ngắn.
 - Music dùng phiên phát SMTC. Lời bài hát và khả năng tua phụ thuộc nguồn phát, dữ liệu lời và thiết lập. LRCLIB có thể nhận thông tin bài hát khi cho phép tra cứu trực tuyến.
 - Trong Music mở rộng, thanh tua nở khi rê chuột và thanh âm lượng trượt ra từ loa. Giảm chuyển động sẽ bỏ hiệu ứng này.
@@ -5968,8 +5968,8 @@ static HttpFetchResult HttpGetHttpsUtf8Ex(
 
     HttpFetchResult res = HttpFetchResult::NetworkUnavailable;
     if (pOpen && pConn && pReq && pSend && pRecv && pQryHdr && pRead && pClose) {
-        HINTERNET_WH hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.168 (Windhawk)", 4, nullptr, nullptr, 0);
-        if (!hSess) hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.168 (Windhawk)", 0, nullptr, nullptr, 0);
+        HINTERNET_WH hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.169 (Windhawk)", 4, nullptr, nullptr, 0);
+        if (!hSess) hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.169 (Windhawk)", 0, nullptr, nullptr, 0);
         if (hSess) {
             if(pTimeouts){
                 const int t=options.lookupTimeout;
@@ -11162,9 +11162,10 @@ struct JunkiNotchUiController {
         OsdEvent latest{};
         ULONGLONG first=0,due=0;
         UINT add(OsdEvent ev,ULONGLONG now){
-            if(!due)first=now;
+            const bool grouped=due!=0;
+            if(!grouped)first=now;
             latest=std::move(ev);latest.historyHandled=true;
-            due=std::min(now+1400ULL,first+3600ULL);
+            due=std::min(now+(grouped?1250ULL:500ULL),first+2200ULL);
             return now>=due?1u:UINT(due-now);
         }
         void clear(){latest={};first=due=0;}
@@ -28533,7 +28534,12 @@ static void DrawUtility(UiDrawCtx& c,float l,float t,const HwState& hw,float sli
                 const float y=60.f+38*row;
                 const float height=selected>=0?72.f:34.f;
                 auto hot=hit(700+row,36,y,174,height);
-                paint(32,y,178,height,10,hot?.11f:.058f);
+                if(light)paint(32,y,178,height,10,hot?.11f:.058f);
+                else{
+                    // Keep the card close to charcoal even on bright glass.
+                    ink->SetColor(D2D1::ColorF(hot?0x1d1d1d:0x0f0f0f,.99f));
+                    c.rt->FillRoundedRectangle(D2D1::RoundedRect(rect(32,y,178,height),10,10),ink);
+                }
                 const auto mins=(now>e.utc100Ns?now-e.utc100Ns:0)/600000000ULL;
                 std::wstring age=mins>=60?num(int(mins/60))+L"h":mins?num(int(mins))+L"m":vi?L"vừa":L"now";
                 bool app=preview&&c.cfg.islandAlerts&&e.preview;
@@ -33957,7 +33963,7 @@ struct View : SettingsUI::SettingsBase {
   fill(25,66,8,8,accent,4);fill(27,68,4,4,RGB(16,21,32),2);
   for(int j=0;j<3;++j)fill(36+4*j,67-(j%2)*2,2,6+(j%2)*4,white,1);
   txt(62,51,114,20,L"JunkiNotch",13,white,500);
-  fill(63,78,6,6,accent,3);txt(74,72,102,18,L"Pro.168",11,accent);
+  fill(63,78,6,6,accent,3);txt(74,72,102,18,L"Pro.169",11,accent);
   fill(18,103,156,1,RGB(42,42,44));
   fill(10,nav(page),172,30,RGB(42,42,45),8);
   for(int i:{0,1,2,3,4,14,5,6,7,8,9,10,11,12,13}){
@@ -34554,7 +34560,7 @@ struct View : SettingsUI::SettingsBase {
    txt(291,y+13,100,17,tr(L"Today",L"Hôm nay"),11,white,600);
    for(int i=0;i<2;i++){
     int top=y+35+i*29;
-    fill(292,top,137,26,RGB(18,18,19),8);fill(297,top+5,17,17,i?RGB(48,209,88):RGB(10,132,255),4);
+    fill(292,top,137,26,RGB(15,15,15),8);fill(297,top+5,17,17,i?RGB(48,209,88):RGB(10,132,255),4);
     fill(317,top+7,41,3,white,1);fill(317,top+16,67,2,gray,1);
     fill(407,top+6,14,2,gray,1);
    }
@@ -34586,7 +34592,7 @@ struct View : SettingsUI::SettingsBase {
    toggle(L"notifications.enableBrightnessOsd",tr(L"Brightness",L"Độ sáng"));toggle(L"notifications.enableCapsLockOsd",L"Caps Lock");toggle(L"microphone.enableMuteOsd",tr(L"Microphone",L"Micrô"));
    section(tr(L"Popups",L"Thông báo"));toggle(L"notifications.enablePowerOsd",tr(L"Battery",L"Pin"));toggle(L"network.showStatusOsd",L"Wi-Fi");toggle(L"bluetooth.showConnectionOsd",L"Bluetooth");break;
   case 13:
-   section(L"Windhawk");row(L"JunkiNotch",L"Pro.168");
+   section(L"Windhawk");row(L"JunkiNotch",L"Pro.169");
    link(tr(L"Keyboard shortcuts",L"Phím tắt"),1);
    options(L"general.language",tr(L"Language",L"Ngôn ngữ"),tr(L"JunkiNotch and settings",L"JunkiNotch và cài đặt"),{{L"auto",tr(L"System",L"Hệ thống")},{L"vi",L"Tiếng Việt"},{L"en",L"English"}});
    break;
@@ -36827,7 +36833,7 @@ static void AdvanceJunkiNotchShape(JunkiNotchUiController& ui,const ModSettings&
     if(notice||ui.noticeClosing){
         // Small crest on reveal, near-critical damping during the longer closing tail.
         const bool local=notice?ui.activeOsd.localAlert():ui.reminderClosing;
-        const float rate=notice?(local?12.4f:10.4f):(local?13.9f:13.45f);
+        const float rate=notice?(local?12.4f:9.6f):(local?13.9f:12.3f);
         const float damping=notice?(local?.79f:.77f):(local?.99f:.99f);
         advance(ui.spW,rate,damping);advance(ui.spH,rate,damping);
     }else{

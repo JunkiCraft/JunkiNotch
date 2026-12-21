@@ -2,7 +2,7 @@
 // @id              mac-dynamic-island
 // @name            MacBook Dynamic Island
 // @description     MacBook-style Dynamic Island for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.164
+// @version         3.9.0-rc.3-pro.165
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -13,7 +13,7 @@
 
 // ==WindhawkModReadme==
 /*
-# MacBook Dynamic Island 3.9.0-rc.3-pro.164
+# MacBook Dynamic Island 3.9.0-rc.3-pro.165
 
 Mod C++23 cho Explorer trên Windows 11 x64. Nhấn Ctrl+Alt+S để mở Settings. Tìm phím tắt trong Giới thiệu, Gemini trong Trợ lý và Google Calendar trong Việc cần làm → Lịch và công việc. Settings lưu tùy chỉnh trong kho dữ liệu của mod. Khi giá trị gốc trong Windhawk thay đổi, thiết lập mới được ưu tiên.
 
@@ -21,7 +21,7 @@ Mod C++23 cho Explorer trên Windows 11 x64. Nhấn Ctrl+Alt+S để mở Settin
 - Pomodoro hiển thị tiến trình và tổng thời gian một vòng. Bấm tên pha khi dừng để đổi giữa tập trung và nghỉ ngắn.
 - Music dùng phiên phát SMTC. Lời bài hát và khả năng tua phụ thuộc nguồn phát, dữ liệu lời và thiết lập. LRCLIB có thể nhận thông tin bài hát khi cho phép tra cứu trực tuyến.
 - Trong Music mở rộng, thanh tua nở khi rê chuột và thanh âm lượng trượt ra từ loa. Giảm chuyển động sẽ bỏ hiệu ứng này.
-- Pro.164 giúp quầng sáng trên Shelf bám sát con trỏ hơn. Khi thả tệp, ba vòng sáng lan rõ hơn và thẻ hiện nhanh hơn. Khi rê chuột trên thẻ chỉ còn nút ×.
+- Pro.165 giữ quầng sáng theo con trỏ trên Shelf. Khi thả tệp, sóng lan từ đáy khay, nhạt dần về phía trên. Khi rê chuột trên thẻ chỉ còn nút ×.
 - Pro.162 thêm Chọn (Select) trên Shelf. Bấm các thẻ rồi chọn Gỡ (Remove) để gỡ khỏi Shelf hoặc Xong (Done) để bỏ chọn. Tệp gốc được giữ nguyên. Bấm tiêu đề Shelf hoặc Clipboard để đổi chế độ khi Clipboard được bật.
 - Pro.161 mở Shelf khi kéo tệp vào, sau đó hiện thẻ có tên và dung lượng tệp. Rê chuột lên thẻ để gỡ khỏi Shelf. Kéo ra để hủy. Chế độ giảm chuyển động giữ mũi tên đứng yên.
 - Pro.160 làm các đoạn Pomodoro cùng giãn hoặc thu khi đổi vòng. Chấm sáng bám theo mép màu khi quay về vòng trước. Chế độ giảm chuyển động chuyển ngay.
@@ -5959,8 +5959,8 @@ static HttpFetchResult HttpGetHttpsUtf8Ex(
 
     HttpFetchResult res = HttpFetchResult::NetworkUnavailable;
     if (pOpen && pConn && pReq && pSend && pRecv && pQryHdr && pRead && pClose) {
-        HINTERNET_WH hSess = pOpen(L"MacDynamicIsland/3.9.0-rc.3-pro.164 (Windhawk)", 4, nullptr, nullptr, 0);
-        if (!hSess) hSess = pOpen(L"MacDynamicIsland/3.9.0-rc.3-pro.164 (Windhawk)", 0, nullptr, nullptr, 0);
+        HINTERNET_WH hSess = pOpen(L"MacDynamicIsland/3.9.0-rc.3-pro.165 (Windhawk)", 4, nullptr, nullptr, 0);
+        if (!hSess) hSess = pOpen(L"MacDynamicIsland/3.9.0-rc.3-pro.165 (Windhawk)", 0, nullptr, nullptr, 0);
         if (hSess) {
             if(pTimeouts){
                 const int t=options.lookupTimeout;
@@ -11479,12 +11479,25 @@ struct IslandUiController {
     ComPtr<ID2D1RadialGradientBrush> pomoHalo[3];
     ComPtr<ID2D1RadialGradientBrush> shelfLight;
     ComPtr<ID2D1Layer> shelfFade;
-    D2D1_POINT_2F shelfRipple{200,159};
+    ComPtr<ID2D1LinearGradientBrush> shelfWave;
+    ComPtr<ID2D1RadialGradientBrush> shelfBloom;
+    D2D1_POINT_2F shelfRipple{200,162};
     D2D1_POINT_2F shelfGlow{200,94},shelfGlowLead{200,94};
     static float ShelfRingAlpha(int band,float age){
         const float p=ClampVal(age/610.f,0.f,1.f);
         const float strength=(1.f-.51f*p)*(1.f-DockReveal((age-470.f)/140.f));
-        return strength*(band==0?.245f:band>0?.128f:.079f);
+        const float opacity=band==0?.245f:band==1?.136f:band==-1?.118f:band==2?.054f:.043f;
+        return strength*opacity;
+    }
+    static float ShelfWaveRadius(float age){
+        const float ms=ClampVal(age,0.f,610.f);
+        return 13.f+ms*(.596f-.00024f*ms);
+    }
+    static float ShelfWaveEnvelope(float y){
+        return DockReveal((y-42.f)/118.f);
+    }
+    static float ShelfWaveBandOffset(int band){
+        return band==0?0.f:band==1?12.5f:band==-1?-12.5f:band==2?23.5f:-23.5f;
     }
     static float ShelfCardPhase(float age){
         // Let the leading wave appear before the card settles into place.
@@ -11922,6 +11935,8 @@ static void DestroyRenderSurface(IslandUiController& ui) {
     for(auto& brush:ui.pomoSweep)brush.Reset();
     for(auto& brush:ui.pomoHalo)brush.Reset();
     ui.shelfLight.Reset();
+    ui.shelfWave.Reset();
+    ui.shelfBloom.Reset();
     ui.shelfFade.Reset();
     ui.reminderGradient.Reset();ui.noticeSwap.clear();ui.noticeBitmap.Reset();ui.noticePixels.reset();
     ui.rt.Reset();
@@ -28901,18 +28916,48 @@ static void DrawUtility(UiDrawCtx& c,float l,float t,const HwState& hw,float sli
                 c.rt->PopLayer();
             }
             if(age<610.f&&!u.highContrastActive){
-                const float p=age/610.f;
-                const float radius=11.f+age*(.59f-.12f*p);
-                c.rt->PushAxisAlignedClip(rect(0,45,396,115),D2D1_ANTIALIAS_MODE_ALIASED);
-                for(int j=-1;j<=1;++j){
-                    const float r=radius+float(j)*13.f;
-                    if(r<7.f)continue;
-                    auto ink=c.pal.textPrimary;
-                    ink.a*=u.ShelfRingAlpha(j,age);
-                    sb->SetColor(ink);
-                    c.rt->DrawEllipse(D2D1::Ellipse({l+u.shelfRipple.x,t+u.shelfRipple.y},r,r),sb,13.f);
+                // The island body already clips the lower corners. Fade the crest
+                // towards the header instead of cutting it off at the tray edge.
+                if(!u.shelfWave){
+                    D2D1_GRADIENT_STOP stops[7]{};
+                    for(int k=0;k<7;k++){
+                        const float v=k/6.f;
+                        stops[k]={v,D2D1::ColorF(1.f,1.f,1.f,u.ShelfWaveEnvelope(42.f+118.f*v))};
+                    }
+                    ComPtr<ID2D1GradientStopCollection> palette;
+                    if(SUCCEEDED(c.rt->CreateGradientStopCollection(stops,7,palette.Put())))
+                        c.rt->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties({l,t+42},{l,t+160}),
+                            palette.Get(),u.shelfWave.Put());
                 }
-                c.rt->PopAxisAlignedClip();
+                if(!u.shelfBloom&&!c.pal.isLight){
+                    const D2D1_GRADIENT_STOP stops[]={
+                        {0,D2D1::ColorF(.33f,.55f,1.f,.20f)},
+                        {.48f,D2D1::ColorF(.28f,.49f,1.f,.105f)},
+                        {1,D2D1::ColorF(.24f,.43f,1.f,0.f)}};
+                    ComPtr<ID2D1GradientStopCollection> palette;
+                    if(SUCCEEDED(c.rt->CreateGradientStopCollection(stops,3,palette.Put())))
+                        c.rt->CreateRadialGradientBrush(D2D1::RadialGradientBrushProperties({l,t},{0,0},212,131),
+                            palette.Get(),u.shelfBloom.Put());
+                }
+                const D2D1_POINT_2F origin{l+u.shelfRipple.x,t+u.shelfRipple.y};
+                const float radius=u.ShelfWaveRadius(age);
+                if(u.shelfBloom&&!c.pal.isLight){
+                    u.shelfBloom->SetCenter(origin);
+                    u.shelfBloom->SetRadiusX(184.f+radius*.34f);
+                    u.shelfBloom->SetOpacity((1.f-.45f*age/610.f)*(1.f-u.DockReveal((age-320.f)/290.f)));
+                    c.rt->FillRectangle(rect(0,30,396,142),u.shelfBloom.Get());
+                }
+                if(u.shelfWave){
+                    u.shelfWave->SetStartPoint({l,t+42});
+                    u.shelfWave->SetEndPoint({l,t+160});
+                    for(int band=-2;band<=2;band++){
+                        const float r=radius+u.ShelfWaveBandOffset(band);
+                        const float width=band==0?15.f:std::abs(band)==1?10.f:12.f;
+                        if(r<=width*.5f)continue;
+                        u.shelfWave->SetOpacity(u.ShelfRingAlpha(band,age));
+                        c.rt->DrawEllipse(D2D1::Ellipse(origin,r,r),u.shelfWave.Get(),width);
+                    }
+                }
             }
             const bool removing=u.shelfSelecting&&std::any_of(u.shelf.begin(),u.shelf.end(),
                 [](const ShelfEntry& item){return item.selected;});
@@ -33769,7 +33814,7 @@ struct View : SettingsUI::SettingsBase {
   fill(25,66,8,8,accent,4);fill(27,68,4,4,RGB(16,21,32),2);
   for(int j=0;j<3;++j)fill(36+4*j,67-(j%2)*2,2,6+(j%2)*4,white,1);
   txt(62,51,114,20,L"Dynamic Island",13,white,500);
-  fill(63,78,6,6,accent,3);txt(74,72,102,18,L"Pro.164",11,accent);
+  fill(63,78,6,6,accent,3);txt(74,72,102,18,L"Pro.165",11,accent);
   fill(18,103,156,1,RGB(42,42,44));
   fill(10,nav(page),172,30,RGB(42,42,45),8);
   for(int i:{0,1,2,3,4,14,5,6,7,8,9,10,11,12,13}){
@@ -34378,7 +34423,7 @@ struct View : SettingsUI::SettingsBase {
    toggle(L"notifications.enableBrightnessOsd",tr(L"Brightness",L"Độ sáng"));toggle(L"notifications.enableCapsLockOsd",L"Caps Lock");toggle(L"microphone.enableMuteOsd",tr(L"Microphone",L"Micrô"));
    section(tr(L"Popups",L"Thông báo"));toggle(L"notifications.enablePowerOsd",tr(L"Battery",L"Pin"));toggle(L"network.showStatusOsd",L"Wi-Fi");toggle(L"bluetooth.showConnectionOsd",L"Bluetooth");break;
   case 13:
-   section(L"Windhawk");row(L"MacBook Dynamic Island",L"Pro.164");
+   section(L"Windhawk");row(L"MacBook Dynamic Island",L"Pro.165");
    link(tr(L"Keyboard shortcuts",L"Phím tắt"),1);
    options(L"general.language",tr(L"Language",L"Ngôn ngữ"),tr(L"Island and settings",L"Island và cài đặt"),{{L"auto",tr(L"System",L"Hệ thống")},{L"vi",L"Tiếng Việt"},{L"en",L"English"}});
    break;
@@ -39017,8 +39062,8 @@ static LRESULT CALLBACK IslandWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam, LP
                 POINT pt{LONG(wParam),LONG(lParam)};
                 const float scale=std::max(.1f,ui->frameScale);
                 ScreenToClient(ActiveInputHwnd(*ui),&pt);
-                ui->shelfRipple={ClampVal(pt.x/scale-ui->lastGeom.cx+198.f,12.f,384.f),
-                    159.f};
+                ui->shelfRipple={ClampVal(pt.x/scale-ui->lastGeom.cx+207.f,12.f,384.f),
+                    162.f};
                 ui->shelfOffset=std::max(0,int(ui->shelf.size())-5);
                 ui->shelfClearUntilMs=0;
                 ui->EndShelfSelection();

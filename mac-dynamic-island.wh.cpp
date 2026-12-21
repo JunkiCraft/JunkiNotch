@@ -2,7 +2,7 @@
 // @id              mac-dynamic-island
 // @name            MacBook Dynamic Island
 // @description     MacBook-style Dynamic Island for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.152
+// @version         3.9.0-rc.3-pro.153
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -13,14 +13,15 @@
 
 // ==WindhawkModReadme==
 /*
-# MacBook Dynamic Island 3.9.0-rc.3-pro.152
+# MacBook Dynamic Island 3.9.0-rc.3-pro.153
 
 Mod C++23 cho Explorer trên Windows 11 x64. Nhấn Ctrl+Alt+S để mở Settings. Tìm phím tắt trong Giới thiệu, Gemini trong Trợ lý và Google Calendar trong Việc cần làm → Lịch và công việc. Settings lưu tùy chỉnh trong kho dữ liệu của mod. Khi giá trị gốc trong Windhawk thay đổi, thiết lập mới được ưu tiên.
 
 - Rê vào dãy chấm ở đáy bảng để hiện Music, Pomodoro, Water, Shelf, To-do, Prayer, Today và Widgets. Lăn trên dock hoặc vùng trống để chuyển trang. Bánh răng mở Settings. Ask và Translate nằm trong Widgets khi bật Assistant. Prayer dùng ước tính MWL theo giờ máy với Weather hoặc WIB cho Jakarta và Bandung. Dùng ‹ › dưới mỗi thẻ để chọn một trong chín widget. Bấm thẻ để mở trang. Today chỉ tổng hợp hoạt động Island trong ngày.
 - Pomodoro hiển thị tiến trình và tổng thời gian một vòng. Bấm tên pha khi dừng để đổi giữa tập trung và nghỉ ngắn.
 - Music dùng phiên phát SMTC. Lời bài hát và khả năng tua phụ thuộc nguồn phát, dữ liệu lời và thiết lập. LRCLIB có thể nhận thông tin bài hát khi cho phép tra cứu trực tuyến.
-- Pro.152 hiển thị pin, giờ hệ thống và vòng thời gian còn lại khi Pomodoro chạy. Ảnh bìa không tách riêng trong trạng thái này.
+- Pro.153 dùng vòng màu chuyển theo chiều kim đồng hồ khi Pomodoro chạy. Mở Pomodoro để xem thời gian còn lại.
+- Pro.152 hiển thị pin, giờ hệ thống và vòng Pomodoro. Ảnh bìa không tách riêng trong trạng thái này.
 - Pro.151 tăng độ đậm chữ nút nhắc, thêm quầng sáng Pomodoro và tinh chỉnh chuyển động thẻ nhắc nội bộ.
 - Pro.150 xếp lần lượt lời nhắc nội bộ khi đến cùng lúc và hiển thị khi đang xem trang. Vẫn giữ chế độ tập trung, ghim, chỉnh sửa và ẩn xem trước.
 - Pro.149 hiển thị nhắc uống nước, To-do, Prayer và Pomodoro bằng thẻ hai dòng. Bấm × để đóng, bấm nội dung To-do để hoãn. Các nhắc nhở khác có thể mở trang tương ứng.
@@ -5932,8 +5933,8 @@ static HttpFetchResult HttpGetHttpsUtf8Ex(
 
     HttpFetchResult res = HttpFetchResult::NetworkUnavailable;
     if (pOpen && pConn && pReq && pSend && pRecv && pQryHdr && pRead && pClose) {
-        HINTERNET_WH hSess = pOpen(L"MacDynamicIsland/3.9.0-rc.3-pro.152 (Windhawk)", 4, nullptr, nullptr, 0);
-        if (!hSess) hSess = pOpen(L"MacDynamicIsland/3.9.0-rc.3-pro.152 (Windhawk)", 0, nullptr, nullptr, 0);
+        HINTERNET_WH hSess = pOpen(L"MacDynamicIsland/3.9.0-rc.3-pro.153 (Windhawk)", 4, nullptr, nullptr, 0);
+        if (!hSess) hSess = pOpen(L"MacDynamicIsland/3.9.0-rc.3-pro.153 (Windhawk)", 0, nullptr, nullptr, 0);
         if (hSess) {
             if(pTimeouts){
                 const int t=options.lookupTimeout;
@@ -11381,6 +11382,9 @@ struct IslandUiController {
     ULONGLONG waterRepeatAt=0;
     uint64_t nextReminderToken=1;
     ComPtr<ID2D1LinearGradientBrush> reminderGradient;
+    ComPtr<ID2D1LinearGradientBrush> pomoSweep[2];
+    ComPtr<ID2D1RadialGradientBrush> pomoHalo[2];
+    ULONGLONG pomoLastDraw=0;
     bool taskAgenda=false, taskMonthView=false;
     std::chrono::sys_days agendaDay{}; // zero follows local today
     int waterStats=0;
@@ -11773,6 +11777,8 @@ static void DestroyRenderSurface(IslandUiController& ui) {
     ResetMaterialBrushes(ui.matCache);
     ui.dc.Reset();
     ui.flow.fadeLayer.Reset();
+    for(auto& brush:ui.pomoSweep)brush.Reset();
+    for(auto& brush:ui.pomoHalo)brush.Reset();
     ui.reminderGradient.Reset();ui.noticeSwap.clear();ui.noticeBitmap.Reset();ui.noticePixels.reset();
     ui.rt.Reset();
     ui.rgnValid = false;
@@ -27210,28 +27216,49 @@ static void DrawCompactMusicClock(UiDrawCtx& c,float cx,float y,const HwState& h
     if(period[0])c.rt->DrawTextW(period,UINT32(wcslen(period)),suffix,
         {x+tw+4,y-8,x+tw+pw+2,y+12},ink,D2D1_DRAW_TEXT_OPTIONS_CLIP);
     if(pomo){
-        const int total=std::max(1,GetPomodoroPhaseDurationSec(ui.timerPhase,c.cfg));
-        const float fraction=ClampVal(float(ui.timerRemainingSec)/total,0.f,1.f);
-        auto ring=c.mc.brScratch.Get();
-        const bool rest=ui.timerPhase!=0;
-        auto color=ui.highContrastActive?c.pal.textPrimary:
-            D2D1::ColorF(rest?0x13D8CF:0x9273FF,c.pal.textPrimary.a);
+        const int phase=ui.timerPhase==0?0:1;
         const D2D1_POINT_2F center={cx+55.f,y};
-        ring->SetColor(color);
-        ring->SetOpacity(.23f);
-        c.rt->DrawEllipse(D2D1::Ellipse(center,6.5f,6.5f),ring,2.25f);
-        ring->SetOpacity(1.f);
-        if(fraction>=.999f)c.rt->DrawEllipse(D2D1::Ellipse(center,6.5f,6.5f),ring,2.25f);
-        else if(fraction>0.f){
-            const int steps=int(std::ceil(48.f*fraction));
-            D2D1_POINT_2F prev={center.x,center.y-6.5f};
-            for(int i=1;i<=steps;++i){
-                float angle=6.2831853f*fraction*i/steps;
-                D2D1_POINT_2F next={center.x+6.5f*std::sin(angle),center.y-6.5f*std::cos(angle)};
-                c.rt->DrawLine(prev,next,ring,2.25f,c.mc.iconStrokeStyle.Get());
-                prev=next;
-            }
+        const auto circle=D2D1::Ellipse(center,6.5f,6.5f);
+        if(ui.highContrastActive){
+            c.rt->DrawEllipse(circle,ink,2.3f);
+            return;
         }
+        auto& sweep=ui.pomoSweep[phase];
+        auto& halo=ui.pomoHalo[phase];
+        if(!sweep){
+            D2D1_GRADIENT_STOP stops[]={{0,D2D1::ColorF(phase?0x33D39B:0xA356F7)},
+                                        {1,D2D1::ColorF(phase?0x23D3EC:0x606BFF)}};
+            ComPtr<ID2D1GradientStopCollection> palette;
+            if(SUCCEEDED(c.rt->CreateGradientStopCollection(stops,2,palette.Put())))
+                c.rt->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties({0,0},{1,0}),palette.Get(),sweep.Put());
+        }
+        if(!halo){
+            const UINT32 outer=phase?0x37E8A9:0xAC59FF;
+            D2D1_GRADIENT_STOP stops[]={{0,D2D1::ColorF(phase?0xC5FFEB:0xE2C6FF,.225f)},
+                {.22f,D2D1::ColorF(phase?0xB5FEE0:0xDBBCFF,.205f)},
+                {.45f,D2D1::ColorF(outer,.146f)},{.63f,D2D1::ColorF(outer,.10f)},
+                {.84f,D2D1::ColorF(outer,.04f)},{1,D2D1::ColorF(outer,0.f)}};
+            ComPtr<ID2D1GradientStopCollection> palette;
+            if(SUCCEEDED(c.rt->CreateGradientStopCollection(stops,6,palette.Put())))
+                c.rt->CreateRadialGradientBrush(D2D1::RadialGradientBrushProperties(center,{0,0},15.f,15.f),palette.Get(),halo.Put());
+        }
+        // Both clocks use elapsed time. A missed paint cannot slow the sweep.
+        const auto tick=GetTickCount64();
+        const auto elapsed=tick>=ui.timerMonoStartMs?tick-ui.timerMonoStartMs:0ULL;
+        const bool still=ui.studioSample||IsReducedMotionActive(c.cfg);
+        const float theta=still?0.f:float(std::fmod(double(elapsed)*.0006,6.28318530718));
+        const float pulse=still?.71f:.71f+.29f*std::cos(float(elapsed%5500)*.00114239733f);
+        if(halo){
+            halo->SetCenter(center);halo->SetOpacity(pulse*c.pal.textPrimary.a);
+            c.rt->FillEllipse(D2D1::Ellipse(center,15.f,15.f),halo.Get());
+        }
+        if(sweep){
+            const float dx=6.5f*std::sin(theta),dy=-6.5f*std::cos(theta);
+            sweep->SetStartPoint({center.x-dx,center.y-dy});
+            sweep->SetEndPoint({center.x+dx,center.y+dy});
+            sweep->SetOpacity(c.pal.textPrimary.a);
+            c.rt->DrawEllipse(circle,sweep.Get(),2.05f);
+        }else c.rt->DrawEllipse(circle,ink,2.f);
     }else if(wave)DrawPlaybackBars(c,cx+55.f,y,1.f);
 }
 
@@ -33337,7 +33364,7 @@ struct View : SettingsUI::SettingsBase {
   fill(25,66,8,8,accent,4);fill(27,68,4,4,RGB(16,21,32),2);
   for(int j=0;j<3;++j)fill(36+4*j,67-(j%2)*2,2,6+(j%2)*4,white,1);
   txt(62,51,114,20,L"Dynamic Island",13,white,500);
-  fill(63,78,6,6,accent,3);txt(74,72,102,18,L"Pro.152",11,accent);
+  fill(63,78,6,6,accent,3);txt(74,72,102,18,L"Pro.153",11,accent);
   fill(18,103,156,1,RGB(42,42,44));
   fill(10,nav(page),172,30,RGB(42,42,45),8);
   for(int i:{0,1,2,3,4,14,5,6,7,8,9,10,11,12,13}){
@@ -33946,7 +33973,7 @@ struct View : SettingsUI::SettingsBase {
    toggle(L"notifications.enableBrightnessOsd",tr(L"Brightness",L"Độ sáng"));toggle(L"notifications.enableCapsLockOsd",L"Caps Lock");toggle(L"microphone.enableMuteOsd",tr(L"Microphone",L"Micrô"));
    section(tr(L"Popups",L"Thông báo"));toggle(L"notifications.enablePowerOsd",tr(L"Battery",L"Pin"));toggle(L"network.showStatusOsd",L"Wi-Fi");toggle(L"bluetooth.showConnectionOsd",L"Bluetooth");break;
   case 13:
-   section(L"Windhawk");row(L"MacBook Dynamic Island",L"Pro.152");
+   section(L"Windhawk");row(L"MacBook Dynamic Island",L"Pro.153");
    link(tr(L"Keyboard shortcuts",L"Phím tắt"),1);
    options(L"general.language",tr(L"Language",L"Ngôn ngữ"),tr(L"Island and settings",L"Island và cài đặt"),{{L"auto",tr(L"System",L"Hệ thống")},{L"vi",L"Tiếng Việt"},{L"en",L"English"}});
    break;
@@ -36694,6 +36721,12 @@ static void StepAllAnimations(IslandUiController& ui, bool forceRender = false) 
         ui.compactSecondary==ActivityId::None && !UseCompactMusicClock(ui,cfg,media);
     const bool paintBars=barsFrame && (panelBars || ui.flow.transitioning ||
         (barsStyle!=VisualizerStyle::Off && !textOnly));
+    const bool ringMotion=ui.mode==IslandVisualMode::Compact && PomodoroClock(ui,cfg) &&
+        !ui.highContrastActive && !IsReducedMotionActive(cfg) && !ui.workstationLocked &&
+        !ui.hiddenByFullscreen && !ui.screenshotHiding && !ui.studioSample;
+    if(ringMotion && nowTick-ui.pomoLastDraw>=30){
+        ui.pomoLastDraw=nowTick;ui.renderDirty=true;
+    }
     bool needDraw = ui.rollingTitle || forceRender || stillMoving || paintBars || eyesAnimating || compAnimating || lyricsAnimating || assistantAnimating || ui.renderDirty || dxgiGotUpdate;
     // Let the one-shot deadline run while D2D works. An over-budget frame
     // leaves one signal pending, never a queue of catch-up frames. The UI
@@ -36760,6 +36793,7 @@ static void StepAllAnimations(IslandUiController& ui, bool forceRender = false) 
     else if(waitingForEyes)cadence=1;
     else if(restingMotion&&rest&&!greeting&&cfg.eyesIdleSleepSec>0&&restMs>sleepDelay+2450)cadence=0;
     else if (ui.caption.switched || visUpdating || eyesAnimating || compAnimating || (needsLiveDxgi && nowTick < ui.backdrop.activeUntilMs)) cadence = 1;
+    if(ringMotion && cadence==0)cadence=1;
     if(ui.pageTiming.buffer){
         if(ui.pageTiming.row.q[9])ui.pageTiming.Commit();
         if(!ui.PageNeedsFrame())ui.pageTiming.Close();

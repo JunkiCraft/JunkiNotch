@@ -2,7 +2,7 @@
 
 Mod Windhawk cho Windows 11 x64. Island nằm ở cạnh trên màn hình để bạn điều khiển nhạc, theo dõi lời bài hát, quản lý công việc và mở nhanh các tiện ích.
 
-**Phiên bản thử nghiệm** · 3.9.0-rc.3-pro.152 · JunkiCraft
+**Phiên bản thử nghiệm** · 3.9.0-rc.3-pro.153 · JunkiCraft
 
 ## Cài đặt
 
@@ -15,7 +15,7 @@ Mod Windhawk cho Windows 11 x64. Island nằm ở cạnh trên màn hình để 
 | Trang | Thao tác |
 | --- | --- |
 | Music | Phát nhạc trong ứng dụng hỗ trợ điều khiển đa phương tiện Windows. Bấm ảnh bìa để đổi nguồn phát khi có nhiều nguồn. |
-| Pomodoro | Bấm tên pha khi đồng hồ đang dừng để đổi giữa tập trung và nghỉ. Khi Pomodoro chạy, thanh thu gọn hiển thị pin, giờ hệ thống và vòng thời gian còn lại. Bấm thanh để trở lại Pomodoro. |
+| Pomodoro | Bấm tên pha khi đồng hồ đang dừng để đổi giữa tập trung và nghỉ. Khi Pomodoro chạy, thanh thu gọn hiển thị pin, giờ hệ thống và vòng màu chuyển theo chiều kim đồng hồ. Vòng tím báo tập trung, vòng xanh báo nghỉ. Bấm thanh để xem thời gian còn lại. Chế độ giảm chuyển động giữ vòng đứng yên. |
 | Shelf | Dùng **Ctrl + Alt + T** để chọn vùng OCR. Xem phím thực tế trong Shelf nếu có xung đột. |
 | Widgets | Dùng mũi tên dưới mỗi thẻ để đổi tiện ích. Bấm vào thẻ để mở trang tương ứng. |
 

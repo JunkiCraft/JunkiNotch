@@ -2,7 +2,9 @@
 
 Mod Windhawk cho Windows 11 x64. JunkiNotch nằm ở cạnh trên màn hình để bạn điều khiển nhạc, theo dõi lời bài hát, quản lý công việc và mở nhanh các tiện ích.
 
-**Phiên bản thử nghiệm** · 3.9.0-rc.3-pro.172 · JunkiCraft
+**Phiên bản thử nghiệm** · 3.9.0-rc.3-pro.173 · JunkiCraft
+
+Trong **Cài đặt → Các trang → Thanh điều hướng và trang**, bạn có thể bật dock hoặc đặt lại thứ tự và trạng thái hiển thị. Vào **Việc cần làm → Google Calendar** để quản lý liên kết lịch iCal.
 
 Trong Cài đặt, dùng **Chung → Ngày và giờ** để ẩn hoặc hiện đồng hồ. Đổi định dạng 24 giờ tại **Màn hình → Đồng hồ, pin và linh vật**. Các tùy chọn chu kỳ nằm trong **Pomodoro → Tùy chọn phiên**. Để xóa tiến độ uống nước hôm nay, bấm **Đặt lại** rồi xác nhận. Nhấn Esc để hủy.
 
@@ -38,7 +40,7 @@ For [Windhawk PR #9020](https://github.com/ramensoftware/windhawk-mods/pull/9020
 cl /std:c++20 /EHsc /utf-8 /DUNICODE /D_UNICODE /DJUNKINOTCH_CATALOG bridge.cpp /Fe:JunkiNotchBridge.exe /link /SUBSYSTEM:WINDOWS user32.lib windowsapp.lib
 ```
 
-Với bản gửi lên kho Windhawk, dùng lệnh trên để biên dịch helper hỗ trợ tiến trình riêng. Nếu đang dùng bản phát triển Pro.172 chạy trong Explorer, bỏ `/DJUNKINOTCH_CATALOG` để dùng Bridge 1.0.169.0 với Explorer. Chỉ đăng ký một bản helper tại một thời điểm.
+Với bản gửi lên kho Windhawk, dùng lệnh trên để biên dịch helper hỗ trợ tiến trình riêng. Nếu đang dùng bản phát triển Pro.173 chạy trong Explorer, bỏ `/DJUNKINOTCH_CATALOG` để dùng Bridge 1.0.169.0 với Explorer. Chỉ đăng ký một bản helper tại một thời điểm.
 
 Trên máy phát triển cho phép đăng ký gói chưa đóng gói, chạy `Add-AppxPackage -Register .\AppxManifest.xml` trong Windows PowerShell tại cùng thư mục. Giữ thư mục này tại chỗ sau khi đăng ký.
 

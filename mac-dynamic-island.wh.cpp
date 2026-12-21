@@ -2,7 +2,7 @@
 // @id              mac-dynamic-island
 // @name            MacBook Dynamic Island
 // @description     MacBook-style Dynamic Island for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.157
+// @version         3.9.0-rc.3-pro.158
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -13,13 +13,14 @@
 
 // ==WindhawkModReadme==
 /*
-# MacBook Dynamic Island 3.9.0-rc.3-pro.157
+# MacBook Dynamic Island 3.9.0-rc.3-pro.158
 
 Mod C++23 cho Explorer trên Windows 11 x64. Nhấn Ctrl+Alt+S để mở Settings. Tìm phím tắt trong Giới thiệu, Gemini trong Trợ lý và Google Calendar trong Việc cần làm → Lịch và công việc. Settings lưu tùy chỉnh trong kho dữ liệu của mod. Khi giá trị gốc trong Windhawk thay đổi, thiết lập mới được ưu tiên.
 
 - Rê vào dãy chấm ở đáy bảng để hiện Music, Pomodoro, Water, Shelf, To-do, Prayer, Today và Widgets. Lăn trên dock hoặc vùng trống để chuyển trang. Bánh răng mở Settings. Ask và Translate nằm trong Widgets khi bật Assistant. Prayer dùng ước tính MWL theo giờ máy với Weather hoặc WIB cho Jakarta và Bandung. Dùng ‹ › dưới mỗi thẻ để chọn một trong chín widget. Bấm thẻ để mở trang. Today chỉ tổng hợp hoạt động Island trong ngày.
 - Pomodoro hiển thị tiến trình và tổng thời gian một vòng. Bấm tên pha khi dừng để đổi giữa tập trung và nghỉ ngắn.
 - Music dùng phiên phát SMTC. Lời bài hát và khả năng tua phụ thuộc nguồn phát, dữ liệu lời và thiết lập. LRCLIB có thể nhận thông tin bài hát khi cho phép tra cứu trực tuyến.
+- Pro.158 giảm nhẹ quầng sáng Long break và tăng độ đậm chữ Resume tiếng Anh.
 - Pro.157 làm dịu mép ngoài vòng nghỉ dài và căn chữ Resume trong Pomodoro.
 - Pro.156 hiển thị nghỉ dài ở vòng cuối của chu kỳ, giữ nguyên thống kê. Chữ nút Pomodoro nhỏ hơn và quầng sáng ngoài dịu hơn.
 - Pro.155 đồng bộ màu Start và Resume với pha nghỉ, giảm sáng mép vòng, cho phép kéo ra ngoài để hủy nhấn nút. Reset giữ pha và số phiên đã hoàn thành.
@@ -5937,8 +5938,8 @@ static HttpFetchResult HttpGetHttpsUtf8Ex(
 
     HttpFetchResult res = HttpFetchResult::NetworkUnavailable;
     if (pOpen && pConn && pReq && pSend && pRecv && pQryHdr && pRead && pClose) {
-        HINTERNET_WH hSess = pOpen(L"MacDynamicIsland/3.9.0-rc.3-pro.157 (Windhawk)", 4, nullptr, nullptr, 0);
-        if (!hSess) hSess = pOpen(L"MacDynamicIsland/3.9.0-rc.3-pro.157 (Windhawk)", 0, nullptr, nullptr, 0);
+        HINTERNET_WH hSess = pOpen(L"MacDynamicIsland/3.9.0-rc.3-pro.158 (Windhawk)", 4, nullptr, nullptr, 0);
+        if (!hSess) hSess = pOpen(L"MacDynamicIsland/3.9.0-rc.3-pro.158 (Windhawk)", 0, nullptr, nullptr, 0);
         if (hSess) {
             if(pTimeouts){
                 const int t=options.lookupTimeout;
@@ -27254,7 +27255,7 @@ static void DrawCompactMusicClock(UiDrawCtx& c,float cx,float y,const HwState& h
         }
         if(!halo){
             const UINT32 outer=tint.edge;
-            const float rim=phase==2?.91f:1.f;
+            const float rim=phase==2?.866f:1.f;
             D2D1_GRADIENT_STOP stops[]={{0,D2D1::ColorF(tint.core,.225f)},
                 {.22f,D2D1::ColorF(tint.inner,.205f)},
                 {.45f,D2D1::ColorF(outer,.114f)},{.63f,D2D1::ColorF(outer,.054f*rim)},
@@ -28390,6 +28391,10 @@ static void DrawUtility(UiDrawCtx& c,float l,float t,const HwState& hw,float sli
                 D2D1::Matrix3x2F::Translation(.25f,-1.f)*current);
         }
         c.rt->DrawTextW(action,UINT32(wcslen(action)),face,start,u.highContrastActive?c.mc.brOnAccent.Get():scratch,D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        // Reinforce antialiased edges without changing the label metrics.
+        if(paused&&!vi&&!u.highContrastActive){
+            c.rt->DrawTextW(action,UINT32(wcslen(action)),face,start,scratch,D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        }
         face->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
         c.rt->SetTransform(before);
         RegisterHit(u,HitId::PanelAction,10,rect(278,50,63,28));
@@ -33448,7 +33453,7 @@ struct View : SettingsUI::SettingsBase {
   fill(25,66,8,8,accent,4);fill(27,68,4,4,RGB(16,21,32),2);
   for(int j=0;j<3;++j)fill(36+4*j,67-(j%2)*2,2,6+(j%2)*4,white,1);
   txt(62,51,114,20,L"Dynamic Island",13,white,500);
-  fill(63,78,6,6,accent,3);txt(74,72,102,18,L"Pro.157",11,accent);
+  fill(63,78,6,6,accent,3);txt(74,72,102,18,L"Pro.158",11,accent);
   fill(18,103,156,1,RGB(42,42,44));
   fill(10,nav(page),172,30,RGB(42,42,45),8);
   for(int i:{0,1,2,3,4,14,5,6,7,8,9,10,11,12,13}){
@@ -34057,7 +34062,7 @@ struct View : SettingsUI::SettingsBase {
    toggle(L"notifications.enableBrightnessOsd",tr(L"Brightness",L"Độ sáng"));toggle(L"notifications.enableCapsLockOsd",L"Caps Lock");toggle(L"microphone.enableMuteOsd",tr(L"Microphone",L"Micrô"));
    section(tr(L"Popups",L"Thông báo"));toggle(L"notifications.enablePowerOsd",tr(L"Battery",L"Pin"));toggle(L"network.showStatusOsd",L"Wi-Fi");toggle(L"bluetooth.showConnectionOsd",L"Bluetooth");break;
   case 13:
-   section(L"Windhawk");row(L"MacBook Dynamic Island",L"Pro.157");
+   section(L"Windhawk");row(L"MacBook Dynamic Island",L"Pro.158");
    link(tr(L"Keyboard shortcuts",L"Phím tắt"),1);
    options(L"general.language",tr(L"Language",L"Ngôn ngữ"),tr(L"Island and settings",L"Island và cài đặt"),{{L"auto",tr(L"System",L"Hệ thống")},{L"vi",L"Tiếng Việt"},{L"en",L"English"}});
    break;

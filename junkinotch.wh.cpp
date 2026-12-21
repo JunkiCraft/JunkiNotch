@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.173
+// @version         3.9.0-rc.3-pro.174
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -13,12 +13,12 @@
 
 // ==WindhawkModReadme==
 /*
-# JunkiNotch 3.9.0-rc.3-pro.173
+# JunkiNotch 3.9.0-rc.3-pro.174
 
 Mod C++23 cho Explorer trên Windows 11 x64. Nhấn Ctrl+Alt+S để mở Settings. Tìm phím tắt trong Giới thiệu, Gemini trong Trợ lý và Google Calendar trong Việc cần làm → Lịch và công việc. Settings lưu tùy chỉnh trong kho dữ liệu của mod. Khi giá trị gốc trong Windhawk thay đổi, thiết lập mới được ưu tiên.
 
-- Rê vào dãy chấm ở đáy bảng để hiện Music, Pomodoro, Water, Shelf, To-do, Prayer, Today và Widgets. Lăn trên dock hoặc vùng trống để chuyển trang. Bánh răng mở Settings. Ask và Translate nằm trong Widgets khi bật Assistant. Prayer dùng ước tính MWL theo giờ máy với Weather hoặc WIB cho Jakarta và Bandung. Dùng ‹ › dưới mỗi thẻ để chọn một trong chín widget. Bấm thẻ để mở trang. Today hiển thị thông báo trong ngày, lịch tuần và việc chưa hoàn tất.
-- Pro.173 tách hiển thị ngày giờ khỏi định dạng 24 giờ. Xem Màn hình → Đồng hồ, pin và linh vật để đổi định dạng. Mục Nước → Đặt lại cần xác nhận lần hai. Bạn có thể cuộn từng thẻ trong danh sách Today bằng con lăn hoặc bàn di chuột. Thông báo có dải kính chuyển từ xanh lá sang xanh dương dưới thông báo ứng dụng khi thanh thu gọn dùng giao diện tối. Khi bật xem trước, thanh gom thông báo ứng dụng trong 1,6 giây cho thẻ đơn hoặc 1,15 giây sau thẻ cuối của chuỗi, tối đa 2,2 giây từ thẻ đầu. Today hiển thị biểu tượng 22 px và tên ứng dụng khi kết nối Bridge 1.0.169.0 và bật xem trước. Bấm thông báo ứng dụng giữ nguyên danh sách. Lời nhắc nội bộ mở chi tiết. Chọn **+N khác** để xem tiếp hoặc **Xóa** để gỡ lịch sử hôm nay trong JunkiNotch. Lịch tuần chỉ hiển thị ngày. Bấm thẻ công việc để mở To-do. Trong Settings → Notifications có thể bật Today, lịch sử, xem trước và chọn ngày đầu tuần riêng cho Today (mặc định thứ Hai). Tiêu đề, tên và logo ứng dụng chỉ giữ trong bộ nhớ khi bật xem trước.
+- Rê vào dãy chấm ở đáy bảng để hiện Music, Pomodoro, Water, Shelf, To-do, Prayer, Today và Widgets. Lăn trên dock hoặc vùng trống để chuyển trang. Bánh răng mở Settings. Ask và Translate nằm trong Widgets khi bật Assistant. Prayer dùng giờ máy với Weather hoặc múi giờ của thành phố Indonesia. Chọn phương pháp tính và chỉnh riêng từng giờ trong Settings → Prayer. Mặc định là MWL. Giờ hiển thị là ước tính. Dùng ‹ › dưới mỗi thẻ để chọn một trong chín widget. Bấm thẻ để mở trang. Today hiển thị thông báo trong ngày, lịch tuần và việc chưa hoàn tất.
+- Pro.174 tách hiển thị ngày giờ khỏi định dạng 24 giờ. Xem Màn hình → Đồng hồ, pin và linh vật để đổi định dạng. Mục Nước → Đặt lại cần xác nhận lần hai. Bạn có thể cuộn từng thẻ trong danh sách Today bằng con lăn hoặc bàn di chuột. Thông báo có dải kính chuyển từ xanh lá sang xanh dương dưới thông báo ứng dụng khi thanh thu gọn dùng giao diện tối. Khi bật xem trước, thanh gom thông báo ứng dụng trong 1,6 giây cho thẻ đơn hoặc 1,15 giây sau thẻ cuối của chuỗi, tối đa 2,2 giây từ thẻ đầu. Today hiển thị biểu tượng 22 px và tên ứng dụng khi kết nối Bridge 1.0.169.0 và bật xem trước. Bấm thông báo ứng dụng giữ nguyên danh sách. Lời nhắc nội bộ mở chi tiết. Chọn **+N khác** để xem tiếp hoặc **Xóa** để gỡ lịch sử hôm nay trong JunkiNotch. Lịch tuần chỉ hiển thị ngày. Bấm thẻ công việc để mở To-do. Trong Settings → Notifications có thể bật Today, lịch sử, xem trước và chọn ngày đầu tuần riêng cho Today (mặc định thứ Hai). Tiêu đề, tên và logo ứng dụng chỉ giữ trong bộ nhớ khi bật xem trước.
 - Pomodoro hiển thị tiến trình và tổng thời gian một vòng. Bấm tên pha khi dừng để đổi giữa tập trung và nghỉ ngắn.
 - Music dùng phiên phát SMTC. Lời bài hát và khả năng tua phụ thuộc nguồn phát, dữ liệu lời và thiết lập. LRCLIB có thể nhận thông tin bài hát khi cho phép tra cứu trực tuyến.
 - Trong Music mở rộng, thanh tua nở khi rê chuột và thanh âm lượng trượt ra từ loa. Giảm chuyển động sẽ bỏ hiệu ứng này.
@@ -478,6 +478,28 @@ Dữ liệu thời tiết từ Open-Meteo (CC BY 4.0), địa danh từ GeoNames
     $name: Enable Brightness OSD
   - enablePowerOsd: true
     $name: Enable Charging & Low Battery OSD
+  - inputLanguage: false
+    $name: Show input language changes
+  - headsetOnly: false
+    $name: Limit Bluetooth popups to headsets
+  - prayerEarly: false
+    $name: Remind 10 minutes before prayer
+  - prayerSound: false
+    $name: Play sound for prayer reminders
+  - prayerPause: false
+    $name: Pause playing media at prayer time
+  - prayerMethod: 0
+    $name: Prayer method (0 MWL, 1 Auto, 2–12 regional presets)
+  - prayerShift0: 0
+    $name: Fajr shift in minutes (-30 to 30)
+  - prayerShift1: 0
+    $name: Dhuhr shift in minutes (-30 to 30)
+  - prayerShift2: 0
+    $name: Asr shift in minutes (-30 to 30)
+  - prayerShift3: 0
+    $name: Maghrib shift in minutes (-30 to 30)
+  - prayerShift4: 0
+    $name: Isha shift in minutes (-30 to 30)
   - enableCapsLockOsd: true
     $name: Enable Caps Lock OSD
   - capsLockPersistentIndicator: false
@@ -1573,6 +1595,9 @@ struct ModSettings {
     bool enableVolumeOsd = true;
     bool enableBrightnessOsd = true;
     bool enablePowerOsd = true;
+    bool inputLanguage=false,headsetOnly=false,prayerEarly=false,prayerSound=false,prayerPause=false;
+    int prayerMethod=0;
+    std::array<int,5> prayerShift{};
     bool enableCapsLockOsd = true;
     bool capsLockPersistentIndicator = false;
     int capsLockDurationMs = 1200;
@@ -1800,6 +1825,11 @@ struct HwState {
 };
 
 // 16-Kind Priority & Coalescing OSD Model
+static bool LanguageChanged(LANGID& previous,LANGID current){
+    if(!current)return false;
+    bool changed=previous&&current!=previous;
+    previous=current;return changed;
+}
 enum class OsdKind {
     None = 0,
     Volume,
@@ -1818,7 +1848,7 @@ enum class OsdKind {
     Network,
     FocusToggle,
     ProfileSwitch,
-    NoteSaved, ShelfAdded, CompanionMilestone, UtilityReminder
+    NoteSaved, ShelfAdded, CompanionMilestone, UtilityReminder, InputLanguage
 };
 
 struct AppPacket148 {
@@ -3800,7 +3830,7 @@ public:
         return k == OsdKind::Volume || k == OsdKind::Brightness ||
                k == OsdKind::AudioMute || k == OsdKind::MicMute ||
                k == OsdKind::ThemeChange || k == OsdKind::Network ||
-               k == OsdKind::Bluetooth || k == OsdKind::FocusToggle ||
+               k == OsdKind::InputLanguage || k == OsdKind::Bluetooth || k == OsdKind::FocusToggle ||
                k == OsdKind::NoteSaved || k == OsdKind::ShelfAdded || k == OsdKind::CompanionMilestone ||
                k == OsdKind::ProfileSwitch || k==OsdKind::DownloadDone || k==OsdKind::TrackChange;
     }
@@ -4303,6 +4333,16 @@ StudioData::begin();
         s.enableVolumeOsd = ReadBoolMig(hKey, L"notifications.enableVolumeOsd", L"enableVolumeOsd", true);
         s.enableBrightnessOsd = ReadBoolMig(hKey, L"notifications.enableBrightnessOsd", L"enableBrightnessOsd", true);
         s.enablePowerOsd = ReadBoolMig(hKey, L"notifications.enablePowerOsd", L"enablePowerOsd", true);
+        s.inputLanguage=ReadBoolMig(hKey,L"notifications.inputLanguage",nullptr,false);
+        s.headsetOnly=ReadBoolMig(hKey,L"notifications.headsetOnly",nullptr,false);
+        s.prayerEarly=ReadBoolMig(hKey,L"notifications.prayerEarly",nullptr,false);
+        s.prayerSound=ReadBoolMig(hKey,L"notifications.prayerSound",nullptr,false);
+        s.prayerPause=ReadBoolMig(hKey,L"notifications.prayerPause",nullptr,false);
+        s.prayerMethod=std::clamp(ReadIntMig(hKey,L"notifications.prayerMethod",nullptr,0),0,12);
+        for(int i=0;i<5;i++){
+            const auto key=L"notifications.prayerShift"+std::to_wstring(i);
+            s.prayerShift[i]=std::clamp(ReadIntMig(hKey,key.c_str(),nullptr,0),-30,30);
+        }
         s.enableCapsLockOsd = ReadBoolMig(hKey, L"notifications.enableCapsLockOsd", L"enableCapsLockOsd", true);
         s.capsLockPersistentIndicator = ReadBoolMig(hKey, L"notifications.capsLockPersistentIndicator", nullptr, false);
         s.capsLockDurationMs = ClampVal(ReadIntMig(hKey, L"notifications.capsLockDurationMs", nullptr, 1200), 600, 3500);
@@ -5972,8 +6012,8 @@ static HttpFetchResult HttpGetHttpsUtf8Ex(
 
     HttpFetchResult res = HttpFetchResult::NetworkUnavailable;
     if (pOpen && pConn && pReq && pSend && pRecv && pQryHdr && pRead && pClose) {
-        HINTERNET_WH hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.173 (Windhawk)", 4, nullptr, nullptr, 0);
-        if (!hSess) hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.173 (Windhawk)", 0, nullptr, nullptr, 0);
+        HINTERNET_WH hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.174 (Windhawk)", 4, nullptr, nullptr, 0);
+        if (!hSess) hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.174 (Windhawk)", 0, nullptr, nullptr, 0);
         if (hSess) {
             if(pTimeouts){
                 const int t=options.lookupTimeout;
@@ -7967,6 +8007,7 @@ static DWORD WINAPI SystemHwThreadProc(LPVOID param) {
 
     bool btInitDone = false;
     std::unordered_map<uint64_t, std::wstring> prevBtConnected;
+    bool previousHeadsetOnly=false;
     bool netInitDone = false;
     bool prevNetConnected = false;
     NET_LUID prevNetLuid{};
@@ -8271,7 +8312,9 @@ static DWORD WINAPI SystemHwThreadProc(LPVOID param) {
                                     }
                                 }
                             }
-                            curConn[info.address] = info.name;
+                            const auto minor=(bdi.ulClassofDevice>>2)&63;
+                            if(!cfg.headsetOnly||(info.kind==BtDeviceKind::Headphones&&(minor==1||minor==2||minor==6)))
+                                curConn[info.address] = info.name;
                             btList.push_back(std::move(info));
                         }
                         ZeroMemory(&bdi, sizeof(bdi));
@@ -8285,7 +8328,7 @@ static DWORD WINAPI SystemHwThreadProc(LPVOID param) {
                 g_hwState.btSupported = btOk;
                 g_hwState.btDevices = std::move(btList);
             }
-            if (btInitDone && cfg.btShowConnectionOsd) {
+            if (btInitDone && cfg.btShowConnectionOsd && previousHeadsetOnly==cfg.headsetOnly) {
                 const UiStrings& L = GetStrings(cfg.resolvedLang);
                 for (const auto& kv : curConn) {
                     if (prevBtConnected.find(kv.first) == prevBtConnected.end()) {
@@ -8310,6 +8353,7 @@ static DWORD WINAPI SystemHwThreadProc(LPVOID param) {
                     }
                 }
             }
+            previousHeadsetOnly=cfg.headsetOnly;
             prevBtConnected = std::move(curConn);
             btInitDone = true;
             if (IsActiveRuntime(rt)) PostToRuntimeOverlay(rt, WM_APP_BT_UPDATED, 0, 0);
@@ -11282,6 +11326,8 @@ struct JunkiNotchUiController {
     int lastMediaPosInt = -1;
 
     // Caps Lock state
+    LANGID previousLanguage=0;
+    ULONGLONG nextLanguagePoll=0;
     bool prevCapsOn = false;
 
     // Shelf items
@@ -11466,7 +11512,7 @@ struct JunkiNotchUiController {
     }
     int widgetPair[2]={0,1},widgetDetail=-1,prayerCity=0,todayOffset=0;
     bool prayerAlert=false,widgetSaveFailed=false;
-    uint64_t lastPrayerAlert=0;
+    uint64_t lastPrayerAlert=0,lastEarlyAlert=0;
     bool shelfClips=false;
     int panelPage=0,taskOffset=0,shelfOffset=0,water=0,goal=2000,bottle=250,waterDay=0;
     ComPtr<ID2D1PathGeometry> menuDrop,menuGear,menuMoon;
@@ -15528,6 +15574,24 @@ static void TickTimerAndShortcuts(JunkiNotchUiController& ui, const ModSettings&
         if (bucket != t_lastSwBucket) {
             t_lastSwBucket = bucket;
             ui.renderDirty = true;
+        }
+    }
+
+    // Only sample the active layout ID, never input or window text.
+    if(!cfg.inputLanguage||ui.workstationLocked)ui.previousLanguage=0;
+    else if(now>=ui.nextLanguagePoll){
+        ui.nextLanguagePoll=now+180;
+        HWND foreground=GetForegroundWindow();
+        DWORD tid=foreground?GetWindowThreadProcessId(foreground,nullptr):0;
+        LANGID lang=tid?LOWORD(reinterpret_cast<ULONG_PTR>(GetKeyboardLayout(tid))):0;
+        if(LanguageChanged(ui.previousLanguage,lang)){
+            wchar_t locale[LOCALE_NAME_MAX_LENGTH]{},name[96]{};
+            if(LCIDToLocaleName(MAKELCID(lang,SORT_DEFAULT),locale,LOCALE_NAME_MAX_LENGTH,0)){
+                GetLocaleInfoEx(locale,LOCALE_SLOCALIZEDLANGUAGENAME,name,96);
+                OsdEvent ev;ev.kind=OsdKind::InputLanguage;ev.durationMs=1250;
+                ev.text=name[0]?name:locale;
+                PostOsdEvent(ev);
+            }
         }
     }
 
@@ -24720,12 +24784,39 @@ static LRESULT CALLBACK TileProcedure(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
     try{return TileProcedureImpl(hwnd,msg,wp,lp);}
     catch(...){ShowWindow(hwnd,SW_HIDE);return DefWindowProcW(hwnd,msg,wp,lp);}
 }
+struct PrayerMethod {const wchar_t* name;double dawn,night;};
+static constexpr PrayerMethod kPrayerMethods[]={
+    {L"MWL",18,17},{L"Auto",18,17},{L"Kemenag RI",20,18},{L"JAKIM",20,18},
+    {L"MUIS",20,18},{L"Umm al-Qura",18.5,0},{L"Gulf",19.5,0},{L"Dubai",18.2,18.2},
+    {L"Egyptian",19.5,17.5},{L"Diyanet",18,17},{L"Karachi · Hanafi",18,18},
+    {L"Karachi · Shafi’i",18,18},{L"ISNA",15,15}
+};
+struct PrayerCity {const wchar_t* name;double lat,lon;int hours;};
+static constexpr PrayerCity kPrayerCities[]={
+    {L"Weather",0,0,0},{L"Jakarta",-6.2088,106.8456,7},{L"Bandung",-6.9175,107.6191,7},
+    {L"Surabaya",-7.2575,112.7521,7},{L"Medan",3.5952,98.6722,7},{L"Yogyakarta",-7.7956,110.3695,7},
+    {L"Semarang",-6.9667,110.4167,7},{L"Makassar",-5.1477,119.4327,8},{L"Denpasar",-8.65,115.2167,8},
+    {L"Jayapura",-2.5333,140.7167,9}
+};
+static const PrayerMethod& PrayerRule(const ModSettings& cfg,int city){
+    return kPrayerMethods[cfg.prayerMethod==1?(city?2:0):std::clamp(cfg.prayerMethod,0,12)];
+}
+static const wchar_t* PrayerZone(int city){
+    return !city?L"Local":kPrayerCities[city].hours==7?L"WIB":kPrayerCities[city].hours==8?L"WITA":L"WIT";
+}
 struct PrayerSchedule {
     std::wstring times[5];
     int upcoming=-1,minutes=-1,due=-1;
     bool tomorrow=false;
-    uint64_t dueStamp=0;
+    uint64_t dueStamp=0,nextStamp=0;
 };
+static bool TakePrayerAlert(const PrayerSchedule& s,bool early,bool enabled,bool advance,uint64_t& last,uint64_t& previous){
+    if(early?(!advance||s.upcoming<0||s.minutes!=10):(!enabled||s.due<0))return false;
+    const auto stamp=early?s.nextStamp:s.dueStamp;
+    auto& seen=early?previous:last;
+    if(!stamp||seen==stamp)return false;
+    seen=stamp;return true;
+}
 static constexpr const wchar_t* kPrayerNames[]={L"Fajr",L"Dhuhr",L"Asr",L"Maghrib",L"Isha"};
 static void NextPrayerEstimate(const ModSettings& cfg,bool vi,std::wstring& a,std::wstring& b,
                                int city=0,PrayerSchedule* schedule=nullptr){
@@ -24733,10 +24824,11 @@ static void NextPrayerEstimate(const ModSettings& cfg,bool vi,std::wstring& a,st
     a=vi?L"Giờ cầu nguyện":L"Prayer times";
     b=vi?L"Chọn thành phố trong Thời tiết":L"Choose a city in Weather";
     double latitude{},longitude{};
-    if(city==1){latitude=-6.2088;longitude=106.8456;}
-    if(city==2){latitude=-6.9175;longitude=107.6191;}
+    if(city<0||city>=int(std::size(kPrayerCities)))return;
+    const auto& rule=PrayerRule(cfg,city);
+    if(city){latitude=kPrayerCities[city].lat;longitude=kPrayerCities[city].lon;}
     if(city||ParseWeatherCoordinates(cfg.weatherCity,latitude,longitude)){
-        TIME_ZONE_INFORMATION wib{};wib.Bias=-420;
+        TIME_ZONE_INFORMATION wib{};wib.Bias=-60*kPrayerCities[city].hours;
         auto zone=city?&wib:nullptr;
         SYSTEMTIME today{},utcNow{};GetSystemTime(&utcNow);
         if(!SystemTimeToTzSpecificLocalTime(zone,&utcNow,&today))return;
@@ -24761,13 +24853,13 @@ static void NextPrayerEstimate(const ModSettings& cfg,bool vi,std::wstring& a,st
                 const double decl=.006918-.399912*cos(g)+.070257*sin(g)-.006758*cos(2*g)+.000907*sin(2*g)-.002697*cos(3*g)+.00148*sin(3*g);
                 const double lat=latitude*rad;
                 const double noon=720.-4.*longitude-equation;
-                const double asr=atan(1./(1.+tan(std::abs(lat-decl))))/rad;
-                const double altitude[]={-18.,0.,asr,-.833,-17.};
+                const double asr=atan(1./((cfg.prayerMethod==10?2.:1.)+tan(std::abs(lat-decl))))/rad;
+                const double altitude[]={-rule.dawn,0.,asr,-.833,rule.night?-rule.night:-.833};
                 for(int k=0;k<5;++k){
                     const double angle=(sin(altitude[k]*rad)-sin(lat)*sin(decl))/(cos(lat)*cos(decl));
                     if(k!=1&&(!std::isfinite(angle)||std::abs(angle)>1.))continue;
                     const double minutes=k==1?noon:noon+(k==0?-4.:4.)*acos(angle)/rad;
-                    const uint64_t stamp=base+std::llround(minutes)*ticksPerMinute;
+                    const uint64_t stamp=base+(std::llround(minutes)+cfg.prayerShift[k]+(k==4&&!rule.night?90:0))*ticksPerMinute;
                     if(schedule){
                         FILETIME hit{DWORD(stamp),DWORD(stamp>>32)};
                         SYSTEMTIME utc{},loc{};
@@ -24790,11 +24882,11 @@ static void NextPrayerEstimate(const ModSettings& cfg,bool vi,std::wstring& a,st
                 if(FileTimeToSystemTime(&ft,&utc)&&SystemTimeToTzSpecificLocalTime(zone,&utc,&local)){
                     a=kPrayerNames[index];
                     if(schedule){
-                        schedule->upcoming=index;schedule->tomorrow=local.wDay!=today.wDay;
+                        schedule->nextStamp=next;schedule->upcoming=index;schedule->tomorrow=local.wDay!=today.wDay;
                         schedule->minutes=int((next-nowUtc.QuadPart+ticksPerMinute-1)/ticksPerMinute);
                     }
                     swprintf_s(buf,L"%02d:%02d",local.wHour,local.wMinute);
-                    b=std::wstring(buf)+(city?L" WIB · MWL":vi?L" giờ máy · Ước tính MWL":L" system time · MWL estimate");
+                    b=std::wstring(buf)+L" · "+PrayerZone(city)+L" · "+rule.name;
                 }
             }
         }
@@ -24990,7 +25082,7 @@ static void SyncDesktopWidget(JunkiNotchUiController& ui,const ModSettings& cfg)
                     b=std::wstring(buf)+L"  "+next->name;
                 }else b=std::to_wstring(pending)+(vi?L" việc chưa hoàn thành":L" open tasks");
             }else{
-                NextPrayerEstimate(cfg,vi,a,b);
+                NextPrayerEstimate(cfg,vi,a,b,ui.prayerCity);
             }
         }
         dirty |= (a!=t.headline || b!=t.detail || c!=t.actions || secAct!=t.secondaryAction ||
@@ -27193,7 +27285,7 @@ static bool ParseDockPrefs(JunkiNotchUiController& u,const std::string& text){
     int left,right,city,alert;
     std::istringstream in(text);
     if(!(in>>left>>right>>city>>alert)||
-       left<0||left>=kWidgetCount||right<0||right>=kWidgetCount||city<0||city>2||alert<0||alert>1)return false;
+       left<0||left>=kWidgetCount||right<0||right>=kWidgetCount||city<0||city>=int(std::size(kPrayerCities))||alert<0||alert>1)return false;
     std::string tag;unsigned mask=0,seen=0;
     std::array<int,8> order{0,1,2,3,4,5,6,7};
     if(in>>tag){
@@ -27298,18 +27390,34 @@ static void PanelTick(JunkiNotchUiController& u){
     if(u.waterDay==day&&u.lastReminder==minute)return;
     if(u.waterDay!=day){u.SnapToday();u.todayDetail=0;}
     LoadFocusToday(u);
-    if(u.prayerAlert&&!u.workstationLocked){
+    if(!u.workstationLocked){
         const auto options=GetSettingsCopy();
-        std::wstring name,info;PrayerSchedule schedule;
-        NextPrayerEstimate(options,false,name,info,u.prayerCity,&schedule);
-        if(schedule.due>=0&&schedule.dueStamp!=u.lastPrayerAlert){
-            u.lastPrayerAlert=schedule.dueStamp;
-            OsdEvent ev;ev.kind=OsdKind::UtilityReminder;ev.priority=2;ev.durationMs=4000;
-            ev.reminder=OsdEvent::Reminder::Prayer;
-            ev.text=kPrayerNames[schedule.due];
-            ev.subtext=std::wstring(schedule.times[schedule.due])+
-                (u.prayerCity==1?L" · Jakarta":u.prayerCity==2?L" · Bandung":L"")+L" · MWL";
-            PostOsdEvent(ev);
+        if(u.prayerAlert||options.prayerEarly){
+            std::wstring name,info;PrayerSchedule schedule;
+            NextPrayerEstimate(options,false,name,info,u.prayerCity,&schedule);
+            for(bool early:{false,true}){
+                if(!TakePrayerAlert(schedule,early,u.prayerAlert,options.prayerEarly,u.lastPrayerAlert,u.lastEarlyAlert))continue;
+                OsdEvent ev;ev.kind=OsdKind::UtilityReminder;ev.priority=2;ev.durationMs=4000;
+                ev.reminder=OsdEvent::Reminder::Prayer;
+                ev.text=kPrayerNames[early?schedule.upcoming:schedule.due];
+                if(early)ev.text+=options.resolvedLang==UiLang::Vi?L" · Còn 10 phút":L" · In 10 min";
+                ev.subtext=(early?info.substr(0,5):schedule.times[schedule.due])+
+                    (u.prayerCity?std::wstring(L" · ")+kPrayerCities[u.prayerCity].name:L"")+L" · "+PrayerRule(options,u.prayerCity).name;
+                PostOsdEvent(ev);
+                if(!u.studioSample&&options.prayerSound)MessageBeep(MB_ICONASTERISK);
+                if(!early&&!u.studioSample&&options.prayerPause&&options.enableMedia){
+                    uint64_t generation=0;
+                    {std::lock_guard<std::mutex> lock(g_mediaMutex);
+                     if(g_mediaState.active&&g_mediaState.playing)generation=g_mediaState.trackGeneration;}
+                    if(generation){
+                        std::lock_guard<std::mutex> lock(g_mediaCmdMutex);
+                        if(g_mediaCmdEvent&&g_pendingMediaCmd==MediaCommandType::None){
+                            g_commandGeneration=generation;g_pendingMediaCmd=MediaCommandType::Pause;
+                            if(!SetEvent(g_mediaCmdEvent))g_pendingMediaCmd=MediaCommandType::None;
+                        }
+                    }
+                }
+            }
         }
     }
     if(u.waterDay!=day){
@@ -28522,12 +28630,12 @@ static void DrawUtility(UiDrawCtx& c,float l,float t,const HwState& hw,float sli
         if(pageIndex==5){
             PrayerSchedule p;std::wstring name,info;
             NextPrayerEstimate(c.cfg,vi,name,info,u.prayerCity,&p);
-            const auto city=u.prayerCity==1?L"Jakarta":u.prayerCity==2?L"Bandung":vi?L"Thời tiết":L"Weather";
+            const auto city=!u.prayerCity&&vi?L"Thời tiết":kPrayerCities[u.prayerCity].name;
             card(42,43,312,45);
             mark(60,65,0x63d9be,IconGlyph::Globe);
             if(p.upcoming>=0){
                 label(77,46,140,name+L"  "+info.substr(0,5),1);
-                label(77,65,170,u.prayerCity?L"WIB · MWL":vi?L"Giờ máy · MWL":L"Local · MWL");
+                label(77,65,170,std::wstring(PrayerZone(u.prayerCity))+L" · "+PrayerRule(c.cfg,u.prayerCity).name);
                 label(242,54,108,(vi?L"Còn ":L"In ")+(p.minutes>=60?num(p.minutes/60)+L"h ":std::wstring{})+num(p.minutes%60)+L"m",1);
             }else{
                 label(77,46,262,name,1);label(77,65,265,info);
@@ -30477,7 +30585,7 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
             else if (ev.kind == OsdKind::FocusToggle) { badgeBr = ev.flag ? brAcc : brSec; osdIc = IconGlyph::Focus; }
             else if (ev.kind == OsdKind::ProfileSwitch) { badgeBr = brAcc; osdIc = IconGlyph::Layers; }
 
-            if(ev.kind==OsdKind::NoteSaved)osdIc=IconGlyph::Keyboard;
+            if(ev.kind==OsdKind::NoteSaved||ev.kind==OsdKind::InputLanguage)osdIc=IconGlyph::Keyboard;
             if(ev.kind==OsdKind::ShelfAdded)osdIc=IconGlyph::Folder;
             if(ev.kind==OsdKind::TimerDone)osdIc=IconGlyph::Timer;
             if(ev.kind==OsdKind::CalendarReminder)osdIc=IconGlyph::Calendar;
@@ -33792,7 +33900,7 @@ static HWND window=nullptr;
 struct View : SettingsUI::SettingsBase {
  std::vector<Target> targets;
  int hot=-1,held=-1,focusIndex=-1,taskStart=0,drag=-1,drop=-1;
- bool desktopWidgets=false;int widgetSide=0;
+ bool desktopWidgets=false;int widgetSide=0,prayerIndex=0,indonesiaCity=1;
  bool keyboardFocus=false,resetWater=false,calendarFromTasks=false;
  float navFrom=110.f;
  ULONGLONG navStart=0;
@@ -33801,8 +33909,8 @@ struct View : SettingsUI::SettingsBase {
   return now<=start?0.f:std::min(1.f,float(now-start)/duration);
  }
  float selectionY(ULONGLONG now){
-  const float t=progress(navStart,now,265.f);
-  return navFrom+(float(nav(page))-navFrom)*(t*t*(3.f-2.f*t));
+  const float t=progress(navStart,now,540.f);
+  return float(nav(page))+(navFrom-float(nav(page)))*(1-t)*(1-t)*(1-t);
  }
  bool showFocus()const{
   return keyboardFocus&&focusIndex>=0&&focusIndex<int(targets.size())&&targets[focusIndex].key!=L"nav";
@@ -33997,6 +34105,25 @@ struct View : SettingsUI::SettingsBase {
    return;
   }
   if(k==L"ocr"){if(!u.workstationLocked)RegionText::begin();return;}
+  if(k==L"prayerIndex"){prayerIndex=std::clamp(v,0,4);repaint();return;}
+  if(k==L"region"||k==L"pickCity"){
+   if(k==L"region")v=v?0:indonesiaCity;
+   if(v<0||v>=int(std::size(kPrayerCities)))return;
+   if(u.prayerCity)indonesiaCity=u.prayerCity;
+   if(v)indonesiaCity=v;
+   if(v!=u.prayerCity){
+    if(bool(v)!=bool(u.prayerCity)){transition=L"region";switched=GetTickCount64();SetTimer(win,1,15,nullptr);}
+    u.prayerCity=v;u.widgetDetail=-1;u.pageLayers.reset();savePages();
+   }
+   if(detail)back();else repaint();
+   return;
+  }
+  if(k==L"notifications.prayerMethod"){
+   if(v<0||v>=int(std::size(kPrayerMethods)))return;
+   pending[k]=a.value;commit();u.pageLayers.reset();u.renderDirty=true;
+   if(notice!=tr(L"Could not save changes",L"Không lưu được thay đổi"))back();
+   return;
+  }
   if(k==L"side"){if(widgetSide!=v){widgetSide=v;transition=k;switched=GetTickCount64();SetTimer(win,1,15,nullptr);}repaint();return;}
   if(k==L"pickWidget"){
    if(v<0||v>=kWidgetCount)return;
@@ -34029,7 +34156,7 @@ struct View : SettingsUI::SettingsBase {
   }
   if(k==L"pair"||k==L"city"||k==L"alert"){
    if(k==L"pair")u.widgetPair[v/2]=(u.widgetPair[v/2]+(v%2?1:kWidgetCount-1))%kWidgetCount;
-   if(k==L"city")u.prayerCity=v;
+   if(k==L"city"&&v>=0&&v<int(std::size(kPrayerCities)))u.prayerCity=v;
    if(k==L"alert"){u.prayerAlert=v!=0;transition=k;switched=GetTickCount64();SetTimer(win,1,15,nullptr);}
    u.widgetDetail=-1;savePages();return;
   }
@@ -34052,7 +34179,7 @@ struct View : SettingsUI::SettingsBase {
     pending[L"materials.liveBackdrop"]=L"1";
    }
    commit();
-   
+   if(k.starts_with(L"notifications.prayerShift")){u.pageLayers.reset();u.renderDirty=true;}
   }
   transition=k==L"fileShelf.persistRefs"?L"@emptyShelf":k;switched=GetTickCount64();SetTimer(win,1,15,nullptr);repaint();
  }
@@ -34065,8 +34192,8 @@ struct View : SettingsUI::SettingsBase {
   {std::lock_guard<std::mutex> guard(g_settingsMutex);vals=StudioData::current;}
   if(((page==5&&!desktopWidgets)||page==11)&&!detail)SetTimer(win,3,5000,nullptr);else KillTimer(win,3);
   targets.clear();auto now=GetTickCount64();
-  const float phase=progress(moved,now,470.f);
-  const float travel=1.f-(1.f-phase)*(1.f-phase);
+  const float phase=progress(moved,now,540.f);
+  const float travel=1.f-std::pow(1.f-phase,2.45f);
   const float switchPhase=progress(switched,now,190.f);
   const float flip=switchPhase*switchPhase*(3.f-2.f*switchPhase);
   auto hover=[&](int id){return hoverAmount(id,now);};
@@ -34074,7 +34201,7 @@ struct View : SettingsUI::SettingsBase {
    auto ch=[&](int u,int v){return int(u+(v-u)*t+.5f);};
    return RGB(ch(GetRValue(x),GetRValue(z)),ch(GetGValue(x),GetGValue(z)),ch(GetBValue(x),GetBValue(z)));
   };
-  if(progress(hoverTick,now,115.f)>=1&&phase>=1&&switchPhase>=1&&progress(navStart,now,265.f)>=1)KillTimer(win,1);
+  if(progress(hoverTick,now,115.f)>=1&&phase>=1&&switchPhase>=1&&progress(navStart,now,540.f)>=1)KillTimer(win,1);
   auto hit=[&](RECT r,S key,S value=L""){targets.push_back({r,key,value});return int(targets.size())-1;};
   auto white=RGB(250,250,251),gray=RGB(157,157,162),card=RGB(39,39,41),accent=RGB(48,209,88);
   auto fill=[&](int x,int y,int w,int h,COLORREF color,int rad=0){box(dc,rc(x,y,w,h),color,rad);};
@@ -34091,12 +34218,12 @@ struct View : SettingsUI::SettingsBase {
   fill(25,66,8,8,accent,4);fill(27,68,4,4,RGB(16,21,32),2);
   for(int j=0;j<3;++j)fill(36+4*j,67-(j%2)*2,2,6+(j%2)*4,white,1);
   txt(62,51,114,20,L"JunkiNotch",13,white,500);
-  fill(63,78,6,6,accent,3);txt(74,72,102,18,L"Pro.173",11,accent);
+  fill(63,78,6,6,accent,3);txt(74,72,102,18,L"Pro.174",11,accent);
   fill(18,103,156,1,RGB(42,42,44));
   fill(10,int(std::lround(selectionY(now))),172,30,RGB(42,42,44),8);
   for(int i:{0,1,2,3,4,14,5,6,7,8,9,10,11,12,13}){
    int y=nav(i),id=hit(rc(10,y,172,29),L"nav",std::to_wstring(i)),z=colors[i];
-   if(page!=i&&hover(id)>0&&progress(navStart,now,265.f)>=1)
+   if(page!=i&&hover(id)>0&&progress(navStart,now,540.f)>=1)
     fill(10,y,172,30,blend(RGB(21,21,23),held==id?RGB(37,37,39):RGB(30,30,32),hover(id)),8);
    fill(18,y+4,22,22,RGB(z>>16,(z>>8)&255,z&255),6);
    const auto tile=RGB(z>>16,(z>>8)&255,z&255);
@@ -34118,11 +34245,11 @@ struct View : SettingsUI::SettingsBase {
    }
    txt(50,y,132,30,names[i][vi],13,page==i?white:RGB(215,215,218));
   }
-  fill(18,529,156,1,RGB(50,50,52));if(detail){
+  fill(18,529,156,1,RGB(50,50,52));if(detail&&detail!=12&&detail!=13){
    int backId=hit(rc(210,12,36,36),L"back");
    if(hover(backId)>0)fill(210,12,36,36,blend(RGB(29,29,31),card,hover(backId)),10);
    icon(dc,rc(210,12,36,36),0xe76b,white,15);
-   txt(254,14,374,34,detail==11?tr(L"Dock and pages",L"Thanh điều hướng và trang"):detail==10?tr(L"Session options",L"Tùy chọn phiên"):detail==5?tr(L"Weather",L"Thời tiết"):detail==9?tr(L"JunkiNotch history",L"Lịch sử JunkiNotch"):detail==7?tr(L"Clock, battery and mascot",L"Đồng hồ, pin và linh vật"):detail==8?tr(L"Calendar and tasks",L"Lịch và công việc"):detail==6?tr(L"Music options",L"Tùy chọn nhạc"):detail==2?L"Gemini API":detail==3?L"Google Calendar":tr(L"Keyboard shortcuts",L"Phím tắt"),18,white,600);
+   txt(254,14,374,34,detail==15?tr(L"Weather",L"Thời tiết"):detail==14?tr(L"More indicators",L"Chỉ báo khác"):detail==11?tr(L"Dock and pages",L"Thanh điều hướng và trang"):detail==10?tr(L"Session options",L"Tùy chọn phiên"):detail==5?tr(L"Weather",L"Thời tiết"):detail==9?tr(L"JunkiNotch history",L"Lịch sử JunkiNotch"):detail==7?tr(L"Clock, battery and mascot",L"Đồng hồ, pin và linh vật"):detail==8?tr(L"Calendar and tasks",L"Lịch và công việc"):detail==6?tr(L"Music options",L"Tùy chọn nhạc"):detail==2?L"Gemini API":detail==3?L"Google Calendar":tr(L"Keyboard shortcuts",L"Phím tắt"),18,white,600);
   }else txt(214,14,418,34,names[page][vi],18,white,600);
   int y=60;
   int previousBottom=-100;
@@ -34237,6 +34364,37 @@ struct View : SettingsUI::SettingsBase {
     int x=dir<0?214:544;
     hit(rc(x,y,88,36),L"offset",std::to_wstring(std::clamp(offset+dir*9,0,limit)));
     fill(x,y,88,36,card,10);icon(dc,rc(x,y,88,36),dir<0?0xe70e:0xe70d,white,13);
+   }
+  }else if(detail==15){
+   section(tr(L"Weather",L"Thời tiết"));
+   toggle(L"weather.enabled",tr(L"Weather",L"Thời tiết"));toggle(L"weather.hover",tr(L"Show on hover",L"Hiện khi rê chuột"));
+   toggle(L"weather.useCelsius",L"Celsius (°C)");number(L"weather.interval",tr(L"Refresh interval",L"Chu kỳ cập nhật"),10,60,5,L" min");
+  }else if(detail==14){
+   section(tr(L"Indicators",L"Chỉ báo"));
+   toggle(L"microphone.enableMuteOsd",tr(L"Microphone",L"Micrô"));
+   toggle(L"notifications.headsetOnly",tr(L"Headsets only",L"Chỉ tai nghe"),tr(L"Filter Bluetooth connection popups",L"Lọc thông báo kết nối Bluetooth"));
+  }else if(detail==12||detail==13){
+   bool methods=detail==12;
+   const int count=methods?int(std::size(kPrayerMethods)):int(std::size(kPrayerCities))-1;
+   const int height=methods?36:40;
+   const wchar_t* areas[]={L"International",L"",L"Indonesia",L"Malaysia",L"Singapore, Brunei",L"Saudi Arabia",L"Gulf",L"UAE",L"Egypt",L"Türkiye",L"South Asia",L"South Asia",L"North America"};
+   int top=53;
+   fill(220,top,406,52+count*height,RGB(34,34,36),15);
+   txt(238,top,340,48,methods?tr(L"Calculation method",L"Phương pháp tính"):L"Indonesia",15,white,600);
+   int close=hit(rc(581,top+6,38,36),L"back");
+   fill(587,top+11,26,26,blend(RGB(50,50,53),RGB(75,75,78),hover(close)),13);
+   txt(587,top+10,26,26,L"×",18,white,400,DT_CENTER);
+   fill(238,top+48,369,1,RGB(53,53,56));
+   for(int i=0;i<count;++i){
+    int pos=top+49+i*height;
+    int id=hit(rc(222,pos,402,height),methods?L"notifications.prayerMethod":L"pickCity",std::to_wstring(methods?i:i+1));
+    bool selected=methods?cfg.prayerMethod==i:u.prayerCity==i+1;
+    if(hover(id)>0)fill(225,pos,396,height,blend(RGB(34,34,36),RGB(52,52,55),hover(id)),7);
+    txt(238,pos,180,height,methods?kPrayerMethods[i].name:kPrayerCities[i+1].name);
+    S hint=methods?areas[i]:PrayerZone(i+1);
+    if(methods&&i==1)hint=u.prayerCity?L"Indonesia · Kemenag RI":L"Weather · MWL";
+    txt(410,pos,174,height,hint,11,gray,400,DT_RIGHT);
+    if(selected)icon(dc,rc(587,pos,27,height),0xe73e,RGB(10,132,255),14);
    }
   }else if(detail==11){
    section(tr(L"Navigation",L"Điều hướng"));toggle(L"workspace.dockEnabled",tr(L"Show dock",L"Hiện thanh điều hướng"));y+=8;
@@ -34711,17 +34869,40 @@ struct View : SettingsUI::SettingsBase {
     hit(rc(528,cy-18,96,36),L"resetWater");
     txt(528,cy-12,90,24,resetWater?tr(L"Confirm reset",L"Xác nhận"):tr(L"Reset",L"Đặt lại"),12,RGB(255,74,65),500,DT_RIGHT);
    }break;
-  case 10:
-   section(tr(L"Prayer times",L"Giờ cầu nguyện"));
+  case 10:{
+   y=50;section(tr(L"Prayer times",L"Giờ cầu nguyện"));
    pageSwitch(5,tr(L"Show Prayer page",L"Hiện trang Cầu nguyện"),L"");
-   vals[L"city"]=std::to_wstring(u.prayerCity);vals[L"alert"]=u.prayerAlert?L"1":L"0";
-    options(L"city",tr(L"Location",L"Vị trí"),tr(L"Estimated times",L"Giờ dự kiến"),{{L"0",tr(L"Weather",L"Thời tiết")},{L"1",L"Jakarta"},{L"2",L"Bandung"}});
-    section(tr(L"Reminders",L"Nhắc nhở"));
-    toggle(L"alert",tr(L"At prayer time",L"Đến giờ cầu nguyện"));
-   section(tr(L"Weather",L"Thời tiết"));
-   link(tr(L"City or coordinates",L"Thành phố hoặc tọa độ"),5);
-   toggle(L"weather.enabled",tr(L"Weather",L"Thời tiết"));toggle(L"weather.hover",tr(L"Show on hover",L"Hiện khi rê chuột"));
-   toggle(L"weather.useCelsius",L"Celsius (°C)");number(L"weather.interval",tr(L"Refresh interval",L"Chu kỳ cập nhật"),10,60,5,L" min");break;
+   const bool local=!u.prayerCity;
+   vals[L"alert"]=u.prayerAlert?L"1":L"0";
+   int cy=row(tr(L"Location",L"Vị trí"));
+   fill(476,cy-11,142,22,RGB(59,59,62),7);
+   float f=transition==L"region"?flip:1.f;
+   fill(478+int(69*(local?f:1-f)+.5f),cy-9,69,18,RGB(100,100,104),5);
+   for(int i=0;i<2;i++){
+    int x=478+i*69;
+    hit(rc(x,cy-11,69,22),L"region",std::to_wstring(i));
+    txt(x,cy-11,69,22,i?tr(L"Weather",L"Thời tiết"):L"Indonesia",11,local==bool(i)?white:gray,400,DT_CENTER);
+   }
+   auto choice=[&](S title,S value,int code){
+    int center=row(title,L"",126);
+    int id=hit(rc(214,center-20,418,40),L"detail",std::to_wstring(code));
+    auto ink=blend(gray,white,hover(id));
+    txt(355,center-20,237,40,value,12,ink,400,DT_RIGHT);
+    icon(dc,rc(591,center-14,27,28),0xe76c,ink,12);
+   };
+   choice(tr(L"City",L"Thành phố"),local?(cfg.weatherDisplay.empty()?tr(L"Set location",L"Chọn vị trí"):cfg.weatherDisplay):S(kPrayerCities[u.prayerCity].name),local?5:13);
+   choice(tr(L"Method",L"Phương pháp"),(cfg.prayerMethod==1?S(L"Auto · "):S{})+PrayerRule(cfg,u.prayerCity).name,12);
+   section(tr(L"Reminders",L"Nhắc nhở"));
+   toggle(L"alert",tr(L"At prayer time",L"Đến giờ cầu nguyện"));
+   toggle(L"notifications.prayerEarly",tr(L"10 minutes before",L"Trước 10 phút"));
+   toggle(L"notifications.prayerSound",tr(L"Sound",L"Âm thanh"));
+   toggle(L"notifications.prayerPause",tr(L"Pause media at prayer time",L"Tạm dừng nhạc khi đến giờ"));
+   section(tr(L"Fine-tune",L"Tinh chỉnh"));
+   vals[L"prayerIndex"]=std::to_wstring(prayerIndex);
+   cycle(L"prayerIndex",tr(L"Prayer",L"Giờ cầu nguyện"),local?std::vector<S>{L"Fajr",L"Dhuhr",L"Asr",L"Maghrib",L"Isha"}:std::vector<S>{L"Subuh",L"Zuhur",L"Asar",L"Magrib",L"Isya"});
+   step(L"notifications.prayerShift"+std::to_wstring(prayerIndex),tr(L"Shift",L"Điều chỉnh"),cfg.prayerShift[prayerIndex],-30,30,1,tr(L" min",L" phút"));
+   y+=4;link(tr(L"Weather settings",L"Cài đặt thời tiết"),15);
+   break;}
   case 11:
    section(names[11][vi]);
    vals[L"@emptyShelf"]=cfg.fileShelfPersist?L"0":L"1";
@@ -34782,15 +34963,16 @@ struct View : SettingsUI::SettingsBase {
    break;
   case 12:
    section(tr(L"Indicators",L"Chỉ báo"));toggle(L"notifications.enableVolumeOsd",tr(L"Volume",L"Âm lượng"));
-   toggle(L"notifications.enableBrightnessOsd",tr(L"Brightness",L"Độ sáng"));toggle(L"notifications.enableCapsLockOsd",L"Caps Lock");toggle(L"microphone.enableMuteOsd",tr(L"Microphone",L"Micrô"));
-   section(tr(L"Popups",L"Thông báo"));toggle(L"notifications.enablePowerOsd",tr(L"Battery",L"Pin"));toggle(L"network.showStatusOsd",L"Wi-Fi");toggle(L"bluetooth.showConnectionOsd",L"Bluetooth");break;
+   toggle(L"notifications.enableBrightnessOsd",tr(L"Brightness",L"Độ sáng"));toggle(L"notifications.enableCapsLockOsd",L"Caps Lock");toggle(L"notifications.inputLanguage",tr(L"Input language",L"Ngôn ngữ nhập"));
+   section(tr(L"Popups",L"Thông báo"));toggle(L"notifications.enablePowerOsd",tr(L"Battery",L"Pin"));toggle(L"network.showStatusOsd",L"Wi-Fi");toggle(L"bluetooth.showConnectionOsd",cfg.headsetOnly?tr(L"Bluetooth headset",L"Tai nghe Bluetooth"):L"Bluetooth");
+   y+=10;link(tr(L"More indicators",L"Chỉ báo khác"),14);break;
   case 13:
    fill(393,52,60,60,RGB(35,117,240),15);
    fill(398,72,50,21,RGB(10,11,17),10);
    fill(405,77,11,11,accent,6);fill(408,80,5,5,RGB(10,11,17),3);
    for(int j=0;j<4;j++)fill(420+j*6,79-j%2*2,3,7+j%2*4,white,2);
    txt(214,117,418,26,L"JunkiNotch",18,white,600,DT_CENTER);
-   txt(214,144,418,23,L"Pro.173  ·  JunkiCraft",12,gray,400,DT_CENTER);
+   txt(214,144,418,23,L"Pro.174  ·  JunkiCraft",12,gray,400,DT_CENTER);
    y=183;section(L"Windhawk");
    link(tr(L"Keyboard shortcuts",L"Phím tắt"),1);
    options(L"general.language",tr(L"Language",L"Ngôn ngữ"),tr(L"JunkiNotch and settings",L"JunkiNotch và cài đặt"),{{L"auto",tr(L"System",L"Hệ thống")},{L"vi",L"Tiếng Việt"},{L"en",L"English"}});
@@ -35325,7 +35507,7 @@ static void HandleClickAction(JunkiNotchUiController& ui, const HitRegion& hit, 
         }
         if(i==30||i==31){
             if(ui.panelPage!=5)return;
-            if(i==30)ui.prayerCity=(ui.prayerCity+1)%3;
+            if(i==30)ui.prayerCity=ui.prayerCity>=3?0:(ui.prayerCity+1)%3;
             else ui.prayerAlert=!ui.prayerAlert;
             SaveDockPrefs(ui);ui.renderDirty=true;ui.flow.lastInteractMs=GetTickCount64();return;
         }

@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.174
+// @version         3.9.0-rc.3-pro.175
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -13,12 +13,12 @@
 
 // ==WindhawkModReadme==
 /*
-# JunkiNotch 3.9.0-rc.3-pro.174
+# JunkiNotch 3.9.0-rc.3-pro.175
 
 Mod C++23 cho Explorer trên Windows 11 x64. Nhấn Ctrl+Alt+S để mở Settings. Tìm phím tắt trong Giới thiệu, Gemini trong Trợ lý và Google Calendar trong Việc cần làm → Lịch và công việc. Settings lưu tùy chỉnh trong kho dữ liệu của mod. Khi giá trị gốc trong Windhawk thay đổi, thiết lập mới được ưu tiên.
 
 - Rê vào dãy chấm ở đáy bảng để hiện Music, Pomodoro, Water, Shelf, To-do, Prayer, Today và Widgets. Lăn trên dock hoặc vùng trống để chuyển trang. Bánh răng mở Settings. Ask và Translate nằm trong Widgets khi bật Assistant. Prayer dùng giờ máy với Weather hoặc múi giờ của thành phố Indonesia. Chọn phương pháp tính và chỉnh riêng từng giờ trong Settings → Prayer. Mặc định là MWL. Giờ hiển thị là ước tính. Dùng ‹ › dưới mỗi thẻ để chọn một trong chín widget. Bấm thẻ để mở trang. Today hiển thị thông báo trong ngày, lịch tuần và việc chưa hoàn tất.
-- Pro.174 tách hiển thị ngày giờ khỏi định dạng 24 giờ. Xem Màn hình → Đồng hồ, pin và linh vật để đổi định dạng. Mục Nước → Đặt lại cần xác nhận lần hai. Bạn có thể cuộn từng thẻ trong danh sách Today bằng con lăn hoặc bàn di chuột. Thông báo có dải kính chuyển từ xanh lá sang xanh dương dưới thông báo ứng dụng khi thanh thu gọn dùng giao diện tối. Khi bật xem trước, thanh gom thông báo ứng dụng trong 1,6 giây cho thẻ đơn hoặc 1,15 giây sau thẻ cuối của chuỗi, tối đa 2,2 giây từ thẻ đầu. Today hiển thị biểu tượng 22 px và tên ứng dụng khi kết nối Bridge 1.0.169.0 và bật xem trước. Bấm thông báo ứng dụng giữ nguyên danh sách. Lời nhắc nội bộ mở chi tiết. Chọn **+N khác** để xem tiếp hoặc **Xóa** để gỡ lịch sử hôm nay trong JunkiNotch. Lịch tuần chỉ hiển thị ngày. Bấm thẻ công việc để mở To-do. Trong Settings → Notifications có thể bật Today, lịch sử, xem trước và chọn ngày đầu tuần riêng cho Today (mặc định thứ Hai). Tiêu đề, tên và logo ứng dụng chỉ giữ trong bộ nhớ khi bật xem trước.
+- Pro.175 tách hiển thị ngày giờ khỏi định dạng 24 giờ. Xem Màn hình → Đồng hồ, pin và linh vật để đổi định dạng. Mục Nước → Đặt lại cần xác nhận lần hai. Bạn có thể cuộn từng thẻ trong danh sách Today bằng con lăn hoặc bàn di chuột. Thông báo có dải kính chuyển từ xanh lá sang xanh dương dưới thông báo ứng dụng khi thanh thu gọn dùng giao diện tối. Khi bật xem trước, thanh gom thông báo ứng dụng trong 1,6 giây cho thẻ đơn hoặc 1,15 giây sau thẻ cuối của chuỗi, tối đa 2,2 giây từ thẻ đầu. Today hiển thị biểu tượng 22 px và tên ứng dụng khi kết nối Bridge 1.0.169.0 và bật xem trước. Bấm thông báo ứng dụng giữ nguyên danh sách. Lời nhắc nội bộ mở chi tiết. Chọn **+N khác** để xem tiếp hoặc **Xóa** để gỡ lịch sử hôm nay trong JunkiNotch. Lịch tuần chỉ hiển thị ngày. Bấm thẻ công việc để mở To-do. Trong Settings → Notifications có thể bật Today, lịch sử, xem trước và chọn ngày đầu tuần riêng cho Today (mặc định thứ Hai). Tiêu đề, tên và logo ứng dụng chỉ giữ trong bộ nhớ khi bật xem trước.
 - Pomodoro hiển thị tiến trình và tổng thời gian một vòng. Bấm tên pha khi dừng để đổi giữa tập trung và nghỉ ngắn.
 - Music dùng phiên phát SMTC. Lời bài hát và khả năng tua phụ thuộc nguồn phát, dữ liệu lời và thiết lập. LRCLIB có thể nhận thông tin bài hát khi cho phép tra cứu trực tuyến.
 - Trong Music mở rộng, thanh tua nở khi rê chuột và thanh âm lượng trượt ra từ loa. Giảm chuyển động sẽ bỏ hiệu ứng này.
@@ -1825,6 +1825,18 @@ struct HwState {
 };
 
 // 16-Kind Priority & Coalescing OSD Model
+static int PrayerShiftStep(int value,int delta){
+    // Existing wider offsets are retained and can move back toward zero.
+    if(delta<0)return value<=-10?value:value-1;
+    return value>=10?value:value+1;
+}
+static bool IsHeadsetClass(ULONG cod){
+    auto minor=(cod>>2)&63;
+    return ((cod>>8)&31)==4&&(minor==1||minor==2||minor==6);
+}
+static bool BtScanComplete(bool opened,DWORD error){
+    return error==ERROR_NO_MORE_ITEMS||(!opened&&error==ERROR_NOT_FOUND);
+}
 static bool LanguageChanged(LANGID& previous,LANGID current){
     if(!current)return false;
     bool changed=previous&&current!=previous;
@@ -4500,6 +4512,15 @@ static EffectivePerformance ResolveEffectivePerformance(const ModSettings& cfg, 
 }
 
 // Producers may have private paths, names and text. Never enqueue those fields.
+static OsdEvent LanguageHud(LANGID lang,const wchar_t* locale){
+    wchar_t name[128]{},code[12]{};
+    GetLocaleInfoEx(locale,LOCALE_SLOCALIZEDDISPLAYNAME,name,128);
+    GetLocaleInfoEx(locale,LOCALE_SISO639LANGNAME,code,12);
+    for(auto& c:code)if(c>=L'a'&&c<=L'z')c-=L'a'-L'A';
+    OsdEvent e;e.kind=OsdKind::InputLanguage;e.durationMs=1250;
+    e.text=name[0]?name:locale;e.subtext=code;e.intVal=lang;
+    return e;
+}
 static OsdEvent PublicOsd(const OsdEvent& src) {
     OsdEvent e=src;
     e.actionPath.clear();
@@ -4512,7 +4533,10 @@ static OsdEvent PublicOsd(const OsdEvent& src) {
         case OsdKind::DownloadDone: label=L"Download complete"; break;
         case OsdKind::CalendarReminder: label=L"Calendar reminder"; break;
         case OsdKind::Network: label=L"Network changed"; break;
-        case OsdKind::Bluetooth: label=e.flag?L"Bluetooth connected":L"Bluetooth disconnected"; break;
+        case OsdKind::Bluetooth:
+            label=e.intVal==1?(e.flag?L"Headset connected":L"Headset disconnected"):
+                              (e.flag?L"Bluetooth connected":L"Bluetooth disconnected");
+            break;
         case OsdKind::ProfileSwitch: label=L"Profile changed"; break;
         default: break;
     }
@@ -6012,8 +6036,8 @@ static HttpFetchResult HttpGetHttpsUtf8Ex(
 
     HttpFetchResult res = HttpFetchResult::NetworkUnavailable;
     if (pOpen && pConn && pReq && pSend && pRecv && pQryHdr && pRead && pClose) {
-        HINTERNET_WH hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.174 (Windhawk)", 4, nullptr, nullptr, 0);
-        if (!hSess) hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.174 (Windhawk)", 0, nullptr, nullptr, 0);
+        HINTERNET_WH hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.175 (Windhawk)", 4, nullptr, nullptr, 0);
+        if (!hSess) hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.175 (Windhawk)", 0, nullptr, nullptr, 0);
         if (hSess) {
             if(pTimeouts){
                 const int t=options.lookupTimeout;
@@ -8019,7 +8043,7 @@ static DWORD WINAPI SystemHwThreadProc(LPVOID param) {
     ULONGLONG lastBrightPollMs = 0;
     ULONGLONG lastPowerPollMs = 0;
     ULONGLONG lastSessionPollMs = 0;
-    ULONGLONG lastBtPollMs = 0;
+    ULONGLONG lastBtPollMs = 0,lastBtBatteryMs=0;
     ULONGLONG lastNetPollMs = 0;
 
     while (WaitForSingleObject(stopEvt, 0) != WAIT_OBJECT_0 && IsActiveRuntime(rt)) {
@@ -8247,14 +8271,17 @@ static DWORD WINAPI SystemHwThreadProc(LPVOID param) {
         }
 
         // Poll Bluetooth devices passively every 4000ms (connected/remembered only, never inquiry scan)
-        if (cfg.enableBluetooth && (forceProbe || now - lastBtPollMs >= 4000)) {
+        if(!cfg.enableBluetooth)btInitDone=false;
+        if (cfg.enableBluetooth && (forceProbe || now - lastBtPollMs >= (cfg.btShowConnectionOsd?1000:4000))) {
+            bool checkBattery=forceProbe||!btInitDone||now-lastBtBatteryMs>=4000;
+            bool complete=false;
             lastBtPollMs = now;
             std::vector<BtDeviceInfo> btList;
             bool btOk = (pBtFindFirst && pBtFindNext && pBtFindClose);
             std::unordered_map<uint64_t, std::wstring> curConn;
             if (btOk) {
                 std::vector<std::wstring> bthDevIds;
-                if (pCmGetIdSize && pCmGetIdList && pCmLocate && pCmGetProp) {
+                if (checkBattery && pCmGetIdSize && pCmGetIdList && pCmLocate && pCmGetProp) {
                     ULONG listLen = 0;
                     if (pCmGetIdSize(&listLen, nullptr, CM_GETIDLIST_FILTER_PRESENT) == CR_SUCCESS && listLen > 1 && listLen < 262144) {
                         std::vector<wchar_t> idBuf(listLen + 2, L'\0');
@@ -8284,6 +8311,7 @@ static DWORD WINAPI SystemHwThreadProc(LPVOID param) {
                 BLUETOOTH_DEVICE_INFO bdi{};
                 bdi.dwSize = sizeof(bdi);
                 HBLUETOOTH_DEVICE_FIND hFind = pBtFindFirst(&bsp, &bdi);
+                if(!hFind)complete=BtScanComplete(false,GetLastError());
                 if (hFind) {
                     do {
                         if (bdi.fConnected && btList.size() < 16) {
@@ -8312,51 +8340,64 @@ static DWORD WINAPI SystemHwThreadProc(LPVOID param) {
                                     }
                                 }
                             }
-                            const auto minor=(bdi.ulClassofDevice>>2)&63;
-                            if(!cfg.headsetOnly||(info.kind==BtDeviceKind::Headphones&&(minor==1||minor==2||minor==6)))
+                            if(!cfg.headsetOnly||IsHeadsetClass(bdi.ulClassofDevice))
                                 curConn[info.address] = info.name;
                             btList.push_back(std::move(info));
                         }
                         ZeroMemory(&bdi, sizeof(bdi));
                         bdi.dwSize = sizeof(bdi);
                     } while (pBtFindNext(hFind, &bdi));
+                    complete=BtScanComplete(true,GetLastError());
                     pBtFindClose(hFind);
                 }
             }
-            {
-                std::lock_guard<std::mutex> lock(g_hwMutex);
-                g_hwState.btSupported = btOk;
-                g_hwState.btDevices = std::move(btList);
-            }
-            if (btInitDone && cfg.btShowConnectionOsd && previousHeadsetOnly==cfg.headsetOnly) {
-                const UiStrings& L = GetStrings(cfg.resolvedLang);
-                for (const auto& kv : curConn) {
-                    if (prevBtConnected.find(kv.first) == prevBtConnected.end()) {
-                        OsdEvent ev;
-                        ev.kind = OsdKind::Bluetooth;
-                        ev.flag = true;
-                        ev.text = kv.second;
-                        ev.subtext = L.btConnectedOsd;
-                        PostOsdEvent(ev);
-                        break;
+            // Keep the previous snapshot on partial enumeration or a transient radio error.
+            if(complete){
+                if(checkBattery)lastBtBatteryMs=now;
+                bool changed=!btInitDone;
+                {
+                    std::lock_guard<std::mutex> lock(g_hwMutex);
+                    const auto& before=g_hwState.btDevices;
+                    changed|=btList.size()!=before.size();
+                    for(auto& device:btList){
+                        auto it=std::find_if(before.begin(),before.end(),[&](const auto& old){return old.address==device.address;});
+                        if(it==before.end()){changed=true;continue;}
+                        if(!checkBattery)device.batteryPct=it->batteryPct;
+                        changed|=device.batteryPct!=it->batteryPct||device.name!=it->name||device.kind!=it->kind;
+                    }
+                    g_hwState.btSupported = btOk;
+                    g_hwState.btDevices = std::move(btList);
+                }
+                if (btInitDone && cfg.btShowConnectionOsd && previousHeadsetOnly==cfg.headsetOnly) {
+                    const UiStrings& L = GetStrings(cfg.resolvedLang);
+                    for (const auto& kv : curConn) {
+                        if (prevBtConnected.find(kv.first) == prevBtConnected.end()) {
+                            OsdEvent ev;
+                            ev.kind = OsdKind::Bluetooth;ev.intVal=cfg.headsetOnly?1:0;
+                            ev.flag = true;
+                            ev.text = kv.second;
+                            ev.subtext = L.btConnectedOsd;
+                            PostOsdEvent(ev);
+                            break;
+                        }
+                    }
+                    for (const auto& kv : prevBtConnected) {
+                        if (curConn.find(kv.first) == curConn.end()) {
+                            OsdEvent ev;
+                            ev.kind = OsdKind::Bluetooth;ev.intVal=cfg.headsetOnly?1:0;
+                            ev.flag = false;
+                            ev.text = kv.second;
+                            ev.subtext = L.btDisconnectedOsd;
+                            PostOsdEvent(ev);
+                            break;
+                        }
                     }
                 }
-                for (const auto& kv : prevBtConnected) {
-                    if (curConn.find(kv.first) == curConn.end()) {
-                        OsdEvent ev;
-                        ev.kind = OsdKind::Bluetooth;
-                        ev.flag = false;
-                        ev.text = kv.second;
-                        ev.subtext = L.btDisconnectedOsd;
-                        PostOsdEvent(ev);
-                        break;
-                    }
-                }
+                previousHeadsetOnly=cfg.headsetOnly;
+                prevBtConnected = std::move(curConn);
+                btInitDone = true;
+                if (changed&&IsActiveRuntime(rt)) PostToRuntimeOverlay(rt, WM_APP_BT_UPDATED, 0, 0);
             }
-            previousHeadsetOnly=cfg.headsetOnly;
-            prevBtConnected = std::move(curConn);
-            btInitDone = true;
-            if (IsActiveRuntime(rt)) PostToRuntimeOverlay(rt, WM_APP_BT_UPDATED, 0, 0);
         }
 
         // Poll Network state every 2000ms (GetIfTable2 + dynamic wlanapi.dll)
@@ -15580,17 +15621,14 @@ static void TickTimerAndShortcuts(JunkiNotchUiController& ui, const ModSettings&
     // Only sample the active layout ID, never input or window text.
     if(!cfg.inputLanguage||ui.workstationLocked)ui.previousLanguage=0;
     else if(now>=ui.nextLanguagePoll){
-        ui.nextLanguagePoll=now+180;
+        ui.nextLanguagePoll=now+100;
         HWND foreground=GetForegroundWindow();
         DWORD tid=foreground?GetWindowThreadProcessId(foreground,nullptr):0;
         LANGID lang=tid?LOWORD(reinterpret_cast<ULONG_PTR>(GetKeyboardLayout(tid))):0;
         if(LanguageChanged(ui.previousLanguage,lang)){
-            wchar_t locale[LOCALE_NAME_MAX_LENGTH]{},name[96]{};
+            wchar_t locale[LOCALE_NAME_MAX_LENGTH]{};
             if(LCIDToLocaleName(MAKELCID(lang,SORT_DEFAULT),locale,LOCALE_NAME_MAX_LENGTH,0)){
-                GetLocaleInfoEx(locale,LOCALE_SLOCALIZEDLANGUAGENAME,name,96);
-                OsdEvent ev;ev.kind=OsdKind::InputLanguage;ev.durationMs=1250;
-                ev.text=name[0]?name:locale;
-                PostOsdEvent(ev);
+                PostOsdEvent(LanguageHud(lang,locale));
             }
         }
     }
@@ -16061,6 +16099,9 @@ static void ComputeTargetGeometry(
         return;
     }
     if (ui.mode == JunkiNotchVisualMode::OsdToast) {
+        if(ui.activeOsd.kind==OsdKind::InputLanguage){
+            outW=360.f;outH=36.f;outBotR=16.f;outAlpha=1.f;return;
+        }
         if(ui.activeOsd.card()){
             outW=310.f;outH=60.f;outBotR=18.f;outAlpha=1.f;return;
         }
@@ -24817,6 +24858,7 @@ static bool TakePrayerAlert(const PrayerSchedule& s,bool early,bool enabled,bool
     if(!stamp||seen==stamp)return false;
     seen=stamp;return true;
 }
+static constexpr const wchar_t* kPrayerNamesId[]={L"Subuh",L"Zuhur",L"Asar",L"Magrib",L"Isya"};
 static constexpr const wchar_t* kPrayerNames[]={L"Fajr",L"Dhuhr",L"Asr",L"Maghrib",L"Isha"};
 static void NextPrayerEstimate(const ModSettings& cfg,bool vi,std::wstring& a,std::wstring& b,
                                int city=0,PrayerSchedule* schedule=nullptr){
@@ -24880,7 +24922,7 @@ static void NextPrayerEstimate(const ModSettings& cfg,bool vi,std::wstring& a,st
                 FILETIME ft{DWORD(next),DWORD(next>>32)};
                 SYSTEMTIME utc{},local{};
                 if(FileTimeToSystemTime(&ft,&utc)&&SystemTimeToTzSpecificLocalTime(zone,&utc,&local)){
-                    a=kPrayerNames[index];
+                    a=city?kPrayerNamesId[index]:kPrayerNames[index];
                     if(schedule){
                         schedule->nextStamp=next;schedule->upcoming=index;schedule->tomorrow=local.wDay!=today.wDay;
                         schedule->minutes=int((next-nowUtc.QuadPart+ticksPerMinute-1)/ticksPerMinute);
@@ -27392,19 +27434,34 @@ static void PanelTick(JunkiNotchUiController& u){
     LoadFocusToday(u);
     if(!u.workstationLocked){
         const auto options=GetSettingsCopy();
-        if(u.prayerAlert||options.prayerEarly){
+        if((u.prayerAlert||options.prayerEarly)&&options.islandAlerts){
             std::wstring name,info;PrayerSchedule schedule;
             NextPrayerEstimate(options,false,name,info,u.prayerCity,&schedule);
             for(bool early:{false,true}){
                 if(!TakePrayerAlert(schedule,early,u.prayerAlert,options.prayerEarly,u.lastPrayerAlert,u.lastEarlyAlert))continue;
                 OsdEvent ev;ev.kind=OsdKind::UtilityReminder;ev.priority=2;ev.durationMs=4000;
                 ev.reminder=OsdEvent::Reminder::Prayer;
-                ev.text=kPrayerNames[early?schedule.upcoming:schedule.due];
+                int index=early?schedule.upcoming:schedule.due;
+                ev.text=u.prayerCity?kPrayerNamesId[index]:kPrayerNames[index];
                 if(early)ev.text+=options.resolvedLang==UiLang::Vi?L" · Còn 10 phút":L" · In 10 min";
                 ev.subtext=(early?info.substr(0,5):schedule.times[schedule.due])+
                     (u.prayerCity?std::wstring(L" · ")+kPrayerCities[u.prayerCity].name:L"")+L" · "+PrayerRule(options,u.prayerCity).name;
                 PostOsdEvent(ev);
-                if(!u.studioSample&&options.prayerSound)MessageBeep(MB_ICONASTERISK);
+                if(!u.studioSample&&options.prayerSound){
+                    // Resolve the Windows sound scheme explicitly. Explorer may override aliases.
+                    wchar_t wave[MAX_PATH]{};
+                    DWORD bytes=sizeof(wave);
+                    auto status=RegGetValueW(HKEY_CURRENT_USER,
+                        L"AppEvents\\Schemes\\Apps\\.Default\\SystemAsterisk\\.Current",nullptr,
+                        RRF_RT_REG_SZ|RRF_RT_REG_EXPAND_SZ|RRF_ZEROONFAILURE,nullptr,wave,&bytes);
+                    if(status!=ERROR_SUCCESS||wave[0]){
+                        const bool local=status==ERROR_SUCCESS&&iswalpha(wave[0])&&wave[1]==L':'&&wave[2]==L'\\'&&
+                            wcslen(wave)>4&&!_wcsicmp(wave+wcslen(wave)-4,L".wav");
+                        if(!PlaySoundW(local?wave:L"SystemAsterisk",nullptr,
+                            (local?SND_FILENAME:SND_ALIAS)|SND_ASYNC|SND_NODEFAULT|SND_SYSTEM))
+                            Wh_Log(L"Prayer chime unavailable");
+                    }
+                }
                 if(!early&&!u.studioSample&&options.prayerPause&&options.enableMedia){
                     uint64_t generation=0;
                     {std::lock_guard<std::mutex> lock(g_mediaMutex);
@@ -27412,6 +27469,8 @@ static void PanelTick(JunkiNotchUiController& u){
                     if(generation){
                         std::lock_guard<std::mutex> lock(g_mediaCmdMutex);
                         if(g_mediaCmdEvent&&g_pendingMediaCmd==MediaCommandType::None){
+                            // Keep the paused session selected through the next media refresh.
+                            g_holdMediaUntil=GetTickCount64()+1800;
                             g_commandGeneration=generation;g_pendingMediaCmd=MediaCommandType::Pause;
                             if(!SetEvent(g_mediaCmdEvent))g_pendingMediaCmd=MediaCommandType::None;
                         }
@@ -28646,7 +28705,7 @@ static void DrawUtility(UiDrawCtx& c,float l,float t,const HwState& hw,float sli
                     auto brush=c.mc.brScratch.Get();brush->SetColor(u.highContrastActive?c.pal.surfaceHover:D2D1::ColorF(.24f,.84f,.68f,.2f));
                     c.rt->FillRoundedRectangle(D2D1::RoundedRect(rect(x,92,60,40),10,10),brush);
                 }
-                center(x,92,60,kPrayerNames[j]);
+                center(x,92,60,u.prayerCity?kPrayerNamesId[j]:kPrayerNames[j]);
                 label(x+12,110,48,p.times[j].empty()?L"–:–":p.times[j],1);
             }
             command(30,44,137,104,std::wstring(city)+L"  ›");
@@ -30396,7 +30455,26 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
             midY+=6*((1-in)*(1-in)-(1-out)*(1-out));
         }
 
-        if(ev.card()&&ui.tfNoticeTitle&&ui.tfNoticeBody&&ui.tfNoticeTime){
+        if(ev.kind==OsdKind::InputLanguage&&ui.tfNoticeBody){
+            float cx=left+44.f;
+            DrawVectorIcon(ui.rt.Get(),mc,IconGlyph::Globe,brText,cx,midY,16.f);
+            auto face=ui.tfNoticeBody.Get();
+            auto oldAlign=face->GetTextAlignment();
+            auto oldPara=face->GetParagraphAlignment();
+            face->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+            face->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+            auto box=D2D1::RectF(right-78,midY-10,right-44,midY+10);
+            auto bounds=D2D1::RectF(cx+26,midY-10,box.left-8,midY+10);
+            if(bounds.right>bounds.left)
+                ui.rt->DrawTextW(ev.text.c_str(),UINT32(ev.text.size()),face,bounds,brText,D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            if(!ev.subtext.empty()&&box.left>cx+26){
+                auto ink=mc.brScratch.Get();auto color=fgPal.textPrimary;color.a=.16f;ink->SetColor(color);
+                ui.rt->FillRoundedRectangle(D2D1::RoundedRect(box,6,6),ink);
+                face->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+                ui.rt->DrawTextW(ev.subtext.c_str(),UINT32(ev.subtext.size()),face,box,brText,D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            }
+            face->SetTextAlignment(oldAlign);face->SetParagraphAlignment(oldPara);
+        }else if(ev.card()&&ui.tfNoticeTitle&&ui.tfNoticeBody&&ui.tfNoticeTime){
             const float x=left+(ev.reminder==OsdEvent::Reminder::Water?18.f:ev.reminder==OsdEvent::Reminder::Task?19.f:ev.reminder==OsdEvent::Reminder::Timer?15.f:14.f);
             const bool reduced=IsReducedMotionActive(cfg);
             const auto tick=GetTickCount64();
@@ -30596,7 +30674,7 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
                 ui.rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(left + padX + 8.0f, midY), 4.0f, 4.0f), badgeBr);
             }
             std::wstring combined = ev.text + (ev.subtext.empty() ? L"" : (L" • " + ev.subtext));
-            bool action=right-left>230 && osdIc!=IconGlyph::None;
+            bool action=ev.kind!=OsdKind::InputLanguage && right-left>230 && osdIc!=IconGlyph::None;
             if(action) {
                 auto chip=D2D1::RectF(right-60,midY-12,right-9,midY+12);
                 auto color=fgPal.accent;color.a=.22f;mc.brScratch->SetColor(color);
@@ -34218,7 +34296,7 @@ struct View : SettingsUI::SettingsBase {
   fill(25,66,8,8,accent,4);fill(27,68,4,4,RGB(16,21,32),2);
   for(int j=0;j<3;++j)fill(36+4*j,67-(j%2)*2,2,6+(j%2)*4,white,1);
   txt(62,51,114,20,L"JunkiNotch",13,white,500);
-  fill(63,78,6,6,accent,3);txt(74,72,102,18,L"Pro.174",11,accent);
+  fill(63,78,6,6,accent,3);txt(74,72,102,18,L"Pro.175",11,accent);
   fill(18,103,156,1,RGB(42,42,44));
   fill(10,int(std::lround(selectionY(now))),172,30,RGB(42,42,44),8);
   for(int i:{0,1,2,3,4,14,5,6,7,8,9,10,11,12,13}){
@@ -34298,7 +34376,7 @@ struct View : SettingsUI::SettingsBase {
   auto step=[&](S key,S title,int a,int lo,int hi,int amount,S suffix){
    int cy=key==L"clipboard.maxItems"?row(title,tr(L"5 to 50 items",L"Từ 5 đến 50 mục")):row(title);
    for(int i:{-1,1}){
-    int x=i<0?501:597,v=std::clamp(a+i*amount,lo,hi);
+    int x=i<0?501:597,v=key.starts_with(L"notifications.prayerShift")?PrayerShiftStep(a,i):std::clamp(a+i*amount,lo,hi);
     int id=hit(rc(x-3,cy-14,28,28),key,std::to_wstring(v));
     fill(x,cy-11,22,22,blend(RGB(63,63,66),held==id?RGB(104,104,108):RGB(83,83,87),hover(id)),11);
     txt(x,cy-12,22,22,i<0?L"−":L"+",16,a==v?gray:white,500,DT_CENTER);
@@ -34972,7 +35050,7 @@ struct View : SettingsUI::SettingsBase {
    fill(405,77,11,11,accent,6);fill(408,80,5,5,RGB(10,11,17),3);
    for(int j=0;j<4;j++)fill(420+j*6,79-j%2*2,3,7+j%2*4,white,2);
    txt(214,117,418,26,L"JunkiNotch",18,white,600,DT_CENTER);
-   txt(214,144,418,23,L"Pro.174  ·  JunkiCraft",12,gray,400,DT_CENTER);
+   txt(214,144,418,23,L"Pro.175  ·  JunkiCraft",12,gray,400,DT_CENTER);
    y=183;section(L"Windhawk");
    link(tr(L"Keyboard shortcuts",L"Phím tắt"),1);
    options(L"general.language",tr(L"Language",L"Ngôn ngữ"),tr(L"JunkiNotch and settings",L"JunkiNotch và cài đặt"),{{L"auto",tr(L"System",L"Hệ thống")},{L"vi",L"Tiếng Việt"},{L"en",L"English"}});

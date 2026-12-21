@@ -6,6 +6,12 @@
 #include <winrt/Windows.UI.Notifications.h>
 #include <winrt/Windows.UI.Notifications.Management.h>
 #include <string>
+#include <winrt/Windows.Graphics.Imaging.h>
+#include <winrt/Windows.Storage.Streams.h>
+#include <winrt/Windows.Storage.h>
+#include <algorithm>
+static unsigned epoch=0;
+static unsigned newest=0;
 namespace n=winrt::Windows::UI::Notifications;
 namespace m=n::Management;
 using Access=m::UserNotificationListenerAccessStatus;
@@ -36,7 +42,58 @@ static bool deliver(std::wstring msg){
  DWORD_PTR ok=0;
  return SendMessageTimeoutW(h,WM_COPYDATA,WPARAM(window),LPARAM(&packet),SMTO_ABORTIFHUNG|SMTO_BLOCK,800,&ok)&&ok;
 }
+struct AppPacket148 {
+ wchar_t title[171],body[171];
+ unsigned char logo[48*48*4];
+};
+static winrt::fire_and_forget forwardToast(n::UserNotification item,unsigned session,unsigned serial){
+ try{
+  AppPacket148 data{};
+  auto info=item.AppInfo();
+  std::wstring title,body;
+  auto binding=item.Notification().Visual().GetBinding(n::KnownNotificationBindings::ToastGeneric());
+  if(binding)for(auto const& t:binding.GetTextElements()){
+   std::wstring text=t.Text().c_str();
+   if(text.empty())continue;
+   if(title.empty())title=text;
+   else{if(!body.empty())body+=L" · ";body+=text;if(body.size()>=170)break;}
+  }
+  std::wstring app=L"Windows";
+  try{if(info)app=info.DisplayInfo().DisplayName().c_str();}catch(...){}
+  if(title.empty())title=app;
+  else if(body.empty()){body=title;title=app;}
+  auto copy=[](wchar_t* out,std::wstring& in){
+   if(in.size()>170)in.resize(170);
+   if(!in.empty()&&IS_HIGH_SURROGATE(in.back()))in.pop_back();
+   for(auto& ch:in)if(ch<32)ch=L' ';
+   std::copy(in.begin(),in.end(),out);
+  };
+  copy(data.title,title);copy(data.body,body);
+  namespace g=winrt::Windows::Graphics::Imaging;
+  try{
+   if(info){
+    auto src=info.DisplayInfo().GetLogo({48,48});
+    auto stream=co_await src.OpenReadAsync();
+    auto decoder=co_await g::BitmapDecoder::CreateAsync(stream);
+    if(decoder.PixelWidth()<=2048&&decoder.PixelHeight()<=2048){
+     g::BitmapTransform scale;scale.ScaledWidth(48);scale.ScaledHeight(48);
+     auto provider=co_await decoder.GetPixelDataAsync(g::BitmapPixelFormat::Bgra8,g::BitmapAlphaMode::Premultiplied,scale,g::ExifOrientationMode::IgnoreExifOrientation,g::ColorManagementMode::DoNotColorManage);
+     auto bytes=provider.DetachPixelData();
+     if(bytes.size()==sizeof(data.logo))memcpy(data.logo,bytes.data(),sizeof(data.logo));
+    }
+   }
+  }catch(...){}
+  if(!connected||session!=epoch||serial!=newest)co_return;
+  auto mode=policy();if(!mode)co_return;
+  if(mode==1){deliver(L"New notification");co_return;}
+  COPYDATASTRUCT packet{0x494C0148,sizeof(data),&data};
+  DWORD_PTR ok=0;HWND target=island();
+  bool sent=target&&SendMessageTimeoutW(target,WM_COPYDATA,WPARAM(window),LPARAM(&packet),SMTO_ABORTIFHUNG|SMTO_BLOCK,800,&ok)&&ok;
+  label(sent?L"Connected · Windows notification delivered.":L"Connected · Delivery failed.");
+ }catch(...){if(session==epoch)label(L"Connected · Notification no longer available.");}
+}
 static void stop(){
+ ++epoch;
  if(connected){try{listener.NotificationChanged(token);}catch(...){}connected=false;}
  listener=nullptr;
 }
@@ -70,7 +127,7 @@ static LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM w,LPARAM l){
   }return 0;}
  case WM_COMMAND:
   if(LOWORD(w)==1)connect();
-  if(LOWORD(w)==2)label(deliver(L"Dynamic Island · Test 147")?L"Test delivered to Island.":L"Island unavailable or notifications off.");
+  if(LOWORD(w)==2)label(deliver(L"Dynamic Island · Test 148")?L"Test delivered to Island.":L"Island unavailable or notifications off.");
   if(LOWORD(w)==3){stop();label(L"Disconnected.");}
   return 0;
  case WM_APP+3:
@@ -82,13 +139,7 @@ static LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM w,LPARAM l){
    auto mode=policy();if(!mode)return 0;
    if(mode==1){label(deliver(L"New notification")?L"Connected · Private alert delivered.":L"Connected · Delivery failed.");return 0;}
    auto item=listener.GetNotification(UINT(w));if(!item)return 0;
-   auto info=item.AppInfo();std::wstring line=info?info.DisplayInfo().DisplayName().c_str():L"Windows";
-   auto binding=item.Notification().Visual().GetBinding(n::KnownNotificationBindings::ToastGeneric());
-   if(binding)for(auto const& t:binding.GetTextElements()){
-    if(line.size()>=170)break;
-    line+=L" · ";line+=t.Text().c_str();
-   }
-   label(deliver(line)?L"Connected · Windows notification delivered.":L"Connected · Delivery failed.");
+   forwardToast(item,epoch,++newest);
   }catch(...){label(L"Connected · Notification no longer available.");}
   return 0;
  case WM_CLOSE:stop();DestroyWindow(h);return 0;
@@ -98,7 +149,7 @@ static LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM w,LPARAM l){
 }
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int){
  winrt::init_apartment(winrt::apartment_type::single_threaded);
- constexpr auto cls=L"JunkiCraftIslandBridge147";
+ constexpr auto cls=L"JunkiCraftIslandBridge148";
  if(auto other=FindWindowW(cls,nullptr)){ShowWindow(other,SW_RESTORE);SetForegroundWindow(other);return 0;}
  WNDCLASSW wc{};wc.lpfnWndProc=proc;wc.hInstance=instance;wc.lpszClassName=cls;wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);wc.hbrBackground=(HBRUSH)(COLOR_BTNFACE+1);
  if(!RegisterClassW(&wc))return 1;

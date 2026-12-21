@@ -2,7 +2,7 @@
 // @id              mac-dynamic-island
 // @name            MacBook Dynamic Island
 // @description     MacBook-style Dynamic Island for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.147
+// @version         3.9.0-rc.3-pro.152
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -13,13 +13,19 @@
 
 // ==WindhawkModReadme==
 /*
-# MacBook Dynamic Island 3.9.0-rc.3-pro.147
+# MacBook Dynamic Island 3.9.0-rc.3-pro.152
 
 Mod C++23 cho Explorer trên Windows 11 x64. Nhấn Ctrl+Alt+S để mở Settings. Tìm phím tắt trong Giới thiệu, Gemini trong Trợ lý và Google Calendar trong Việc cần làm → Lịch và công việc. Settings lưu tùy chỉnh trong kho dữ liệu của mod. Khi giá trị gốc trong Windhawk thay đổi, thiết lập mới được ưu tiên.
 
 - Rê vào dãy chấm ở đáy bảng để hiện Music, Pomodoro, Water, Shelf, To-do, Prayer, Today và Widgets. Lăn trên dock hoặc vùng trống để chuyển trang. Bánh răng mở Settings. Ask và Translate nằm trong Widgets khi bật Assistant. Prayer dùng ước tính MWL theo giờ máy với Weather hoặc WIB cho Jakarta và Bandung. Dùng ‹ › dưới mỗi thẻ để chọn một trong chín widget. Bấm thẻ để mở trang. Today chỉ tổng hợp hoạt động Island trong ngày.
 - Pomodoro hiển thị tiến trình và tổng thời gian một vòng. Bấm tên pha khi dừng để đổi giữa tập trung và nghỉ ngắn.
 - Music dùng phiên phát SMTC. Lời bài hát và khả năng tua phụ thuộc nguồn phát, dữ liệu lời và thiết lập. LRCLIB có thể nhận thông tin bài hát khi cho phép tra cứu trực tuyến.
+- Pro.152 hiển thị pin, giờ hệ thống và vòng thời gian còn lại khi Pomodoro chạy. Ảnh bìa không tách riêng trong trạng thái này.
+- Pro.151 tăng độ đậm chữ nút nhắc, thêm quầng sáng Pomodoro và tinh chỉnh chuyển động thẻ nhắc nội bộ.
+- Pro.150 xếp lần lượt lời nhắc nội bộ khi đến cùng lúc và hiển thị khi đang xem trang. Vẫn giữ chế độ tập trung, ghim, chỉnh sửa và ẩn xem trước.
+- Pro.149 hiển thị nhắc uống nước, To-do, Prayer và Pomodoro bằng thẻ hai dòng. Bấm × để đóng, bấm nội dung To-do để hoãn. Các nhắc nhở khác có thể mở trang tương ứng.
+- Pro.149 tinh chỉnh chữ, nhịp bung thu và chuyển giữa các thông báo mới. Dùng tiếp Dynamic Island Notifications 1.0.148.0. Khi nhiều tin đến nhanh, ưu tiên tin mới nhất.
+- Pro.148 dùng logo ứng dụng, tiêu đề và nội dung riêng cho thông báo Windows với Dynamic Island Notifications 1.0.148.0. Khi tắt xem trước, logo và nội dung đều ẩn.
 - Pro.147 hiển thị thông báo Windows theo hai dòng, cập nhật hình xem trước và cho đổi phím OCR trong Shelf. Cần Dynamic Island Notifications 1.0.147.0 để nhận sự kiện từ Windows.
 - Pro.146 dùng dữ liệu widget thật trong Settings. Smart OCR tự chọn phím dự phòng. Ứng dụng phụ Dynamic Island Notifications nhận sự kiện Windows mới sau khi cấp quyền, không lưu nội dung ngoài Island.
 - Pro.145 thêm vòng trạng thái, chọn widget trái/phải, nhắc đầu/cuối công việc, tùy chọn lịch, thông báo nội bộ và OCR vùng chọn bằng Ctrl+Alt+T. Không đọc thông báo từ ứng dụng khác.
@@ -1795,6 +1801,11 @@ enum class OsdKind {
     NoteSaved, ShelfAdded, CompanionMilestone, UtilityReminder
 };
 
+struct AppPacket148 {
+    wchar_t title[171],body[171];
+    unsigned char logo[48*48*4];
+};
+static_assert(sizeof(AppPacket148)==9900);
 struct OsdEvent {
     OsdKind kind = OsdKind::None;
     int priority = 0; // 1=Low, 2=Normal, 3=High
@@ -1806,6 +1817,27 @@ struct OsdEvent {
     std::wstring text;
     std::wstring subtext;
     std::wstring actionPath;
+    std::shared_ptr<const std::vector<BYTE>> appLogo{};
+    // Local reminders share geometry with app alerts but do not use the bridge.
+    enum class Reminder {None,Water,Prayer,Task,Timer,Ocr};
+    Reminder reminder=Reminder::None;
+    uint64_t reminderToken=0;
+    bool actionable()const{
+        return reminder==Reminder::Water||reminder==Reminder::Task||
+            (reminder==Reminder::Timer&&intVal>0);
+    }
+    bool localAlert() const {return reminder!=Reminder::None;}
+    bool card() const {return localAlert()||appAlert();}
+    int reminderPage()const{
+        switch(reminder){
+            case Reminder::Timer:return 1;
+            case Reminder::Water:return 2;
+            case Reminder::Ocr:return 3;
+            case Reminder::Prayer:return 5;
+            default:return -1;
+        }
+    }
+    bool appAlert() const {return kind==OsdKind::UtilityReminder&&intVal==146;}
 };
 
 struct CameraFrameData {
@@ -3761,13 +3793,17 @@ public:
         m_queue.push_back(std::move(ev));
     }
 
-    bool PopNext(OsdEvent& out) {
+    // Preserve FIFO for simultaneous local reminders. A new Windows app alert
+    // can still replace a previous app alert, without replacing a local task.
+    bool PopNext(OsdEvent& out, const OsdEvent* active=nullptr) {
         std::lock_guard<std::mutex> lock(m_mutex);
         if (m_queue.empty()) return false;
         auto best = m_queue.begin();
         for (auto it = m_queue.begin(); it != m_queue.end(); ++it) {
             if (it->priority > best->priority) best = it;
         }
+        if(active && active->priority>=best->priority &&
+           (active->kind!=best->kind||active->localAlert()||best->localAlert()))return false;
         out = std::move(*best);
         m_queue.erase(best);
         return true;
@@ -5896,8 +5932,8 @@ static HttpFetchResult HttpGetHttpsUtf8Ex(
 
     HttpFetchResult res = HttpFetchResult::NetworkUnavailable;
     if (pOpen && pConn && pReq && pSend && pRecv && pQryHdr && pRead && pClose) {
-        HINTERNET_WH hSess = pOpen(L"MacDynamicIsland/3.9.0-rc.3-pro.147 (Windhawk)", 4, nullptr, nullptr, 0);
-        if (!hSess) hSess = pOpen(L"MacDynamicIsland/3.9.0-rc.3-pro.147 (Windhawk)", 0, nullptr, nullptr, 0);
+        HINTERNET_WH hSess = pOpen(L"MacDynamicIsland/3.9.0-rc.3-pro.152 (Windhawk)", 4, nullptr, nullptr, 0);
+        if (!hSess) hSess = pOpen(L"MacDynamicIsland/3.9.0-rc.3-pro.152 (Windhawk)", 0, nullptr, nullptr, 0);
         if (hSess) {
             if(pTimeouts){
                 const int t=options.lookupTimeout;
@@ -9240,6 +9276,7 @@ struct FrameScheduler {
 enum class HitId {
     None = 0,
     IslandBody,
+    DismissReminder, ReminderLater, ReminderPrimary,
     CompactPrimary,
     CompactSecondary,
     BackToControlCenter,
@@ -10904,7 +10941,23 @@ struct IslandUiController {
 
     // Cached Media Art Bitmap & rounded brush
     int cachedArtGen = -1;
-    ComPtr<ID2D1Bitmap> artBitmap;
+    ComPtr<ID2D1Bitmap> artBitmap,noticeBitmap;
+    std::weak_ptr<const std::vector<BYTE>> noticePixels;
+    ComPtr<IDWriteTextFormat> tfNoticeTitle,tfNoticeBody,tfNoticeTime,tfReminderButton;
+    bool noticeClosing=false,reminderClosing=false;
+    // The outgoing preview is transient and never enters activity history.
+    struct NoticeSwap {
+        std::wstring title,body;
+        ComPtr<ID2D1Bitmap> icon;
+        ULONGLONG start=0;
+        static constexpr ULONGLONG duration=125;
+        void clear(){start=0;title.clear();body.clear();icon.Reset();}
+        float blend(ULONGLONG now) const {
+            if(!start||now>=start+duration)return 1.f;
+            float t=now<=start?0.f:float(now-start)/duration;
+            return t*t*(3.f-2.f*t);
+        }
+    } noticeSwap;
     ComPtr<ID2D1BitmapBrush> artBrush;
     ComPtr<ID2D1BitmapBrush> outgoingArtBrush;
 
@@ -11325,7 +11378,9 @@ struct IslandUiController {
         return p*p*(3.f-2.f*p);
     }
     ULONGLONG panelMenuTick=0;
-    ULONGLONG taskRepeatAt=0;
+    ULONGLONG waterRepeatAt=0;
+    uint64_t nextReminderToken=1;
+    ComPtr<ID2D1LinearGradientBrush> reminderGradient;
     bool taskAgenda=false, taskMonthView=false;
     std::chrono::sys_days agendaDay{}; // zero follows local today
     int waterStats=0;
@@ -11337,7 +11392,11 @@ struct IslandUiController {
     bool panelMenuPinned=false,panelHover=false,utilityLoaded=false,waterSettings=false,dailyTask=false,utilityError=false;
     int focusDay=0,focusSeconds=0,focusSessions=0;
     bool focusLoaded=false;
-    struct Task {std::wstring name;bool done,daily;int minute;int endMinute=-1;};
+    struct Task {std::wstring name;bool done,daily;int minute;int endMinute=-1;
+        uint64_t token=0;
+        ULONGLONG repeatAt=0;
+        bool repeatEnd=false;
+    };
     std::vector<Task> tasks;
     // Open the visual lane without opting the compact clock into lyrics or requesting a network lookup.
     bool mediaInlineLyrics = false; // Open Music as a single player until Lyrics is requested.
@@ -11714,6 +11773,7 @@ static void DestroyRenderSurface(IslandUiController& ui) {
     ResetMaterialBrushes(ui.matCache);
     ui.dc.Reset();
     ui.flow.fadeLayer.Reset();
+    ui.reminderGradient.Reset();ui.noticeSwap.clear();ui.noticeBitmap.Reset();ui.noticePixels.reset();
     ui.rt.Reset();
     ui.rgnValid = false;
     ui.surfaceDirty = true;
@@ -11988,6 +12048,10 @@ static bool RebuildTextFormats(IslandUiController& ui, float textScale) {
             f->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
         }
     };
+    panelFace(ui.tfReminderButton,12.f,DWRITE_FONT_WEIGHT_SEMI_BOLD);
+    panelFace(ui.tfNoticeTitle,14.f,DWRITE_FONT_WEIGHT_SEMI_BOLD);
+    panelFace(ui.tfNoticeBody,12.f,DWRITE_FONT_WEIGHT_NORMAL);
+    panelFace(ui.tfNoticeTime,10.f,DWRITE_FONT_WEIGHT_NORMAL);
     panelFace(ui.tfPanelTitle,15.25f,DWRITE_FONT_WEIGHT_SEMI_BOLD);
     panelFace(ui.tfPanelSmall,11.25f,DWRITE_FONT_WEIGHT_NORMAL);
     panelFace(ui.tfUtilityTiny,10.f,DWRITE_FONT_WEIGHT_NORMAL);
@@ -12013,7 +12077,7 @@ static bool RebuildTextFormats(IslandUiController& ui, float textScale) {
 
     DWRITE_TRIMMING trim{DWRITE_TRIMMING_GRANULARITY_CHARACTER, 0, 0};
     for (auto* tf : {ui.tfTitle.Get(), ui.tfBody.Get(), ui.tfLabel.Get(), ui.tfMeta.Get(), ui.tfSmall.Get(),
-                    ui.tfTiny.Get(),ui.tfMusicTitle.Get(),ui.tfMusicMeta.Get(),ui.tfMusicTime.Get(),ui.tfCompactLyric.Get(),ui.tfShelfTitle.Get()}) {
+                    ui.tfTiny.Get(),ui.tfMusicTitle.Get(),ui.tfMusicMeta.Get(),ui.tfMusicTime.Get(),ui.tfCompactLyric.Get(),ui.tfShelfTitle.Get(),ui.tfNoticeTitle.Get(),ui.tfNoticeBody.Get()}) {
         if (!tf) continue;
         tf->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
         ComPtr<IDWriteInlineObject> ellipsis;
@@ -12370,10 +12434,10 @@ static void SplitAppNotice(OsdEvent& e){
 static void ProtectPreview(OsdEvent& ev,const ModSettings& cfg){
     if(!cfg.showPreview&&IslandNotice(ev.kind)){
         if(ev.kind==OsdKind::UtilityReminder&&ev.intVal==146){
-            ev.text=L"Windows";ev.subtext=cfg.resolvedLang==UiLang::Vi?L"Thông báo mới":L"New notification";return;
+            ev.appLogo.reset();ev.text=L"Windows";ev.subtext=cfg.resolvedLang==UiLang::Vi?L"Thông báo mới":L"New notification";return;
         }
         ev.text=cfg.resolvedLang==UiLang::Vi?L"Thông báo Island":L"Island notification";
-        if(ev.kind!=OsdKind::UtilityReminder||ev.intVal!=145)ev.subtext.clear();
+        ev.subtext.clear();
     }
 }
 static void RecordActivityHistory(IslandUiController& ui, const OsdEvent& ev, const ModSettings& cfg) {
@@ -12399,8 +12463,8 @@ static void RecordActivityHistory(IslandUiController& ui, const OsdEvent& ev, co
             break;
     }
     const auto& str = GetStrings(cfg.resolvedLang);
-    std::wstring title = ev.text;
-    std::wstring detail = ev.subtext;
+    std::wstring title = ev.appAlert()?L"Windows":ev.text;
+    std::wstring detail = ev.appAlert()||ev.reminder==OsdEvent::Reminder::Task?L"":ev.subtext;
     if (title.empty()) {
         switch (ev.kind) {
             case OsdKind::Volume: title = L"Volume"; detail = std::to_wstring(ClampVal(static_cast<int>(ev.value * 100.0f + 0.5f), 0, 100)) + L"%"; break;
@@ -14159,10 +14223,21 @@ static void CompleteTimerSession(IslandUiController& ui, const ModSettings& cfg)
     TriggerEyeEvent(ui, EyeExpression::Celebration, 4, 2400);
     OsdEvent ev;
     ev.kind = OsdKind::TimerDone;
-    ev.text = L.timerDone;
+    ev.reminder=OsdEvent::Reminder::Timer;
+    ev.text=L.timerDone;ev.durationMs=4500;
+    const bool vi=cfg.resolvedLang==UiLang::Vi;
+    if(ui.pomodoroMode){
+        bool focus=ui.timerPhase==0;
+        int next=focus?((ui.timerCompletedCycles+1)%std::max(2,cfg.pomodoroCyclesBeforeLong)?1:2):0;
+        ev.intVal=next+1;ev.durationMs=30000;
+        ev.text=focus?(vi?L"Đã xong phiên tập trung":L"Focus complete"):(vi?L"Hết giờ nghỉ":L"Break over");
+        ev.subtext=next==0?(vi?L"Trở lại tập trung":L"Back to focus"):
+                   next==1?(vi?L"Nghỉ ngắn":L"Short break"):(vi?L"Nghỉ dài":L"Long break");
+        ev.subtext+=L", "+std::to_wstring(GetPomodoroPhaseDurationSec(next,cfg)/60)+(vi?L" phút":L" min");
+    }else ev.subtext=vi?L"Đồng hồ đếm ngược":L"Countdown timer";
     PostOsdEvent(ev);
-    if (ui.pomodoroMode && cfg.pomodoroAutoAdvance) {
-        AdvancePomodoroPhase(ui, cfg, true);
+    if (ui.pomodoroMode && (cfg.pomodoroAutoAdvance||ui.timerPhase!=0)) {
+        AdvancePomodoroPhase(ui, cfg, cfg.pomodoroAutoAdvance);
     } else {
         SaveUiTimerState(ui);
     }
@@ -14482,6 +14557,11 @@ static bool FlowModuleEnabled(const ModSettings& cfg, ActivityId id);
 static ActivityId FlowParseToken(const std::wstring& raw);
 static bool FlowIsInactive(const IslandUiController& ui, ActivityId id);
 
+static bool PomodoroClock(const IslandUiController& ui,const ModSettings& cfg){
+    return cfg.enableTimer && ui.pomodoroMode && ui.timerRunning &&
+           ui.compactPrimary==ActivityId::Timer;
+}
+
 static void UpdateCompactActivitySlots(
     IslandUiController& ui, const ModSettings& cfg, const MediaState& media, const HwState& /*status only*/) {
 
@@ -14550,6 +14630,11 @@ static void UpdateCompactActivitySlots(
         }
     }
 
+    // Keep a running Pomodoro in one slot even with a paused media session.
+    if(cfg.enableTimer && ui.pomodoroMode && ui.timerRunning && !ui.flow.manual){
+        slots[0]=ActivityId::Timer;
+        slots[1]=ActivityId::None;
+    }
     ui.compactPrimary = slots[0];
     ui.compactSecondary = slots[1];
 
@@ -15174,6 +15259,7 @@ static void TickTimerAndShortcuts(IslandUiController& ui, const ModSettings& cfg
                 CompleteTimerSession(ui, cfg);
             } else if (newRem != ui.timerRemainingSec) {
                 ui.timerRemainingSec = newRem;
+                if(ui.pomodoroMode && ui.mode==IslandVisualMode::Compact)ui.renderDirty=true;
                 if (newRem % 15 == 0) SaveUiTimerState(ui);
             }
         }
@@ -15217,18 +15303,26 @@ static void TickTimerAndShortcuts(IslandUiController& ui, const ModSettings& cfg
         while(g_osdManager.PopNext(nextQueued)) {
             if (ui.workstationLocked || ui.hiddenByFullscreen || ui.screenshotHiding ||
                 ui.ws.target || (ui.focusActive && cfg.focusEnabled && nextQueued.priority<3)) continue;
+            if(!cfg.islandAlerts&&IslandNotice(nextQueued.kind))continue;
+            ProtectPreview(nextQueued,cfg);
             RecordActivityHistory(ui,nextQueued,cfg);
             haveNext=true;break;
         }
         if (haveNext) {
             ULONGLONG dur = static_cast<ULONGLONG>(nextQueued.durationMs > 0 ? nextQueued.durationMs : cfg.osdDurationMs);
-            ui.activeOsd = nextQueued;
+            ui.noticeSwap.clear();
+            ui.activeOsd = std::move(nextQueued);ui.renderDirty=true;
             ui.osdStartMs=now;ui.osdExpireMs = now + dur;
-            ui.spOsdVal.t = ClampVal(nextQueued.value, 0.0f, 1.0f);
+            ui.spOsdVal.t = ClampVal(ui.activeOsd.value, 0.0f, 1.0f);
         } else {
             ui.flow.transitioning = false;
             ui.flow.progress = 1.0f;
             ui.mode = ui.preOsdMode;
+            if(ui.activeOsd.card()){
+                ui.noticeClosing=ui.mode==IslandVisualMode::Compact&&!IsReducedMotionActive(cfg);
+                ui.reminderClosing=ui.noticeClosing&&ui.activeOsd.localAlert();
+                ui.noticeSwap.clear();ui.activeOsd={};ui.noticeBitmap.Reset();ui.noticePixels.reset();
+            }
             if (ui.mode == IslandVisualMode::Expanded) {
                 ui.expandedActivity = ui.preOsdActivity;
                 // The OSD never owns the persistent navigation selection.
@@ -15629,7 +15723,7 @@ static SurfacePlan ResolveSurface(const IslandUiController& ui,const ModSettings
     float gap=std::round(size*.27f);
     float monitor=(ui.monRect.right-ui.monRect.left)/std::max(.5f,ui.dpiScale);
     float maxWidth=std::min(float(ui.canvasDipW),monitor>0?monitor:float(ui.canvasDipW))-2*(size+gap+10);
-    bool pair=compact && cfg.bubble && ui.compactPrimary==ActivityId::Timer &&
+    bool pair=compact && !PomodoroClock(ui,cfg) && cfg.bubble && ui.compactPrimary==ActivityId::Timer &&
         ui.compactSecondary==ActivityId::Media && !ui.flow.quickOpen &&
         maxWidth>=std::max(float(cfg.compactWidth),300.f);
     return {level,pair,size,gap,maxWidth};
@@ -15653,8 +15747,8 @@ static void ComputeTargetGeometry(
         return;
     }
     if (ui.mode == IslandVisualMode::OsdToast) {
-        if(ui.activeOsd.kind==OsdKind::UtilityReminder&&ui.activeOsd.intVal==146){
-            outW=314.f;outH=61.f;outBotR=20.f;outAlpha=1.f;return;
+        if(ui.activeOsd.card()){
+            outW=310.f;outH=60.f;outBotR=18.f;outAlpha=1.f;return;
         }
         outW = 320.0f;
         outH = 44.0f;
@@ -15706,7 +15800,7 @@ static void ComputeTargetGeometry(
         if(cfg.compactHeight==34)baseH=30.f;
     }
     if(peek && hasPri && !plan.detached && !hasSec && !(ui.compactPrimary==ActivityId::Media && ui.compactLyricsWidthCur>0))baseW=std::max(baseW,318.f);
-    if(UseCompactMusicClock(ui,cfg,media) && !plan.detached){
+    if((PomodoroClock(ui,cfg)||UseCompactMusicClock(ui,cfg,media)) && !plan.detached){
         baseW=cfg.compactWidth==204?150.f:std::max(150.f,float(cfg.compactWidth));
         if(cfg.compactHeight==34)baseH=30.f;
     }
@@ -26808,12 +26902,20 @@ static int TaskAlarm(bool done,int start,int finish,int minute,const ModSettings
     if(finish==minute&&opt.taskEndAlert)return 2;
     return 0;
 }
-static void TaskPill(const ModSettings& opt,bool ending){
+static void TaskPill(const ModSettings& opt,bool ending,const IslandUiController::Task& task){
     bool vi=opt.resolvedLang==UiLang::Vi;
-    OsdEvent e;e.kind=OsdKind::UtilityReminder;e.priority=2;e.durationMs=6000;e.intVal=145;
-    e.text=ending?(vi?L"Hết giờ":L"Time is up"):(vi?L"Đến giờ":L"Task due");
-    e.subtext=(vi?L"Hoãn ":L"Snooze ")+std::to_wstring(opt.taskSnooze)+L" min";
+    OsdEvent e;e.kind=OsdKind::UtilityReminder;e.priority=2;e.durationMs=6000;e.intVal=145;e.reminder=OsdEvent::Reminder::Task;e.flag=ending;
+    e.text=ending?(vi?L"Hết giờ!":L"Time's Up!"):(vi?L"Đến giờ!":L"Task Time!");
+    if(opt.showPreview)e.subtext=task.name;
+    e.reminderToken=task.token;e.durationMs=30000;
     PostOsdEvent(e);
+}
+static OsdEvent WaterNotice(const IslandUiController& u,bool vi){
+    OsdEvent e;e.kind=OsdKind::UtilityReminder;e.priority=2;e.durationMs=30000;
+    e.reminder=OsdEvent::Reminder::Water;
+    e.text=vi?L"Uống nước":L"Time to Drink";
+    e.subtext=(vi?L"Đủ nước! · ":L"Stay hydrated! · ")+std::to_wstring(std::max(0,u.goal-u.water))+L" ml";
+    return e;
 }
 static void PanelTick(IslandUiController& u){
     if(u.studioSample)return;
@@ -26864,8 +26966,15 @@ static void PanelTick(IslandUiController& u){
             }
         }
     }
-    if(u.taskRepeatAt&&GetTickCount64()>=u.taskRepeatAt&&!u.workstationLocked){
-        u.taskRepeatAt=0;TaskPill(GetSettingsCopy(),false);
+    const auto tick=GetTickCount64();
+    for(auto& task:u.tasks)if(task.repeatAt&&tick>=task.repeatAt){
+        task.repeatAt=0;
+        if(!u.workstationLocked&&!task.done&&u.waterDay==day)TaskPill(GetSettingsCopy(),task.repeatEnd,task);
+    }
+    if(u.waterRepeatAt&&tick>=u.waterRepeatAt){
+        u.waterRepeatAt=0;
+        if(!u.workstationLocked&&u.waterDay==day&&u.reminders&&u.water<u.goal&&minute>=u.startWater&&minute<u.endWater&&
+           (minute-u.startWater)%15!=0)PostOsdEvent(WaterNotice(u,GetSettingsCopy().resolvedLang==UiLang::Vi));
     }
     if(u.waterDay==day&&u.lastReminder==minute)return;
     if(u.waterDay!=day)u.todayOffset=0;
@@ -26877,13 +26986,16 @@ static void PanelTick(IslandUiController& u){
         if(schedule.due>=0&&schedule.dueStamp!=u.lastPrayerAlert){
             u.lastPrayerAlert=schedule.dueStamp;
             OsdEvent ev;ev.kind=OsdKind::UtilityReminder;ev.priority=2;ev.durationMs=4000;
-            ev.text=std::wstring(kPrayerNames[schedule.due])+L" · "+schedule.times[schedule.due]+L" · MWL";
+            ev.reminder=OsdEvent::Reminder::Prayer;
+            ev.text=kPrayerNames[schedule.due];
+            ev.subtext=std::wstring(schedule.times[schedule.due])+
+                (u.prayerCity==1?L" · Jakarta":u.prayerCity==2?L" · Bandung":L"")+L" · MWL";
             PostOsdEvent(ev);
         }
     }
     if(u.waterDay!=day){
         const bool existing=u.waterDay!=0;
-        u.waterDay=day;u.water=0;u.waterHours.fill(0);u.waterLog.clear();
+        u.waterRepeatAt=0;u.waterDay=day;u.water=0;u.waterHours.fill(0);u.waterLog.clear();
         for(auto& t:u.tasks)if(t.daily)t.done=false;
         if(existing)SavePanel(u);
     }
@@ -26891,27 +27003,122 @@ static void PanelTick(IslandUiController& u){
     if(u.mode==IslandVisualMode::Compact||u.expandedActivity==ActivityId::Media)u.renderDirty=true;
     if(u.workstationLocked)return;
     const bool vi=GetSettingsCopy().resolvedLang==UiLang::Vi;
-    auto remind=[](const wchar_t* text){
-        OsdEvent e;e.kind=OsdKind::UtilityReminder;e.priority=2;e.text=text;e.durationMs=3200;PostOsdEvent(e);
-    };
-    if(u.reminders&&u.water<u.goal&&minute>=u.startWater&&minute<u.endWater&&(minute-u.startWater)%15==0)
-        remind(vi?L"Đến giờ uống nước":L"Time for water");
+    if(u.reminders&&!u.waterRepeatAt&&u.water<u.goal&&minute>=u.startWater&&minute<u.endWater&&(minute-u.startWater)%15==0)
+        PostOsdEvent(WaterNotice(u,vi));
     const auto opt=GetSettingsCopy();
-    bool dirty=false;int alarm=0;
+    bool dirty=false;
     for(auto& t:u.tasks){
-        alarm=std::max(alarm,TaskAlarm(t.done,t.minute,t.endMinute,minute,opt));
+        if(int alarm=TaskAlarm(t.done,t.minute,t.endMinute,minute,opt)){
+            t.repeatAt=0;t.token=u.nextReminderToken++;
+            TaskPill(opt,alarm==2,t);
+        }
         if(!t.daily&&!t.done&&(t.endMinute==minute||(t.minute==minute&&t.endMinute<0))){
             t.minute=t.endMinute=-1;dirty=true;
         }
     }
     if(dirty)SavePanel(u);
-    if(alarm)TaskPill(opt,alarm==2);
 }
 static int ClockRingMode(int choice,bool battery){
     return choice?choice:(battery?0:1);
 }
-static void DrawClockBattery(UiDrawCtx& c,float x,float y,const HwState& hw){
-    const int mode=ClockRingMode(c.cfg.clockRing,hw.hasBattery);
+static void EnsureReminderDrop(IslandUiController& u){
+    if(!u.menuDrop && u.d2dFactory){
+        ComPtr<ID2D1PathGeometry> path;
+        ComPtr<ID2D1GeometrySink> pen;
+        if(SUCCEEDED(u.d2dFactory->CreatePathGeometry(path.Put()))&&SUCCEEDED(path->Open(pen.Put()))){
+            pen->BeginFigure({0,-5.43f},D2D1_FIGURE_BEGIN_HOLLOW);
+            pen->AddBezier({{.46f,-5.43f},{3.67f,-.92f},{3.67f,1.38f}});
+            pen->AddBezier({{3.67f,3.46f},{2.08f,4.96f},{0,4.96f}});
+            pen->AddBezier({{-2.08f,4.96f},{-3.67f,3.46f},{-3.67f,1.38f}});
+            pen->AddBezier({{-3.67f,-.92f},{-.46f,-5.43f},{0,-5.43f}});
+            pen->EndFigure(D2D1_FIGURE_END_CLOSED);
+            if(SUCCEEDED(pen->Close()))u.menuDrop=std::move(path);
+        }
+    }
+}
+static void EnsureReminderMoon(IslandUiController& u){
+    if(!u.menuMoon&&u.d2dFactory){
+        ComPtr<ID2D1PathGeometry> path;
+        ComPtr<ID2D1GeometrySink> pen;
+        if(SUCCEEDED(u.d2dFactory->CreatePathGeometry(path.Put()))&&SUCCEEDED(path->Open(pen.Put()))){
+            pen->BeginFigure({-.88f,-5.02f},D2D1_FIGURE_BEGIN_HOLLOW);
+            pen->AddBezier({{-3.55f,-4.65f},{-5.31f,-2.52f},{-5.31f,.12f}});
+            pen->AddBezier({{-5.31f,3.f},{-3.02f,5.22f},{-.14f,5.22f}});
+            pen->AddBezier({{2.26f,5.22f},{4.32f,3.65f},{5.03f,1.37f}});
+            pen->AddBezier({{.62f,3.80f},{-3.67f,-.93f},{-.88f,-5.02f}});
+            pen->EndFigure(D2D1_FIGURE_END_CLOSED);
+            if(SUCCEEDED(pen->Close()))u.menuMoon=std::move(path);
+        }
+    }
+}
+static void DrawReminderBadge(IslandUiController& u,MaterialResourceCache& mc,const OsdEvent& e,float x,float y,float alpha,bool light,bool reduced){
+    using R=OsdEvent::Reminder;
+    auto brush=mc.brScratch.Get();auto rt=u.rt.Get();
+    auto color=e.reminder==R::Water?D2D1::ColorF(0x64D9FF):
+        e.reminder==R::Prayer?D2D1::ColorF(0x0EC6AE):e.reminder==R::Task?D2D1::ColorF(0x25CC55):
+        e.reminder==R::Timer?D2D1::ColorF(0xA184FF):D2D1::ColorF(e.flag?0xFFBB26:0xFF655E);
+    if(e.actionable()){
+        auto ring=color;ring.a=alpha*.42f;brush->SetColor(ring);
+        const bool timer=e.reminder==R::Timer;
+        float radius=timer?16.f:e.reminder==R::Task?21.f:22.f;
+        if(timer&&!u.highContrastActive){
+            auto halo=D2D1::ColorF(0x933CFF);
+            for(int i=0;i<5;++i){
+                halo.a=alpha*(.068f-.011f*i);brush->SetColor(halo);
+                rt->DrawEllipse(D2D1::Ellipse({x,y},17.5f+2*i,17.5f+2*i),brush,2.f);
+            }
+            halo.a=alpha*.20f;brush->SetColor(halo);
+            rt->DrawEllipse(D2D1::Ellipse({x,y},26.f,26.f),brush,1.f);
+            ring.a=alpha*.64f;brush->SetColor(ring);
+        }
+        rt->DrawEllipse(D2D1::Ellipse({x,y},radius,radius),brush,1.5f);
+        if(!reduced&&!u.studioSample&&u.osdStartMs&&!u.highContrastActive){
+            auto tick=GetTickCount64();
+            if(tick>=u.osdStartMs&&tick-u.osdStartMs<700){
+                const float t=float(tick-u.osdStartMs)/700;
+                ring.a=alpha*.33f*(1-t);brush->SetColor(ring);
+                float r=radius+(30.f-radius)*t;rt->DrawEllipse(D2D1::Ellipse({x,y},r,r),brush,1.f);
+            }
+        }
+        if(e.reminder!=R::Water)color=D2D1::ColorF(1.f,1.f,1.f);
+    }else{
+        color.a=alpha*.18f;brush->SetColor(color);
+        rt->FillEllipse(D2D1::Ellipse({x,y},17,17),brush);
+    }
+    if(light){color.r*=.65f;color.g*=.65f;color.b*=.65f;}
+    color.a=alpha;brush->SetColor(color);
+    if(e.reminder==R::Water||e.reminder==R::Prayer){
+        if(e.reminder==R::Water)EnsureReminderDrop(u);else EnsureReminderMoon(u);
+        auto path=e.reminder==R::Water?u.menuDrop.Get():u.menuMoon.Get();
+        if(path){
+            D2D1::Matrix3x2F saved;rt->GetTransform(&saved);
+            const float scale=e.reminder==R::Water?2.19f:1.65f;
+            rt->SetTransform(D2D1::Matrix3x2F::Scale(scale,scale)*D2D1::Matrix3x2F::Translation(x,y)*saved);
+            if(e.reminder==R::Water){
+                rt->FillEllipse(D2D1::Ellipse({0,1.55f},4.f,4.f),brush);
+                for(int i=0;i<24;++i){
+                    float t=i/24.f,half=.1f+3.90f*t,y0=-5.45f+6.6f*t;
+                    rt->DrawLine({-half,y0},{half,y0},brush,.57f);
+                }
+            }else rt->DrawGeometry(path,brush,1.2f,mc.iconStrokeStyle.Get());
+            rt->SetTransform(saved);
+        }
+    }else if(e.reminder==R::Task){
+        rt->DrawRoundedRectangle(D2D1::RoundedRect({x-8,y-9,x+8,y+10},2.8f,2.8f),brush,1.8f);
+        rt->FillRoundedRectangle(D2D1::RoundedRect({x-4,y-12,x+4,y-7},1.7f,1.7f),brush);
+        rt->DrawLine({x-4,y},{x-1,y+3.5f},brush,2.f);
+        rt->DrawLine({x-1,y+3.5f},{x+4.5f,y-2.5f},brush,2.f);
+    }else if(e.reminder==R::Ocr){
+        for(float dx:{-1.f,1.f})for(float dy:{-1.f,1.f}){
+            rt->DrawLine({x+dx*4,y+dy*7.5f},{x+dx*8,y+dy*7.5f},brush,1.6f);
+            rt->DrawLine({x+dx*8,y+dy*7.5f},{x+dx*8,y+dy*3.5f},brush,1.6f);
+        }
+        rt->DrawLine({x-4,y-3.5f},{x+4,y-3.5f},brush,1.8f);
+        rt->DrawLine({x,y-3.5f},{x,y+4.5f},brush,1.8f);
+    }else DrawVectorIcon(rt,mc,IconGlyph::Timer,brush,x,y,25.f);
+}
+static void DrawClockBattery(UiDrawCtx& c,float x,float y,const HwState& hw,bool batteryOnly=false){
+    const int mode=batteryOnly?0:ClockRingMode(c.cfg.clockRing,hw.hasBattery);
     if(mode==3)return;
     if(mode){
         const auto& u=c.ui;
@@ -26984,7 +27191,7 @@ static void DrawPlaybackBars(UiDrawCtx& c,float x,float y,float alpha){
         c.rt->FillRoundedRectangle(D2D1::RoundedRect({bx-.94f,y-half,bx+.94f,y+half},.94f,.94f),c.mc.brScratch.Get());
     }
 }
-static void DrawCompactMusicClock(UiDrawCtx& c,float cx,float y,const HwState& hw,bool wave){
+static void DrawCompactMusicClock(UiDrawCtx& c,float cx,float y,const HwState& hw,bool wave,bool pomo=false){
     auto& ui=c.ui;
     auto face=ui.tfCompactClock.Get();
     auto suffix=ui.tfCompactPeriod.Get();
@@ -26995,14 +27202,37 @@ static void DrawCompactMusicClock(UiDrawCtx& c,float cx,float y,const HwState& h
     GetTimeFormatEx(LOCALE_NAME_USER_DEFAULT,0,&now,military?L"HH:mm":L"h:mm",time,40);
     if(!military)GetTimeFormatEx(LOCALE_NAME_USER_DEFAULT,0,&now,L"tt",period,16);
     auto ink=c.mc.brTextPrimary.Get();
-    DrawClockBattery(c,cx-(wave||c.cfg.eyesEnabled?55.f:40.f),y,hw);
+    DrawClockBattery(c,cx-(pomo||wave||c.cfg.eyesEnabled?55.f:40.f),y,hw,pomo);
     const float tw=MeasureTextDip(ui.dwriteFactory.Get(),face,time,90.f);
     const float pw=period[0]?MeasureTextDip(ui.dwriteFactory.Get(),suffix,period,60.f)+4.f:0.f;
-    const float x=cx+(c.cfg.clockRing==3?-12.f:0.f)+(wave||c.cfg.eyesEnabled?0.f:12.f)-.5f*(tw+pw);
+    const float x=cx+(pomo?0.f:(c.cfg.clockRing==3?-12.f:0.f)+(wave||c.cfg.eyesEnabled?0.f:12.f))-.5f*(tw+pw);
     c.rt->DrawTextW(time,UINT32(wcslen(time)),face,{x,y-10,x+tw+2,y+12},ink,D2D1_DRAW_TEXT_OPTIONS_CLIP);
     if(period[0])c.rt->DrawTextW(period,UINT32(wcslen(period)),suffix,
         {x+tw+4,y-8,x+tw+pw+2,y+12},ink,D2D1_DRAW_TEXT_OPTIONS_CLIP);
-    if(wave)DrawPlaybackBars(c,cx+55.f,y,1.f);
+    if(pomo){
+        const int total=std::max(1,GetPomodoroPhaseDurationSec(ui.timerPhase,c.cfg));
+        const float fraction=ClampVal(float(ui.timerRemainingSec)/total,0.f,1.f);
+        auto ring=c.mc.brScratch.Get();
+        const bool rest=ui.timerPhase!=0;
+        auto color=ui.highContrastActive?c.pal.textPrimary:
+            D2D1::ColorF(rest?0x13D8CF:0x9273FF,c.pal.textPrimary.a);
+        const D2D1_POINT_2F center={cx+55.f,y};
+        ring->SetColor(color);
+        ring->SetOpacity(.23f);
+        c.rt->DrawEllipse(D2D1::Ellipse(center,6.5f,6.5f),ring,2.25f);
+        ring->SetOpacity(1.f);
+        if(fraction>=.999f)c.rt->DrawEllipse(D2D1::Ellipse(center,6.5f,6.5f),ring,2.25f);
+        else if(fraction>0.f){
+            const int steps=int(std::ceil(48.f*fraction));
+            D2D1_POINT_2F prev={center.x,center.y-6.5f};
+            for(int i=1;i<=steps;++i){
+                float angle=6.2831853f*fraction*i/steps;
+                D2D1_POINT_2F next={center.x+6.5f*std::sin(angle),center.y-6.5f*std::cos(angle)};
+                c.rt->DrawLine(prev,next,ring,2.25f,c.mc.iconStrokeStyle.Get());
+                prev=next;
+            }
+        }
+    }else if(wave)DrawPlaybackBars(c,cx+55.f,y,1.f);
 }
 
 // The clock, eye pose and moving colour ramp share one monotonic timeline.
@@ -27424,19 +27654,7 @@ static void DrawPanelPages(UiDrawCtx& c,float cx,float top,float bottom,float wi
                     line(3.15f,-2.17f,4.05f,-3.12f,1.15f);
                 }else if(i==2){
                     // A single outline avoids seams at the joins on a 12-DIP glyph.
-                    if(!u.menuDrop && u.d2dFactory){
-                        ComPtr<ID2D1PathGeometry> path;
-                        ComPtr<ID2D1GeometrySink> pen;
-                        if(SUCCEEDED(u.d2dFactory->CreatePathGeometry(path.Put()))&&SUCCEEDED(path->Open(pen.Put()))){
-                            pen->BeginFigure({0,-5.43f},D2D1_FIGURE_BEGIN_HOLLOW);
-                            pen->AddBezier({{.46f,-5.43f},{3.67f,-.92f},{3.67f,1.38f}});
-                            pen->AddBezier({{3.67f,3.46f},{2.08f,4.96f},{0,4.96f}});
-                            pen->AddBezier({{-2.08f,4.96f},{-3.67f,3.46f},{-3.67f,1.38f}});
-                            pen->AddBezier({{-3.67f,-.92f},{-.46f,-5.43f},{0,-5.43f}});
-                            pen->EndFigure(D2D1_FIGURE_END_CLOSED);
-                            if(SUCCEEDED(pen->Close()))u.menuDrop=std::move(path);
-                        }
-                    }
+                    EnsureReminderDrop(u);
                     if(u.menuDrop){
                         D2D1::Matrix3x2F saved;
                         c.rt->GetTransform(&saved);
@@ -27461,19 +27679,7 @@ static void DrawPanelPages(UiDrawCtx& c,float cx,float top,float bottom,float wi
                     }
                 }else if(i==5){
                     // Stroke both arcs as one closed curve to avoid bright joins.
-                    if(!u.menuMoon&&u.d2dFactory){
-                        ComPtr<ID2D1PathGeometry> path;
-                        ComPtr<ID2D1GeometrySink> pen;
-                        if(SUCCEEDED(u.d2dFactory->CreatePathGeometry(path.Put()))&&SUCCEEDED(path->Open(pen.Put()))){
-                            pen->BeginFigure({-.88f,-5.02f},D2D1_FIGURE_BEGIN_HOLLOW);
-                            pen->AddBezier({{-3.55f,-4.65f},{-5.31f,-2.52f},{-5.31f,.12f}});
-                            pen->AddBezier({{-5.31f,3.f},{-3.02f,5.22f},{-.14f,5.22f}});
-                            pen->AddBezier({{2.26f,5.22f},{4.32f,3.65f},{5.03f,1.37f}});
-                            pen->AddBezier({{.62f,3.80f},{-3.67f,-.93f},{-.88f,-5.02f}});
-                            pen->EndFigure(D2D1_FIGURE_END_CLOSED);
-                            if(SUCCEEDED(pen->Close()))u.menuMoon=std::move(path);
-                        }
-                    }
+                    EnsureReminderMoon(u);
                     if(u.menuMoon){
                         D2D1::Matrix3x2F saved;
                         c.rt->GetTransform(&saved);
@@ -28916,6 +29122,10 @@ static void RenderIsland(IslandUiController& ui, bool allowDxgiPoll = true,
         mc.brScratch->SetColor(D2D1::ColorF(0.f,0.f,0.f,playerShade*ClampVal(ui.spContentFade.x,0.f,1.f)));
         ui.rt->FillRectangle(fullCanvasRc,mc.brScratch.Get());
     }
+    if(clipped&&ui.mode==IslandVisualMode::OsdToast&&ui.activeOsd.card()&&!ui.highContrastActive&&!mp.isLight){
+        mc.brScratch->SetColor(D2D1::ColorF(0.f,0.f,0.f,.985f));
+        ui.rt->FillRectangle(fullCanvasRc,mc.brScratch.Get());
+    }
     ui.pageTiming.Mark(4);
     // Stage 6: Render Unified Foreground Content
     const float cx = geom.cx;
@@ -29065,7 +29275,11 @@ static void RenderIsland(IslandUiController& ui, bool allowDxgiPoll = true,
         ActivityId sec = ui.compactSecondary;
 
         const auto plan=ResolveSurface(ui,cfg);
-        if((plan.detached || (pri==ActivityId::Timer && sec==ActivityId::None &&
+        if(!flowOut && PomodoroClock(ui,cfg)){
+            UiDrawCtx clockCtx{ui,cfg,mc,fgPal,ui.rt.Get()};
+            DrawCompactMusicClock(clockCtx,cx,midY,hw,false,true);
+            RegisterHit(ui,HitId::CompactPrimary,int(ActivityId::Timer),D2D1::RectF(left,topY,right,bottom));
+        }else if((plan.detached || (pri==ActivityId::Timer && sec==ActivityId::None &&
             (ui.timerRunning || ui.swRunning))) && !flowOut) {
             std::wstring label=ui.timerRunning?FormatDurationMMSS(ui.timerRemainingSec):
                 FormatStopwatchTime(ui.swAccumMs+int64_t(GetTickCount64()-ui.swStartMs),false);
@@ -29361,29 +29575,147 @@ static void RenderIsland(IslandUiController& ui, bool allowDxgiPoll = true,
         float midY = topY + h * 0.5f;
         float padX = 16.0f;
         const auto& ev = ui.activeOsd;
-        if(ui.osdStartMs && !IsReducedMotionActive(cfg)) {
+        if(ui.osdStartMs && !ev.card() && !IsReducedMotionActive(cfg)) {
             auto tick=GetTickCount64();
             float in=ClampVal(float(tick-ui.osdStartMs)/150,0.f,1.f);
             float out=ClampVal(float(ui.osdExpireMs>tick?ui.osdExpireMs-tick:0)/120,0.f,1.f);
             midY+=6*((1-in)*(1-in)-(1-out)*(1-out));
         }
 
-        if(ev.kind==OsdKind::UtilityReminder&&ev.intVal==146&&ui.tfUtilityStrong&&ui.tfMusicMeta){
-            const float x=left+17.f;
-            auto icon=mc.brScratch.Get();auto tint=fgPal.accent;
-            tint.a=std::min(1.f,fgPal.textPrimary.a);icon->SetColor(tint);
-            ui.rt->FillRoundedRectangle(D2D1::RoundedRect({x,midY-14,x+28,midY+14},8,8),icon);
-            ui.rt->FillRoundedRectangle(D2D1::RoundedRect({x+6,midY-7,x+22,midY+5},4,4),brText);
-            ui.rt->DrawLine({x+10,midY+4},{x+8,midY+8},brText,2.f);
-            for(int i=0;i<3;++i)ui.rt->FillEllipse(D2D1::Ellipse({x+10+4.f*i,midY-1},1.f,1.f),icon);
-            auto line=[&](IDWriteTextFormat* face,const std::wstring& str,float dy,ID2D1Brush* brush){
-                auto a=face->GetTextAlignment();auto b=face->GetParagraphAlignment();
-                face->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);face->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-                ui.rt->DrawTextW(str.data(),UINT32(str.size()),face,{x+37,midY+dy,right-15,midY+dy+18},brush,D2D1_DRAW_TEXT_OPTIONS_CLIP);
-                face->SetTextAlignment(a);face->SetParagraphAlignment(b);
+        if(ev.card()&&ui.tfNoticeTitle&&ui.tfNoticeBody&&ui.tfNoticeTime){
+            const float x=left+(ev.reminder==OsdEvent::Reminder::Water?18.f:ev.reminder==OsdEvent::Reminder::Task?19.f:ev.reminder==OsdEvent::Reminder::Timer?15.f:14.f);
+            const bool reduced=IsReducedMotionActive(cfg);
+            const auto tick=GetTickCount64();
+            const auto& swap=ui.noticeSwap;
+            const float mix=cfg.showPreview&&!reduced?swap.blend(tick):1.f;
+            const float reveal=reduced?1.f:ClampVal((w-170.f)/136.f,0.f,1.f);
+            float alpha=reveal*reveal*(3.f-2.f*reveal);
+            // A wide music pill or an open panel can already exceed the reveal width.
+            if(ev.localAlert()&&!reduced&&tick>=ui.osdStartMs){
+                float enter=ClampVal(float(tick-ui.osdStartMs)/175.f,0.f,1.f);
+                alpha*=enter*enter*(3.f-2.f*enter);
+                midY+=3.f*(1.f-enter);
+            }
+            if(!reduced){
+                float exit=ClampVal(float(ui.osdExpireMs>tick?ui.osdExpireMs-tick:0)/120.f,0.f,1.f);
+                alpha*=exit*exit*(3.f-2.f*exit);
+                midY+=3.f*(1.f-reveal)-2.f*(1.f-exit);
+            }
+            const float combined=alpha;
+            const float previous=combined*(1.f-mix);
+            alpha*=mix;
+            auto ink=mc.brScratch.Get();
+            if(previous>0&&swap.icon){
+                float y=midY-3.f*mix;
+                ui.rt->DrawBitmap(swap.icon.Get(),{x,y-17,x+34,y+17},previous,D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+            }
+            const float incomingY=midY+3.f*(1.f-mix);
+            if(cfg.showPreview&&ev.appLogo&&ui.noticePixels.lock()!=ev.appLogo){
+                ui.noticeBitmap.Reset();ui.noticePixels=ev.appLogo;
+                auto props=D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED));
+                ui.rt->CreateBitmap(D2D1::SizeU(48,48),ev.appLogo->data(),192,props,ui.noticeBitmap.Put());
+            }
+            if(ev.localAlert()){
+                DrawReminderBadge(ui,mc,ev,x+17,midY,alpha,mp.isLight,reduced);
+            }else if(cfg.showPreview&&ev.appLogo&&ui.noticeBitmap){
+                ui.rt->DrawBitmap(ui.noticeBitmap.Get(),{x,incomingY-17,x+34,incomingY+17},alpha,D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+            }else{
+                auto tint=fgPal.accent;tint.a=alpha;ink->SetColor(tint);
+                ui.rt->FillRoundedRectangle(D2D1::RoundedRect({x,midY-17,x+34,midY+17},8,8),ink);
+                ink->SetColor(D2D1::ColorF(1.f,1.f,1.f,alpha));
+                ui.rt->FillRoundedRectangle(D2D1::RoundedRect({x+7,midY-8,x+27,midY+6},5,5),ink);
+                ui.rt->DrawLine({x+11,midY+5},{x+10,midY+9},ink,2.f);
+                ink->SetColor(tint);
+                for(int i=0;i<3;++i)ui.rt->FillEllipse(D2D1::Ellipse({x+12+5.f*i,midY-1},1.f,1.f),ink);
+            }
+            auto line=[&](IDWriteTextFormat* face,const wchar_t* str,float from,float to,float dy,float opacity){
+                if(to<=from||!str||!*str)return;
+                auto color=fgPal.textPrimary;
+                if(!ui.highContrastActive)color=mp.isLight?D2D1::ColorF(.05f,.05f,.05f):D2D1::ColorF(1.f,1.f,1.f);
+                color.a=alpha*(ui.highContrastActive?1.f:opacity);ink->SetColor(color);
+                // Match the measured advances without reducing cap height or clipping accents.
+                float sx=face==ui.tfNoticeTitle.Get()?.965f:face==ui.tfNoticeBody.Get()?.96f:1.f;
+                D2D1_MATRIX_3X2_F saved;ui.rt->GetTransform(&saved);
+                ui.rt->SetTransform(D2D1::Matrix3x2F::Scale(sx,1.f,D2D1::Point2F(from,midY))*saved);
+                ui.rt->DrawTextW(str,UINT32(wcslen(str)),face,{from,midY+dy-10,from+(to-from)/sx,midY+dy+10},ink,D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                ui.rt->SetTransform(saved);
             };
-            line(ui.tfUtilityStrong.Get(),ev.text,-19,brText);
-            line(ui.tfMusicMeta.Get(),ev.subtext,1,brSub);
+            bool vi=cfg.resolvedLang==UiLang::Vi;
+            auto timeX=right-(ev.localAlert()?41.f:vi?55.f:37.f);
+            auto pair=[&](const wchar_t* title,const wchar_t* body,float offset,float opacity){
+                alpha=opacity;
+                line(ui.tfNoticeTitle.Get(),title,x+44,timeX-6,-9+offset,1.f);
+                line(ui.tfNoticeBody.Get(),body,x+44,ev.localAlert()?timeX-6:right-16,9+offset,.62f);
+            };
+            if(previous>0)pair(swap.title.c_str(),swap.body.c_str(),-3.f*mix,previous);
+            if(ev.actionable()){
+                using R=OsdEvent::Reminder;
+                const bool water=ev.reminder==R::Water,task=ev.reminder==R::Task;
+                const float end=right-12.f;
+                const float bw=task?(ev.flag?46.f:54.f):water?62.f:vi?68.f:60.f;
+                const float sep=task&&ev.flag?67.f:task?58.f:water?60.f:40.f;
+                const float start=end-bw-sep;
+                const float tx=left+(task?71.f:water?70.f:67.f);
+                line(ui.tfNoticeTitle.Get(),ev.text.c_str(),tx,start-6,ev.subtext.empty()?0:-8,1.f);
+                line(ui.tfNoticeBody.Get(),ev.subtext.c_str(),tx,start-6,10,.60f);
+                auto button=[&](float a,float b,HitId id,const wchar_t* label,UINT32 bg,UINT32 fg){
+                    if(b<=a||a<left+42)return;
+                    auto shape=D2D1::RoundedRect({a,midY-16,b,midY+16},16,16);
+                    float hot=ui.pressedId==id?.17f:ui.hoveredId==id?.08f:0.f;
+                    ink->SetColor(D2D1::ColorF(bg,combined));
+                    if(id==HitId::ReminderPrimary&&!water&&!task){
+                        if(!ui.reminderGradient){
+                            D2D1_GRADIENT_STOP stops[]={{0,D2D1::ColorF(0x5665F9)},{1,D2D1::ColorF(0xA450E6)}};
+                            ComPtr<ID2D1GradientStopCollection> colors;
+                            if(SUCCEEDED(ui.rt->CreateGradientStopCollection(stops,2,colors.Put())))
+                                ui.rt->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties({a,midY},{b,midY}),colors.Get(),ui.reminderGradient.Put());
+                        }
+                        if(ui.reminderGradient){
+                            ui.reminderGradient->SetStartPoint({a,midY});ui.reminderGradient->SetEndPoint({b,midY});
+                            ui.reminderGradient->SetOpacity(combined);
+                            ui.rt->FillRoundedRectangle(shape,ui.reminderGradient.Get());
+                        }else ui.rt->FillRoundedRectangle(shape,ink);
+                    }else ui.rt->FillRoundedRectangle(shape,ink);
+                    if(hot){ink->SetColor(D2D1::ColorF(1.f,1.f,1.f,hot*combined));ui.rt->FillRoundedRectangle(shape,ink);}
+                    ink->SetColor(D2D1::ColorF(fg,combined));
+                    if(label&&(ui.tfReminderButton||ui.tfPanelSmall)){
+                        auto face=ui.tfReminderButton?ui.tfReminderButton.Get():ui.tfPanelSmall.Get();auto old=face->GetTextAlignment();
+                        face->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+                        ui.rt->DrawTextW(label,UINT32(wcslen(label)),face,{a,midY-10,b,midY+10},ink,D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                        face->SetTextAlignment(old);
+                    }else for(float k:{-1.f,1.f})ui.rt->DrawLine({a+11,midY-k*5},{a+21,midY+k*5},ink,1.8f);
+                    if(reveal>.86f)RegisterHit(ui,id,0,{a,midY-17,b,midY+17});
+                };
+                if(water){
+                    button(start,end-bw-6,HitId::ReminderLater,vi?L"Hoãn":L"Snooze",0x262629,0xffffff);
+                    button(end-bw,end,HitId::ReminderPrimary,vi?L"Đã uống":L"Drank",0x0B335F,0x64D9FF);
+                }else if(task){
+                    auto later=ev.flag?L"+"+std::to_wstring(cfg.taskSnooze)+(vi?L" phút":L" min"):std::wstring(vi?L"Để sau":L"Later");
+                    button(start,end-bw-6,HitId::ReminderLater,later.c_str(),0x262629,0xffffff);
+                    button(end-bw,end,HitId::ReminderPrimary,ev.flag?(vi?L"Xong":L"Done"):(vi?L"Bắt đầu":L"Start"),0x063D19,0x36EB71);
+                }else{
+                    button(start,start+32,HitId::DismissReminder,nullptr,0x212124,0xdddddf);
+                    button(end-bw,end,HitId::ReminderPrimary,ev.intVal==1?(vi?L"Tập trung":L"Focus"):(vi?L"Nghỉ":L"Break"),0x7262FF,0xffffff);
+                }
+            }else if(ev.localAlert()){
+                if(ev.subtext.empty())line(ui.tfNoticeTitle.Get(),ev.text.c_str(),x+44,timeX-6,0,1.f);
+                else pair(ev.text.c_str(),ev.subtext.c_str(),0,combined);
+                const float bx=right-25.f;
+                const bool hot=ui.hoveredId==HitId::DismissReminder;
+                auto tint=fgPal.textPrimary;tint.a=combined*(hot?.24f:.12f);
+                ink->SetColor(tint);ui.rt->FillEllipse(D2D1::Ellipse({bx,midY},10,10),ink);
+                tint.a=combined*(hot?1.f:.8f);ink->SetColor(tint);
+                for(float k:{-1.f,1.f})ui.rt->DrawLine({bx-3.2f,midY-k*3.2f},{bx+3.2f,midY+k*3.2f},ink,1.35f);
+                // Keep the close target live throughout the fade, even while the
+                // icon is nearly transparent. A late click must never snooze a task.
+                RegisterHit(ui,HitId::DismissReminder,0,{bx-15,midY-15,bx+15,midY+15});
+            }else{
+            pair(cfg.showPreview?ev.text.c_str():L"Windows",
+                 cfg.showPreview?ev.subtext.c_str():(vi?L"Thông báo mới":L"New notification"),
+                 incomingY-midY,combined*mix);
+            alpha=combined;
+            line(ui.tfNoticeTime.Get(),vi?L"vừa xong":L"now",timeX,right-5,-8,.45f);
+            }
         } else if (ev.kind == OsdKind::Volume || ev.kind == OsdKind::AudioMute || ev.kind == OsdKind::Brightness) {
             bool isVol = (ev.kind == OsdKind::Volume || ev.kind == OsdKind::AudioMute);
             ID2D1Brush* activeBar = isVol ? (ev.flag ? brRed : brFill) : brAmb;
@@ -32319,7 +32651,9 @@ static DWORD WINAPI run(void* raw){
 static void feedback(bool ok){
     bool vi=GetSettingsCopy().resolvedLang==UiLang::Vi;
     OsdEvent e;e.kind=OsdKind::UtilityReminder;e.priority=2;
-    e.text=ok?(vi?L"Đã sao chép văn bản":L"Text copied"):(vi?L"OCR không sao chép được":L"OCR could not copy text");PostOsdEvent(e);
+    e.reminder=OsdEvent::Reminder::Ocr;e.flag=ok;e.subtext=L"Smart OCR";
+    e.text=ok?(vi?L"Đã sao chép văn bản":L"Text copied"):(vi?L"Không thể sao chép":L"Could not copy text");
+    e.durationMs=ok?2600:3600;PostOsdEvent(e);
 }
 static bool capture(RECT r){
     int w=r.right-r.left,h=r.bottom-r.top;
@@ -32349,7 +32683,7 @@ static LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
     case WM_RBUTTONDOWN:case WM_CANCELMODE:DestroyWindow(h);return 0;
     case WM_KILLFOCUS:if(IsWindowVisible(h))PostMessageW(h,WM_CLOSE,0,0);return 0;
     case WM_CAPTURECHANGED:if(dragging){dragging=false;PostMessageW(h,WM_CLOSE,0,0);}return 0;
-    case WM_LBUTTONDOWN:dragging=true;GetCursorPos(&start);end=start;SetCapture(h);return 0;
+    case WM_LBUTTONDOWN:dragging=true;start={GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};ClientToScreen(h,&start);end=start;SetCapture(h);return 0;
     case WM_MOUSEMOVE:if(dragging){GetCursorPos(&end);InvalidateRect(h,nullptr,TRUE);}return 0;
     case WM_PAINT:{
         PAINTSTRUCT ps{};auto dc=BeginPaint(h,&ps);
@@ -32362,7 +32696,7 @@ static LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         EndPaint(h,&ps);return 0;
     }
     case WM_LBUTTONUP:if(dragging){
-        dragging=false;GetCursorPos(&end);ReleaseCapture();
+        dragging=false;end={GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};ClientToScreen(h,&end);ReleaseCapture();
         RECT r{std::min(start.x,end.x),std::min(start.y,end.y),std::max(start.x,end.x),std::max(start.y,end.y)};
         DestroyWindow(h);DwmFlush();
         try{if(!capture(r))feedback(false);}catch(...){busy=false;feedback(false);}
@@ -32957,7 +33291,7 @@ struct View : SettingsUI::SettingsBase {
    if(k==L"@bottle")u.bottle=v;
    if(k==L"@start")u.startWater=v;
    if(k==L"@end")u.endWater=v;
-   if(k==L"@remind")u.reminders=v!=0;
+   if(k==L"@remind"){u.reminders=v!=0;u.waterRepeatAt=0;}
    if(k==L"@task"&&v>=0&&v<int(u.tasks.size()))u.tasks[v].done=!u.tasks[v].done;
    SavePanel(u);u.renderDirty=true;
   }else{
@@ -33003,7 +33337,7 @@ struct View : SettingsUI::SettingsBase {
   fill(25,66,8,8,accent,4);fill(27,68,4,4,RGB(16,21,32),2);
   for(int j=0;j<3;++j)fill(36+4*j,67-(j%2)*2,2,6+(j%2)*4,white,1);
   txt(62,51,114,20,L"Dynamic Island",13,white,500);
-  fill(63,78,6,6,accent,3);txt(74,72,102,18,L"Pro.147",11,accent);
+  fill(63,78,6,6,accent,3);txt(74,72,102,18,L"Pro.152",11,accent);
   fill(18,103,156,1,RGB(42,42,44));
   fill(10,nav(page),172,30,RGB(42,42,45),8);
   for(int i:{0,1,2,3,4,14,5,6,7,8,9,10,11,12,13}){
@@ -33612,7 +33946,7 @@ struct View : SettingsUI::SettingsBase {
    toggle(L"notifications.enableBrightnessOsd",tr(L"Brightness",L"Độ sáng"));toggle(L"notifications.enableCapsLockOsd",L"Caps Lock");toggle(L"microphone.enableMuteOsd",tr(L"Microphone",L"Micrô"));
    section(tr(L"Popups",L"Thông báo"));toggle(L"notifications.enablePowerOsd",tr(L"Battery",L"Pin"));toggle(L"network.showStatusOsd",L"Wi-Fi");toggle(L"bluetooth.showConnectionOsd",L"Bluetooth");break;
   case 13:
-   section(L"Windhawk");row(L"MacBook Dynamic Island",L"Pro.147");
+   section(L"Windhawk");row(L"MacBook Dynamic Island",L"Pro.152");
    link(tr(L"Keyboard shortcuts",L"Phím tắt"),1);
    options(L"general.language",tr(L"Language",L"Ngôn ngữ"),tr(L"Island and settings",L"Island và cài đặt"),{{L"auto",tr(L"System",L"Hệ thống")},{L"vi",L"Tiếng Việt"},{L"en",L"English"}});
    break;
@@ -34085,6 +34419,36 @@ static uint64_t NextMusicSource(const MediaState& m){
 static void HandleClickAction(IslandUiController& ui, const HitRegion& hit, float dipX) {
     if (!hit.enabled) return;
     ModSettings cfg = ResolveEffectiveSettings(ui,GetSettingsCopy());
+    if(hit.id==HitId::ReminderLater||hit.id==HitId::ReminderPrimary){
+        const auto& ev=ui.activeOsd;
+        if(ui.mode!=IslandVisualMode::OsdToast||!ev.actionable()||ui.osdExpireMs==0)return;
+        const bool later=hit.id==HitId::ReminderLater;
+        ui.osdExpireMs=0;ui.renderDirty=true;
+        if(ev.reminder==OsdEvent::Reminder::Water){
+            if(later)ui.waterRepeatAt=GetTickCount64()+600000ULL;
+            else if(ui.water<ui.goal)HandleClickAction(ui,{HitId::PanelAction,20,{},true},0);
+        }else if(ev.reminder==OsdEvent::Reminder::Task){
+            for(auto& task:ui.tasks)if(ev.reminderToken&&task.token==ev.reminderToken&&!task.done){
+                if(later){
+                    task.repeatAt=GetTickCount64()+60000ULL*cfg.taskSnooze;task.repeatEnd=ev.flag;
+                }else{
+                    task.repeatAt=0;
+                    if(ev.flag){task.done=true;SavePanel(ui);}
+                }
+                break;
+            }
+        }else if(!later&&ui.pomodoroMode&&!ui.timerRunning&&cfg.enableTimer){
+            if(ui.timerCompleted)AdvancePomodoroPhase(ui,cfg,false);
+            if(ui.timerPhase==ev.intVal-1)HandleClickAction(ui,{HitId::TimerToggle,0,{},true},0);
+        }
+        return;
+    }
+    if(hit.id==HitId::DismissReminder){
+        if(ui.mode==IslandVisualMode::OsdToast&&ui.activeOsd.localAlert()){
+            ui.osdExpireMs=0;ui.renderDirty=true;
+        }
+        return;
+    }
     if(hit.id==HitId::PanelPage){
         ui.dockWheelDelta=0;
         const auto pages=VisiblePages(ui,cfg);
@@ -34242,14 +34606,14 @@ static void HandleClickAction(IslandUiController& ui, const HitRegion& hit, floa
                     if(amount<=0)return;
                     ui.waterLog.emplace_back(local.wHour,amount);
                     ui.waterHours[local.wHour]+=amount;
-                    ui.water+=amount;break;
+                    ui.water+=amount;ui.waterRepeatAt=0;break;
                 }
                 case 21:ui.waterSettings=!ui.waterSettings;return;
                 case 22:case 23:ui.bottle=ClampVal(ui.bottle+(n==22?-250:250),250,1500);break;
                 case 24:
                     ui.bellFrom=ui.bellTick?ui.bellPos:float(ui.reminders);
                     ui.bellPos=ui.bellFrom;ui.bellTick=GetTickCount64();
-                    ui.reminders=!ui.reminders;break;
+                    ui.reminders=!ui.reminders;ui.waterRepeatAt=0;break;
                 case 25:case 26:ui.startWater=ClampVal(ui.startWater+(n==25?-30:30),0,ui.endWater-30);break;
                 case 27:case 28:ui.endWater=ClampVal(ui.endWater+(n==27?-30:30),ui.startWater+30,1410);break;
                 case 29:{
@@ -34491,9 +34855,20 @@ static void HandleClickAction(IslandUiController& ui, const HitRegion& hit, floa
     switch (hit.id) {
         case HitId::IslandBody:
             if(ui.mode==IslandVisualMode::OsdToast) {
-                if(ui.activeOsd.kind==OsdKind::UtilityReminder&&ui.activeOsd.intVal==145){
-                    ui.taskRepeatAt=GetTickCount64()+60000ULL*cfg.taskSnooze;
-                    ui.osdExpireMs=0;ui.renderDirty=true;break;
+                if(ui.activeOsd.reminder==OsdEvent::Reminder::Task){
+                    HandleClickAction(ui,{HitId::ReminderLater,0,{},true},dipX);break;
+                }
+                if(ui.activeOsd.localAlert()){
+                    int page=ui.activeOsd.reminderPage();
+                    ui.osdExpireMs=0;ui.renderDirty=true;
+                    if(page>=0&&VisiblePages(ui,cfg).slot(page)>=0){
+                        ui.pageLayers.reset();ui.previousPage=ui.panelPage=page;ui.pageStart=0;ui.pageSlide.Snap(0.f);
+                        ui.mediaShowLyrics=ui.shelfClips=ui.waterSettings=false;ui.waterStats=0;ui.widgetDetail=-1;
+                        ui.activeOsd={};ExpandToActivity(ui,ActivityId::Media,false);
+                        // The action navigates away before expiry, so explicitly wake the queue.
+                        if(ui.hwnd)PostMessageW(ui.hwnd,WM_APP_OSD_EVENT,0,0);
+                    }
+                    break;
                 }
                 ActivityId dest=OsdDestination(ui.activeOsd.kind);
                 if(FlowModuleEnabled(cfg,dest)) ExpandToActivity(ui,dest,false);
@@ -35759,17 +36134,27 @@ static void AdvanceIslandShape(IslandUiController& ui,const ModSettings& cfg,flo
     const bool opening=menuAvailable&&!resizing&&ui.spH.t>=169.f&&ui.spH.t<=218.f;
     const bool closing=ui.mode==IslandVisualMode::Compact&&ui.spH.t<=64.f&&ui.spH.x>ui.spH.t+1.f;
     if(!resizeLine)ui.phraseRate=ui.phraseAccel=0;
-    if(resizeLine)AdvancePhraseWidth(ui,cfg,dt);
-    else if(opening)advance(ui.spW,20.f,floating?.91f:.84f);
-    else if(closing)advance(ui.spW,22.f,.94f);
-    else advance(ui.spW,musicMotion?(folding?29.f:resizing?18.f:26.f):27.f,
-                 floating?.94f:musicMotion?(folding?.93f:.86f):.90f);
-    // Keep the expansion spring through the crest. The dock displacement
-    // is already added to both height and target while revealing the icons.
-    if(opening)advance(ui.spH,16.f,floating?.82f:.76f);
-    else if(closing)advance(ui.spH,24.f,.95f);
-    else advance(ui.spH,musicMotion?(folding?34.f:23.f):25.f,
-                 floating?.93f:musicMotion?(folding?.96f:.87f):(ui.spH.t<ui.spH.x?.96f:.87f));
+    const bool notice=ui.mode==IslandVisualMode::OsdToast&&ui.activeOsd.card();
+    if(ui.mode!=IslandVisualMode::Compact||ui.spH.IsSettled(.12f))ui.noticeClosing=ui.reminderClosing=false;
+    if(notice||ui.noticeClosing){
+        // Small crest on reveal, near-critical damping during the longer closing tail.
+        const bool local=notice?ui.activeOsd.localAlert():ui.reminderClosing;
+        const float rate=notice?(local?12.4f:10.4f):(local?13.9f:13.45f);
+        const float damping=notice?(local?.79f:.77f):(local?.99f:.99f);
+        advance(ui.spW,rate,damping);advance(ui.spH,rate,damping);
+    }else{
+        if(resizeLine)AdvancePhraseWidth(ui,cfg,dt);
+        else if(opening)advance(ui.spW,20.f,floating?.91f:.84f);
+        else if(closing)advance(ui.spW,22.f,.94f);
+        else advance(ui.spW,musicMotion?(folding?29.f:resizing?18.f:26.f):27.f,
+                     floating?.94f:musicMotion?(folding?.93f:.86f):.90f);
+        // Keep the expansion spring through the crest. The dock displacement
+        // is already added to both height and target while revealing the icons.
+        if(opening)advance(ui.spH,16.f,floating?.82f:.76f);
+        else if(closing)advance(ui.spH,24.f,.95f);
+        else advance(ui.spH,musicMotion?(folding?34.f:23.f):25.f,
+                     floating?.93f:musicMotion?(folding?.96f:.87f):(ui.spH.t<ui.spH.x?.96f:.87f));
+    }
     advance(ui.spBotR,floating?28.f:37.f,.95f);
     advance(ui.spBodyY,28.f,.95f);
     advance(ui.spBubble,30.f,.86f);
@@ -35991,7 +36376,8 @@ static void StepAllAnimations(IslandUiController& ui, bool forceRender = false) 
 
     if (ui.mode == IslandVisualMode::OsdToast) {
         auto tick=GetTickCount64();
-        if(!IsReducedMotionActive(cfg) && (tick<ui.osdStartMs+155 || tick+125>ui.osdExpireMs))ui.renderDirty=true;
+        if(!IsReducedMotionActive(cfg) && (tick<ui.osdStartMs+(ui.activeOsd.actionable()?700:ui.activeOsd.localAlert()?180:155) || tick+125>ui.osdExpireMs))ui.renderDirty=true;
+        if(ui.noticeSwap.start&&ui.noticeSwap.blend(tick)>=1.f){ui.noticeSwap.clear();ui.renderDirty=true;}
         float osdT = ClampVal(ui.activeOsd.value, 0.0f, 1.0f);
         if (std::abs(ui.spOsdVal.t - osdT) > 0.002f) ui.renderDirty = true;
         ui.spOsdVal.t = osdT;
@@ -36364,7 +36750,7 @@ static void StepAllAnimations(IslandUiController& ui, bool forceRender = false) 
     int cadence = 0;
     bool foregroundTween=!IsReducedMotionActive(cfg) && (
         (page!=ActivityId::None && cfg.dockEnabled && cfg.dockAdaptive && nowTick<ui.dockStart+190) ||
-        (ui.mode==IslandVisualMode::OsdToast && (nowTick<ui.osdStartMs+155 || nowTick+125>ui.osdExpireMs)));
+        (ui.mode==IslandVisualMode::OsdToast && (nowTick<ui.osdStartMs+(ui.activeOsd.actionable()?700:ui.activeOsd.localAlert()?180:155) || nowTick+125>ui.osdExpireMs)));
     const bool pendingSelection=std::any_of(ui.segmentLenses.begin(),ui.segmentLenses.end(),
         [](const Spring& lens){return !lens.IsSettled(.012f);});
     // Visible lyric transitions and active sweeps use the animation timer, not the backdrop timer.
@@ -36409,6 +36795,9 @@ static std::wstring ResolveTooltipText(const IslandUiController& ui, const ModSe
             return cfg.resolvedLang == UiLang::Vi ? L"Sao chép" : L"Copy";
         case HitId::AssistantNewChat:
             return cfg.resolvedLang == UiLang::Vi ? L"Chat mới" : L"New chat";
+        case HitId::ReminderLater: return cfg.resolvedLang==UiLang::Vi?L"Hoãn":L"Snooze";
+        case HitId::ReminderPrimary: return L"";
+        case HitId::DismissReminder: return cfg.resolvedLang==UiLang::Vi?L"Đóng":L"Dismiss";
         case HitId::AssistantClose: return cfg.resolvedLang==UiLang::Vi?L"Đóng":L"Close";
         case HitId::AssistantLangSwap:
             return cfg.resolvedLang == UiLang::Vi ? L"Đổi chiều ngôn ngữ" : L"Swap languages";
@@ -37639,6 +38028,9 @@ static LRESULT CALLBACK IslandWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam, LP
                 if(ui->ws.target==3)LeaveKeyboardMode(*ui,true);
                 if (ui->keyboardModeActive) LeaveKeyboardMode(*ui, false);
                 ui->workstationLocked = true;
+                g_osdManager.Clear();
+                ui->noticeSwap.clear();
+                if(ui->activeOsd.appAlert()){ui->activeOsd={};ui->noticeBitmap.Reset();ui->noticePixels.reset();}
                 ui->cameraUserStarted = false;
                 SyncCameraActivation(*ui, cfg);
                 SyncCapturePolicyForUi(*ui, cfg);
@@ -37681,6 +38073,7 @@ static LRESULT CALLBACK IslandWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam, LP
             ui->vizStyleOverride = -1;
             if (!baseCfg.activeProfileId.empty()) ui->activeProfileId = baseCfg.activeProfileId;
             ModSettings cfg = ResolveEffectiveSettings(*ui, baseCfg);
+            if(!cfg.showPreview||!cfg.islandAlerts||IsReducedMotionActive(cfg))ui->noticeSwap.clear();
             ProtectPreview(ui->activeOsd,cfg);
             if(!cfg.islandAlerts&&IslandNotice(ui->activeOsd.kind))ui->osdExpireMs=0;
             if (!cfg.enableHistory) {
@@ -37744,7 +38137,10 @@ static LRESULT CALLBACK IslandWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam, LP
         case WM_COPYDATA:{
             if(ui->workstationLocked||ui->screenshotHiding||!wParam||!lParam)return 0;
             auto packet=reinterpret_cast<const COPYDATASTRUCT*>(lParam);
-            if(packet->dwData!=0x494C0146||!packet->lpData||packet->cbData<4||packet->cbData>342||packet->cbData%2)return 0;
+            bool rich=packet->dwData==0x494C0148;
+            if(!packet->lpData)return 0;
+            if(rich){if(packet->cbData!=sizeof(AppPacket148))return 0;}
+            else if(packet->dwData!=0x494C0146||packet->cbData<4||packet->cbData>342||packet->cbData%2)return 0;
             DWORD pid=0;GetWindowThreadProcessId(HWND(wParam),&pid);
             HANDLE process=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,pid);
             if(!process)return 0;
@@ -37755,17 +38151,25 @@ static LRESULT CALLBACK IslandWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam, LP
             CloseHandle(process);
             if(!valid)return 0;
             auto cfg=GetSettingsCopy();if(!cfg.islandAlerts)return 0;
-            OsdEvent e;e.kind=OsdKind::UtilityReminder;e.priority=2;e.durationMs=4200;e.intVal=146;
-            e.text.assign(static_cast<const wchar_t*>(packet->lpData),packet->cbData/2-1);
-            SplitAppNotice(e);ProtectPreview(e,cfg);PostOsdEvent(e);return 1;
+            OsdEvent e;e.kind=OsdKind::UtilityReminder;e.priority=2;e.durationMs=4500;e.intVal=146;
+            if(rich&&cfg.showPreview){
+                AppPacket148 data;memcpy(&data,packet->lpData,sizeof(data));
+                if(data.title[170]||data.body[170])return 0;
+                e.text=data.title;e.subtext=data.body;
+                if(std::any_of(std::begin(data.logo),std::end(data.logo),[](BYTE b){return b!=0;}))
+                    e.appLogo=std::make_shared<std::vector<BYTE>>(std::begin(data.logo),std::end(data.logo));
+            }else if(!rich){
+                e.text.assign(static_cast<const wchar_t*>(packet->lpData),packet->cbData/2-1);
+                SplitAppNotice(e);
+            }
+            ProtectPreview(e,cfg);PostOsdEvent(e);return 1;
         }
         case WM_APP_OSD_EVENT: {
             ModSettings cfg = ResolveEffectiveSettings(*ui, GetSettingsCopy());
             OsdEvent ev;
-            if (!g_osdManager.PopNext(ev)) return 0;
+            auto current=ui->mode==IslandVisualMode::OsdToast?&ui->activeOsd:nullptr;
+            if (!g_osdManager.PopNext(ev,current)) return 0;
             if(ui->workstationLocked || ui->screenshotHiding) return 0;
-            if(ui->mode==IslandVisualMode::OsdToast && ev.kind!=ui->activeOsd.kind &&
-               ui->activeOsd.priority>=ev.priority) {g_osdManager.Push(ev);return 0;}
             ProtectPreview(ev,cfg);
             if(ev.kind==OsdKind::UtilityReminder&&ev.intVal==146){
                 auto safe=ev;safe.text=L"Windows";safe.subtext.clear();RecordActivityHistory(*ui,safe,cfg);
@@ -37802,7 +38206,7 @@ static LRESULT CALLBACK IslandWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam, LP
                 ui->workstationLocked || ui->hiddenByFullscreen || ui->screenshotHiding) {
                 return 0;
             }
-            if (ui->mode == IslandVisualMode::Expanded && ev.priority < 3) {
+            if (ui->mode == IslandVisualMode::Expanded && ev.priority < 3 && !ev.localAlert()) {
                 return 0;
             }
 
@@ -37814,8 +38218,19 @@ static LRESULT CALLBACK IslandWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam, LP
                 ui->flow.progress = 1.0f;
             }
             ULONGLONG dur = static_cast<ULONGLONG>(ev.durationMs > 0 ? ev.durationMs : cfg.osdDurationMs);
+            auto& swap=ui->noticeSwap;
+            const auto received=GetTickCount64();
+            if(ev.appAlert()&&ui->mode==IslandVisualMode::OsdToast&&ui->activeOsd.appAlert()&&
+               cfg.showPreview&&!IsReducedMotionActive(cfg)&&ui->spH.x>=55.f&&
+               ui->activeOsd.appLogo&&ui->noticeBitmap&&ui->noticePixels.lock()==ui->activeOsd.appLogo){
+                // A burst can overtake a transition. Keep the dominant outgoing image.
+                if(swap.blend(received)>=.5f){
+                    swap.title=ui->activeOsd.text;swap.body=ui->activeOsd.subtext;swap.icon=ui->noticeBitmap;
+                }
+                swap.start=received;
+            }else swap.clear();
             ui->activeOsd = ev;
-            ui->osdStartMs=GetTickCount64();ui->osdExpireMs = ui->osdStartMs + dur;
+            ui->osdStartMs=received;ui->osdExpireMs = ui->osdStartMs + dur;
             ui->spOsdVal.t = ClampVal(ev.value, 0.0f, 1.0f);
             ui->mode = IslandVisualMode::OsdToast;
             if (cfg.companionEnabled && cfg.eyesEnabled && cfg.companionPreset != CompanionPreset::Minimal) {

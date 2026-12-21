@@ -2,7 +2,7 @@
 
 Mod Windhawk cho Windows 11 x64. Island nằm ở cạnh trên màn hình để bạn điều khiển nhạc, theo dõi lời bài hát, quản lý công việc và mở nhanh các tiện ích.
 
-**Phiên bản thử nghiệm** · 3.9.0-rc.3-pro.147 · JunkiCraft
+**Phiên bản thử nghiệm** · 3.9.0-rc.3-pro.152 · JunkiCraft
 
 ## Cài đặt
 
@@ -15,13 +15,13 @@ Mod Windhawk cho Windows 11 x64. Island nằm ở cạnh trên màn hình để 
 | Trang | Thao tác |
 | --- | --- |
 | Music | Phát nhạc trong ứng dụng hỗ trợ điều khiển đa phương tiện Windows. Bấm ảnh bìa để đổi nguồn phát khi có nhiều nguồn. |
-| Pomodoro | Bấm tên pha khi đồng hồ đang dừng để đổi giữa tập trung và nghỉ. |
+| Pomodoro | Bấm tên pha khi đồng hồ đang dừng để đổi giữa tập trung và nghỉ. Khi Pomodoro chạy, thanh thu gọn hiển thị pin, giờ hệ thống và vòng thời gian còn lại. Bấm thanh để trở lại Pomodoro. |
 | Shelf | Dùng **Ctrl + Alt + T** để chọn vùng OCR. Xem phím thực tế trong Shelf nếu có xung đột. |
 | Widgets | Dùng mũi tên dưới mỗi thẻ để đổi tiện ích. Bấm vào thẻ để mở trang tương ứng. |
 
 ## Thông báo Windows tùy chọn
 
-[Bridge](Bridge) chứa mã nguồn ứng dụng Dynamic Island Notifications 1.0.147.0. Tính năng nhận thông báo từ ứng dụng khác cần biên dịch và đăng ký gói này riêng. Kho không kèm tệp thực thi.
+[Bridge](Bridge) chứa mã nguồn ứng dụng Dynamic Island Notifications 1.0.148.0. Tính năng nhận thông báo từ ứng dụng khác cần biên dịch và đăng ký gói này riêng. Kho không kèm tệp thực thi.
 
 Từ thư mục Bridge trong x64 Native Tools Command Prompt của Visual Studio với Windows SDK và C++/WinRT, biên dịch bằng lệnh sau.
 

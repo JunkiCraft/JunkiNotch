@@ -2,7 +2,7 @@
 // @id              mac-dynamic-island
 // @name            MacBook Dynamic Island
 // @description     MacBook-style Dynamic Island for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.158
+// @version         3.9.0-rc.3-pro.159
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -13,13 +13,15 @@
 
 // ==WindhawkModReadme==
 /*
-# MacBook Dynamic Island 3.9.0-rc.3-pro.158
+# MacBook Dynamic Island 3.9.0-rc.3-pro.159
 
 Mod C++23 cho Explorer trên Windows 11 x64. Nhấn Ctrl+Alt+S để mở Settings. Tìm phím tắt trong Giới thiệu, Gemini trong Trợ lý và Google Calendar trong Việc cần làm → Lịch và công việc. Settings lưu tùy chỉnh trong kho dữ liệu của mod. Khi giá trị gốc trong Windhawk thay đổi, thiết lập mới được ưu tiên.
 
 - Rê vào dãy chấm ở đáy bảng để hiện Music, Pomodoro, Water, Shelf, To-do, Prayer, Today và Widgets. Lăn trên dock hoặc vùng trống để chuyển trang. Bánh răng mở Settings. Ask và Translate nằm trong Widgets khi bật Assistant. Prayer dùng ước tính MWL theo giờ máy với Weather hoặc WIB cho Jakarta và Bandung. Dùng ‹ › dưới mỗi thẻ để chọn một trong chín widget. Bấm thẻ để mở trang. Today chỉ tổng hợp hoạt động Island trong ngày.
 - Pomodoro hiển thị tiến trình và tổng thời gian một vòng. Bấm tên pha khi dừng để đổi giữa tập trung và nghỉ ngắn.
 - Music dùng phiên phát SMTC. Lời bài hát và khả năng tua phụ thuộc nguồn phát, dữ liệu lời và thiết lập. LRCLIB có thể nhận thông tin bài hát khi cho phép tra cứu trực tuyến.
+- Trong Music mở rộng, thanh tua nở khi rê chuột và thanh âm lượng trượt ra từ loa. Giảm chuyển động sẽ bỏ hiệu ứng này.
+- Pro.159 cho chọn vòng trên thanh Pomodoro. Bấm số hoặc đoạn dài để tập trung, đoạn ngắn giữa hai vòng để nghỉ ngắn và Long để nghỉ dài. Đổi đoạn khi đang chạy sẽ đếm lại ngay. Khi tạm dừng, đoạn mới trở về trạng thái sẵn sàng.
 - Pro.158 giảm nhẹ quầng sáng Long break và tăng độ đậm chữ Resume tiếng Anh.
 - Pro.157 làm dịu mép ngoài vòng nghỉ dài và căn chữ Resume trong Pomodoro.
 - Pro.156 hiển thị nghỉ dài ở vòng cuối của chu kỳ, giữ nguyên thống kê. Chữ nút Pomodoro nhỏ hơn và quầng sáng ngoài dịu hơn.
@@ -2518,6 +2520,7 @@ struct TimerPersistState {
     bool pomodoroMode = false;
     int phase = 0;
     int completedCycles = 0;
+    int selectedRound = 0; // Optional trailing field for older timer files.
     int presetSec = 25 * 60;
     int remainingSec = 25 * 60;
     int64_t remainingMs = 25LL * 60 * 1000;
@@ -2532,12 +2535,12 @@ static void SaveTimerPersistence(const TimerPersistState& ts) {
     if (f.empty()) return;
     char buf[256];
     int64_t remMs = (ts.remainingMs >= 0) ? ts.remainingMs : static_cast<int64_t>(ts.remainingSec) * 1000LL;
-    snprintf(buf, sizeof(buf), "%d|%d|%d|%d|%d|%d|%d|%d|%llu|%lld\n",
+    snprintf(buf, sizeof(buf), "%d|%d|%d|%d|%d|%d|%d|%d|%llu|%lld|%d\n",
              ts.pomodoroMode ? 1 : 0, ts.phase, ts.completedCycles,
              ts.presetSec, ts.remainingSec,
              ts.running ? 1 : 0, ts.completed ? 1 : 0, ts.cancelled ? 1 : 0,
              static_cast<unsigned long long>(ts.deadlineUtc100Ns),
-             static_cast<long long>(remMs));
+             static_cast<long long>(remMs), ts.selectedRound);
     EnqueueAsyncFileWrite(f, std::string(buf));
 }
 
@@ -2551,8 +2554,9 @@ static bool LoadTimerPersistence(TimerPersistState& ts, const ModSettings& cfg) 
     int pm = 0, ph = 0, cy = 0, pre = 1500, rem = 1500, run = 0, comp = 0, canc = 0;
     unsigned long long dl = 0;
     long long remMs = -1;
-    int nFields = sscanf(s.c_str(), "%d|%d|%d|%d|%d|%d|%d|%d|%llu|%lld",
-                         &pm, &ph, &cy, &pre, &rem, &run, &comp, &canc, &dl, &remMs);
+    int nFields = sscanf(s.c_str(), "%d|%d|%d|%d|%d|%d|%d|%d|%llu|%lld|%d",
+                         &pm, &ph, &cy, &pre, &rem, &run, &comp, &canc, &dl, &remMs, &ts.selectedRound);
+    if(nFields<11||ts.selectedRound<1||ts.selectedRound>8)ts.selectedRound=0;
     if (nFields >= 8) {
         ts.pomodoroMode = (pm != 0);
         ts.phase = ClampVal(ph, 0, 2);
@@ -5938,8 +5942,8 @@ static HttpFetchResult HttpGetHttpsUtf8Ex(
 
     HttpFetchResult res = HttpFetchResult::NetworkUnavailable;
     if (pOpen && pConn && pReq && pSend && pRecv && pQryHdr && pRead && pClose) {
-        HINTERNET_WH hSess = pOpen(L"MacDynamicIsland/3.9.0-rc.3-pro.158 (Windhawk)", 4, nullptr, nullptr, 0);
-        if (!hSess) hSess = pOpen(L"MacDynamicIsland/3.9.0-rc.3-pro.158 (Windhawk)", 0, nullptr, nullptr, 0);
+        HINTERNET_WH hSess = pOpen(L"MacDynamicIsland/3.9.0-rc.3-pro.159 (Windhawk)", 4, nullptr, nullptr, 0);
+        if (!hSess) hSess = pOpen(L"MacDynamicIsland/3.9.0-rc.3-pro.159 (Windhawk)", 0, nullptr, nullptr, 0);
         if (hSess) {
             if(pTimeouts){
                 const int t=options.lookupTimeout;
@@ -11104,6 +11108,12 @@ struct IslandUiController {
     bool pomodoroMode = false;
     int timerPhase = 0; // 0=Focus, 1=ShortBreak, 2=LongBreak
     int timerCompletedCycles = 0;
+    int timerSelectedRound = 0;
+    static constexpr int pomoFirst = 600; // Alternating focus and rest segments.
+    static bool IsPomoSegment(int id){return id>=pomoFirst && id<pomoFirst+16;}
+    float pomoHot[16]{};
+    ULONGLONG pomoReturnStart=0;
+    bool pomoTrackMoving=false;
     int timerPresetSec = 25 * 60;
     int timerRemainingSec = 25 * 60;
     int64_t timerRemainingMs = 25LL * 60 * 1000;
@@ -11419,6 +11429,27 @@ struct IslandUiController {
     DWORD idleInputStamp=0;
     float idleReveal=0.f,idleGaze=0.f,idleLift=0.f,idleWake=0.f;
     bool mediaVolumeOpen = false;
+    struct MusicRail {
+        float value=0,from=0;
+        bool target=false;
+        ULONGLONG changed=0;
+        bool step(bool open,bool snap,ULONGLONG now,bool speaker){
+            if(snap){value=open?1.f:0.f;target=open;changed=0;return false;}
+            if(open!=target){
+                target=open;from=value;changed=now;
+            }
+            const float end=open?1.f:0.f;
+            if(value==end){changed=0;return false;}
+            // Delay the first reveal and bridge the gap between the speaker and the rail.
+            const int delay=speaker?(open?(from==0?85:0):680):0;
+            const float ms=speaker?(open?330.f:260.f):(open?160.f:210.f);
+            const float t=ClampVal((float(now-changed)-delay)/ms,0.f,1.f);
+            const float ease=speaker&&open?1.f-(1.f-t)*(1.f-t):t*t*(3.f-2.f*t);
+            value=t>=1.f?end:from+(end-from)*ease;
+            if(t>=1.f)changed=0;
+            return t>0.f&&t<1.f;
+        }
+    } musicSeekRail,musicVolumeRail;
     Spring pageSlide;
     struct PagePose {float x,alpha;};
     PagePose pageIn{112.f,0.f},pageExit{0.f,1.f};
@@ -14150,6 +14181,7 @@ static void SaveUiTimerState(const IslandUiController& ui) {
     ts.pomodoroMode = ui.pomodoroMode;
     ts.phase = ui.timerPhase;
     ts.completedCycles = ui.timerCompletedCycles;
+    ts.selectedRound = ui.timerSelectedRound;
     ts.presetSec = ui.timerPresetSec;
     ts.remainingSec = ui.timerRemainingSec;
     ts.remainingMs = ui.timerRemainingMs;
@@ -14181,10 +14213,20 @@ static int DisplayPomodoroRound(int completed,int phase,int total){
     return std::max(0,completed-(phase==1?1:0))%total+1;
 }
 
+static int CurrentPomoRound(const IslandUiController& ui,int total){
+    if(ui.timerPhase==2)return total;
+    if(ui.timerSelectedRound>0)return std::min(ui.timerSelectedRound,ui.timerPhase==1?total-1:total);
+    return DisplayPomodoroRound(ui.timerCompletedCycles,ui.timerPhase,total);
+}
+
 static void AdvancePomodoroPhase(IslandUiController& ui, const ModSettings& cfg, bool autoStartNext) {
+    const int total=std::max(2,cfg.pomodoroCyclesBeforeLong);
+    const int round=CurrentPomoRound(ui,total);
+    ui.pomoReturnStart=0;
+    ui.timerSelectedRound=ui.timerPhase==0?round:round%total+1;
     if (ui.timerPhase == 0) {
         ui.timerCompletedCycles++;
-        if (ui.timerCompletedCycles % std::max(2, cfg.pomodoroCyclesBeforeLong) == 0) {
+        if (round==total) {
             ui.timerPhase = 2; // Long Break
         } else {
             ui.timerPhase = 1; // Short Break
@@ -14248,7 +14290,8 @@ static void CompleteTimerSession(IslandUiController& ui, const ModSettings& cfg)
     const bool vi=cfg.resolvedLang==UiLang::Vi;
     if(ui.pomodoroMode){
         bool focus=ui.timerPhase==0;
-        int next=focus?((ui.timerCompletedCycles+1)%std::max(2,cfg.pomodoroCyclesBeforeLong)?1:2):0;
+        const int count=std::max(2,cfg.pomodoroCyclesBeforeLong);
+        int next=focus?(CurrentPomoRound(ui,count)==count?2:1):0;
         ev.intVal=next+1;ev.durationMs=30000;
         ev.text=focus?(vi?L"Đã xong phiên tập trung":L"Focus complete"):(vi?L"Hết giờ nghỉ":L"Break over");
         ev.subtext=next==0?(vi?L"Trở lại tập trung":L"Back to focus"):
@@ -26395,6 +26438,17 @@ struct IslandPreviewFrame {
     HwState hardware;
 };
 
+static void DrawMusicVolumeRail(const UiDrawCtx& c,const HwState& hw,float left,float right,float y){
+    auto& ui=c.ui;
+    // Use the final bounds throughout a drag so the pointer-to-volume mapping never moves.
+    const float reveal=ui.activeDragId==HitId::VolumeSlider?1.f:ui.musicVolumeRail.value;
+    if(reveal<=0.f)return;
+    const float x=right-(right-left)*reveal;
+    UiProgressIndicator(c,{x,y-3.f,right,y+3.f},hw.muted?0.f:hw.volume,false,0,c.mc.brTextPrimary.Get());
+    if(ui.musicVolumeRail.target||reveal>.95f)
+        RegisterHit(ui,HitId::VolumeSlider,0,{left,y-11,right,y+11},true);
+}
+
 static void DrawMusicControl(const UiDrawCtx& ctx,D2D1_RECT_F hit,HitId id,IconGlyph glyph,
                              bool enabled,float size,bool selected=false){
     const auto face=ctx.ButtonBounds(hit,id,0);
@@ -26500,10 +26554,7 @@ static void DrawEmptyMusicPlayer(UiDrawCtx& c,float cx,float top,const HwState& 
         c.IsHovered(HitId::VolumeSlider)||ui.activeDragId==HitId::VolumeSlider);
     DrawMusicControl(c,{cx+146,y-12,cx+170,y+12},HitId::MediaVolumeReveal,
         hw.muted?IconGlyph::Mute:IconGlyph::Volume,hw.audioReady,16,show);
-    if(show){
-        UiProgressIndicator(c,{cx+65,y-1.5f,cx+146,y+1.5f},hw.muted?0.f:hw.volume,false,0,mc.brTextPrimary.Get());
-        RegisterHit(ui,HitId::VolumeSlider,0,{cx+65,y-11,cx+146,y+11},true);
-    }
+    if(hw.audioReady)DrawMusicVolumeRail(c,hw,cx+82,cx+146,y);
 }
 
 // Preserve the hue of the artwork. Keep white artwork and saturated yellow below the text.
@@ -27830,7 +27881,8 @@ static void DrawPanelPages(UiDrawCtx& c,float cx,float top,float bottom,float wi
         // Keep the disc clear of the album art and time labels during page changes.
         const float remaining=u.pageStart?u.DockReveal(std::abs(u.pageSlide.x)):0.f;
         const float music=(u.panelPage==0?1.f-remaining:0.f)+(u.previousPage==0?remaining:0.f);
-        const float x=edge-i*(10.f+(18.f-7.f*music)*phase);
+        const bool nearTrack=i>0&&u.panelPage==1&&(u.pomodoroMode||!u.timerRunning);
+        const float x=edge-i*(nearTrack?10.f:10.f+(18.f-7.f*music)*phase);
         if(u.mouseInside||phase>0.f){
             auto tint=c.pal.textPrimary;
             if(phase>0.f){
@@ -27851,6 +27903,17 @@ static void DrawPanelPages(UiDrawCtx& c,float cx,float top,float bottom,float wi
         // Fixed in panel coordinates, covering the resting and expanded arrow.
         const float hitX=edge-i*20.5f;
         const auto arrow=D2D1::RectF(hitX-18.5f,arrowY-16,hitX+18.5f,arrowY+16);
+        if(nearTrack){
+            // Keep the upper arrow target, but leave the colored track and caption clickable.
+            auto corner=arrow;
+            corner.right=edge-21.f;
+            corner.bottom=top+94.f;
+            auto edgeHit=arrow;
+            edgeHit.left=corner.right;
+            RegisterHit(u,HitId::PanelPage,11,corner);
+            RegisterHit(u,HitId::PanelPage,11,edgeHit);
+            continue;
+        }
         if(i<0 && !u.flow.suppressHits){
             // Cut out only the arrow corner. Keep the rest of the album
             // clickable, with a single keyboard stop for both rectangles.
@@ -27884,7 +27947,7 @@ static void CompositePageBody(UiDrawCtx& c, bool moving, float left,float top,
     if(page<0 || page>=kDockCount){if(!prepare)paint(c);return;}
     if(!moving || !u.flow.suppressHits ||
        u.highContrastActive || u.activeDragId!=HitId::None || u.keyboardModeActive ||
-       (page==1 && (u.pomoTick || u.pomoScale!=1.f)) ||
+       (page==1 && (u.pomoTick || u.pomoTrackMoving || u.pomoScale!=1.f)) ||
        (page==2 && (u.waterTick || u.drinkTick || u.bellTick)) ||
        (page==3 && u.shelfClips) || (page==4 && u.taskForm) ||
        scale<=0 || width<1 || height<1){
@@ -28266,7 +28329,7 @@ static void DrawUtility(UiDrawCtx& c,float l,float t,const HwState& hw,float sli
     }else if(u.panelPage==1){
         const bool regular=!u.pomodoroMode&&u.timerRunning;
         const int total=std::max(2,c.cfg.pomodoroCyclesBeforeLong);
-        const int round=DisplayPomodoroRound(u.timerCompletedCycles,u.pomodoroMode?u.timerPhase:0,total);
+        const int round=u.pomodoroMode?CurrentPomoRound(u,total):1;
         const int seconds=regular?std::max(1,u.timerPresetSec):GetPomodoroPhaseDurationSec(u.pomodoroMode?u.timerPhase:0,c.cfg);
         const int remain=regular||u.pomodoroMode?u.timerRemainingSec:seconds;
         const int phaseId=u.pomodoroMode?ClampVal(u.timerPhase,0,2):0;
@@ -28400,37 +28463,73 @@ static void DrawUtility(UiDrawCtx& c,float l,float t,const HwState& hw,float sli
         RegisterHit(u,HitId::PanelAction,10,rect(278,50,63,28));
         UiIconButton(c,rect(345,55,18,18),IconGlyph::Refresh,HitId::PanelAction,11,false,true,true,13.5f);
         const int minutes=total*c.cfg.pomodoroFocusMin+(total-1)*c.cfg.pomodoroShortBreakMin+c.cfg.pomodoroLongBreakMin;
-        const float slot=159.f/total;
+        const float align=ClampVal((u.spW.x-384.f)*.5f,0.f,6.f);
+        const float slot=161.f/total;
         const float gap=total>5?4.f:6.f;
-        for(int i=0;i<total;++i){
-            float x=194.f+i*slot;
-            bool current=(i+1==round);
-            float done=i+1<round?1.f:current?(phaseId?1.f:1.f-progress):0.f;
-            bar(x,95,slot-gap-3,6,done);
-            if(phaseId==2 && !u.highContrastActive){
-                const auto segment=rect(x,95,slot-gap-3,6);
-                D2D1_GRADIENT_STOP stops[]={{0,D2D1::ColorF(from[0])},{1,D2D1::ColorF(to[0])}};
-                auto brush=utilityGradient(u.matCache.pomodoroStart[0],stops,2,
-                    {segment.left,segment.top},{segment.right,segment.top});
-                if(brush)c.rt->FillRoundedRectangle(D2D1::RoundedRect(segment,3,3),brush);
-            }
-            if(i+1<total){
-                const float gapX=x+slot-gap-1;
-                bar(gapX,95,gap-2,6,i+1<round?1.f:current&&phaseId==1?1.f-progress:0.f);
-                if(phaseId==2&&!u.highContrastActive){
-                    scratch->SetColor(D2D1::ColorF(0x26D3BD));
-                    c.rt->FillRoundedRectangle(D2D1::RoundedRect(rect(gapX,95,gap-2,6),2,2),scratch);
+        const float width=slot-gap-4;
+        const float restX=width+1.5f;
+        const float restW=gap-1.f;
+        const float longX=341.f+align;
+        const float longW=18.f;
+        const float shortHit=total>5?7.f:10.f;
+        const float split=restX+restW*.5f-shortHit*.5f;
+        const auto now=GetTickCount64();
+        const float back=u.pomoReturnStart?ClampVal(1.f-float(now-u.pomoReturnStart)/600.f,0.f,1.f):0.f;
+        const float elapsed=std::max(1.f-progress,back*(.55f+.45f*back));
+        auto segment=[&](int index,float x,float w,float fill,float left,float right){
+            const bool rest=index%2;
+            const auto r=rect(x,95,w,6);
+            const auto pill=D2D1::RoundedRect(r,3,3);
+            auto color=c.pal.textPrimary;
+            const float hot=u.DockReveal(u.pomoHot[index]);
+            color.a*=u.highContrastActive?.35f:.115f;
+            scratch->SetColor(color);
+            c.rt->FillRoundedRectangle(pill,scratch);
+            if(fill>0.f){
+                const float fw=std::min(w,std::max(1.f,w*fill));
+                ID2D1Brush* brush=accent;
+                if(!u.highContrastActive){
+                    if(rest&&index<2*total-1){
+                        scratch->SetColor(D2D1::ColorF(0x26D3BD));
+                        brush=scratch;
+                    }else{
+                        const int id=rest?2:0;
+                        D2D1_GRADIENT_STOP stops[]={{0,D2D1::ColorF(from[id])},{1,D2D1::ColorF(to[id])}};
+                        auto gradient=utilityGradient(u.matCache.pomodoroStart[id],stops,2,
+                            {r.left,r.top+3},{r.right,r.top+3});
+                        if(gradient)brush=gradient;
+                    }
                 }
+                c.rt->FillRoundedRectangle(D2D1::RoundedRect(rect(x,95,fw,6),std::min(fw,6.f)/2,3),brush);
             }
-            textAt(x,105,slot-gap-3,num(i+1),1,true,done>0||i==0?primary:muted);
+            if(hot>0.f){
+                auto shine=c.pal.textPrimary;
+                shine.a*=hot*(u.pressedId==HitId::PanelAction&&u.pressedParam==u.pomoFirst+index?.18f:.09f);
+                scratch->SetColor(shine);
+                c.rt->FillRoundedRectangle(pill,scratch);
+                if(u.highContrastActive)c.rt->DrawRoundedRectangle(pill,c.mc.brTextPrimary.Get(),1.f);
+            }
+            RegisterHit(u,HitId::PanelAction,u.pomoFirst+index,rect(left,89,right-left,34));
+        };
+        for(int i=0;i<total;++i){
+            const float x=188.f+align+i*slot;
+            const bool current=i+1==round;
+            const float done=i+1<round?1.f:current?(phaseId?1.f:elapsed):0.f;
+            const float left=i?x-slot+split+shortHit:185.f+align;
+            segment(2*i,x,width,done,left,i+1==total?longX-1:x+split);
+            if(i+1<total){
+                const float fill=i+1<round?1.f:current&&phaseId==1?elapsed:0.f;
+                segment(2*i+1,x+restX,restW,fill,x+split,x+split+shortHit);
+            }
+            textAt(x,105,width,num(i+1),1,true,done>0||current?primary:muted);
         }
-        bar(346,95,18,6,phaseId==2?1.f-progress:0.f);
-        textAt(341,105,29,vi?L"Dài":L"Long",1,true,phaseId==2?primary:muted);
+        segment(2*total-1,longX,longW,phaseId==2?elapsed:0.f,longX-1,362.f+align);
+        textAt(336+align,105,28,vi?L"Dài":L"Long",1,true,phaseId==2?primary:muted);
         if(u.timerRunning||paused){
-            const float base=194.f+(round-1)*slot;
-            const float marker=phaseId==2?346.f+18.f*(1.f-progress):
-                phaseId==1?base+slot-gap-1+(gap-2)*(1.f-progress):
-                base+(slot-gap-3)*(1.f-progress);
+            const float base=188.f+align+(round-1)*slot;
+            const float marker=phaseId==2?longX+longW*elapsed:
+                phaseId==1?base+restX+restW*elapsed:base+width*elapsed;
+
             const D2D1_POINT_2F pt={l+marker,t+98.f};
             if(!u.highContrastActive){
                 for(int i=0;i<5;i++){
@@ -28445,7 +28544,6 @@ static void DrawUtility(UiDrawCtx& c,float l,float t,const HwState& hw,float sli
         textAt(194,122,175,span+L" · "+num(total)+(vi?L" phiên":L" sessions"),1,false,muted);
         // The phase caption remains a shortcut while paused.
         if(!u.timerRunning){
-            RegisterHit(u,HitId::PanelAction,14,rect(339,106,32,17));
             const int id=phaseId?13:12;
             RegisterHit(u,HitId::PanelAction,id,rect(32,44,142,22));
         }
@@ -30465,12 +30563,9 @@ static void RenderIsland(IslandUiController& ui, bool allowDxgiPoll = true,
                                 else DrawVectorIcon(ctx.rt,mc,icon,brText,speakerX-12.f,buttonY,14.f);
                                 if(faded)ui.rt->PopLayer();
                             }
-                            const float volumeStart=center+spread+18.f;
-                            if(showVolume&&volume.left-volumeStart>26.f){
-                                UiProgressIndicator(ctx,D2D1::RectF(volumeStart,buttonY-1.5f,volume.left,buttonY+1.5f),
-                                    hw.muted?0.f:hw.volume,false,0,brText);
-                                RegisterHit(ui,HitId::VolumeSlider,0,D2D1::RectF(volumeStart,buttonY-11.f,volume.left,buttonY+11.f),true);
-                            }
+                            const float volumeStart=std::max(center+spread+18.f,volume.left-64.f);
+                            if(requestedPane<.05f&&!ui.mediaInlineLyrics&&hw.audioReady&&volume.left-volumeStart>26.f)
+                                DrawMusicVolumeRail(ctx,hw,volumeStart,volume.left,buttonY);
                         }
                         if(split&&laneAlpha>.001f&&playerTravel>.64f){
                             const bool faded=fadeLane(laneAlpha);
@@ -30565,7 +30660,7 @@ static void RenderIsland(IslandUiController& ui, bool allowDxgiPoll = true,
                                              D2D1::RectF(progR+4.f,barY-9.f,timeRight,barY+9.f),media.hasTimeline?brSec:brAmb);
                         }
 
-                        const float halfTrack=ui.mediaShowLyrics?LiquidDesign::kTrackHeight*.5f:2.f;
+                        const float halfTrack=ui.mediaShowLyrics?LiquidDesign::kTrackHeight*.5f:2.f+ui.musicSeekRail.value;
                         D2D1_RECT_F barRc{progL,barY-halfTrack,progR,barY+halfTrack};
                         if(ui.mediaShowLyrics||ui.highContrastActive){
                             UiProgressIndicator(ctx,barRc,static_cast<float>(ratio),false,0,brFill);
@@ -30586,7 +30681,7 @@ static void RenderIsland(IslandUiController& ui, bool allowDxgiPoll = true,
                             float fillX = progL + static_cast<float>((progR - progL) * ratio);
                             const float pull=ui.paintSlider==HitId::MediaSeekBar?ClampVal(ui.sliderDepth.x,0.f,1.f):0.f;
                             const float radius=(ui.mediaShowLyrics?4.2f:2.5f)+(ctx.IsHovered(HitId::MediaSeekBar)?1.5f:0.f);
-                            if(ui.mediaShowLyrics||ctx.IsHovered(HitId::MediaSeekBar)||ui.activeDragId==HitId::MediaSeekBar)
+                            if(ui.mediaShowLyrics||ui.highContrastActive)
                                 ui.rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(fillX,barY),radius*(1.f+.24f*pull),radius*(1.f-.10f*pull)),brText);
                             RegisterHit(ui, HitId::MediaSeekBar, 0, D2D1::RectF(progL, barY - 12.0f, progR, barY + 12.0f), true);
                         }
@@ -31039,7 +31134,7 @@ static void RenderIsland(IslandUiController& ui, bool allowDxgiPoll = true,
                         } else {
                             const wchar_t* phaseLbl = (ui.timerPhase == 1) ? L.shortBreakPhase : ((ui.timerPhase == 2) ? L.longBreakPhase : L.focusPhase);
                             int cycTotal = std::max(2, cfg.pomodoroCyclesBeforeLong);
-                            int cycCur = DisplayPomodoroRound(ui.timerCompletedCycles,ui.timerPhase,cycTotal);
+                            int cycCur = CurrentPomoRound(ui,cycTotal);
                             wchar_t pBuf[64];
                             swprintf_s(pBuf, L"%s • %d/%d", phaseLbl, cycCur, cycTotal);
                             if (ui.tfLabel) {
@@ -33453,7 +33548,7 @@ struct View : SettingsUI::SettingsBase {
   fill(25,66,8,8,accent,4);fill(27,68,4,4,RGB(16,21,32),2);
   for(int j=0;j<3;++j)fill(36+4*j,67-(j%2)*2,2,6+(j%2)*4,white,1);
   txt(62,51,114,20,L"Dynamic Island",13,white,500);
-  fill(63,78,6,6,accent,3);txt(74,72,102,18,L"Pro.158",11,accent);
+  fill(63,78,6,6,accent,3);txt(74,72,102,18,L"Pro.159",11,accent);
   fill(18,103,156,1,RGB(42,42,44));
   fill(10,nav(page),172,30,RGB(42,42,45),8);
   for(int i:{0,1,2,3,4,14,5,6,7,8,9,10,11,12,13}){
@@ -34062,7 +34157,7 @@ struct View : SettingsUI::SettingsBase {
    toggle(L"notifications.enableBrightnessOsd",tr(L"Brightness",L"Độ sáng"));toggle(L"notifications.enableCapsLockOsd",L"Caps Lock");toggle(L"microphone.enableMuteOsd",tr(L"Microphone",L"Micrô"));
    section(tr(L"Popups",L"Thông báo"));toggle(L"notifications.enablePowerOsd",tr(L"Battery",L"Pin"));toggle(L"network.showStatusOsd",L"Wi-Fi");toggle(L"bluetooth.showConnectionOsd",L"Bluetooth");break;
   case 13:
-   section(L"Windhawk");row(L"MacBook Dynamic Island",L"Pro.158");
+   section(L"Windhawk");row(L"MacBook Dynamic Island",L"Pro.159");
    link(tr(L"Keyboard shortcuts",L"Phím tắt"),1);
    options(L"general.language",tr(L"Language",L"Ngôn ngữ"),tr(L"Island and settings",L"Island và cài đặt"),{{L"auto",tr(L"System",L"Hệ thống")},{L"vi",L"Tiếng Việt"},{L"en",L"English"}});
    break;
@@ -34674,13 +34769,42 @@ static void HandleClickAction(IslandUiController& ui, const HitRegion& hit, floa
         ui.pageLayers.reset();
         const int n=hit.param;
         ui.renderDirty=true;ui.flow.lastInteractMs=GetTickCount64();
+        if(ui.panelPage==1 && ui.IsPomoSegment(n)){
+            const int count=ClampVal(cfg.pomodoroCyclesBeforeLong,2,8);
+            const int slot=n-ui.pomoFirst;
+            if(slot>=count*2||(!ui.pomodoroMode&&ui.timerRunning))return;
+            const int round=slot/2+1;
+            const int phase=slot==count*2-1?2:slot%2;
+            const int old=ui.pomodoroMode?2*(CurrentPomoRound(ui,count)-1)+(ui.timerPhase!=0):0;
+            if(ui.pomodoroMode&&old==slot)return;
+            const auto now=GetTickCount64();
+            ui.pomodoroMode=true;
+            ui.timeSubTab=1;
+            ui.timerSelectedRound=round;
+            ui.timerPhase=phase;
+            ui.timerCompleted=ui.timerCancelled=false;
+            ui.timerBaseRemainingSec=ui.timerRemainingSec=GetPomodoroPhaseDurationSec(phase,cfg);
+            ui.timerBaseRemainingMs=ui.timerRemainingMs=int64_t(ui.timerRemainingSec)*1000;
+            ui.timerLastTickMs=now;
+            ui.timerMonoStartMs=ui.timerRunning?now:0;
+            ui.timerDeadlineUtc100Ns=ui.timerRunning?GetCurrentUtc100Ns()+ui.timerRemainingMs*10000ULL:0;
+            ui.pomoReturnStart=ui.timerRunning&&slot<old&&!IsReducedMotionActive(cfg)?now:0;
+            SaveUiTimerState(ui);
+            return;
+        }
         if(n>=10&&n<=14){
             auto act=[&](HitId id){HandleClickAction(ui,{id,0,{},true},0);};
             if(n>=12&&ui.timerRunning)return;
             if(!ui.pomodoroMode&&!ui.timerRunning){act(HitId::TimerModePomodoro);ui.timeSubTab=1;}
             if(n>=12){
                 const int phase=n==14?2:n==12?1:0;
-                if(ui.timerPhase!=phase){ui.timerPhase=phase;act(HitId::TimerReset);}
+                if(ui.timerPhase!=phase){
+                    const int count=std::max(2,cfg.pomodoroCyclesBeforeLong);
+                    const int round=CurrentPomoRound(ui,count);
+                    if(ui.timerSelectedRound||phase==2)
+                        ui.timerSelectedRound=phase==2?count:phase==1?std::min(round,count-1):round;
+                    ui.timerPhase=phase;act(HitId::TimerReset);
+                }
             }else if(n==10)act(HitId::TimerToggle);
             else if(ui.pomodoroMode)act(HitId::TimerReset);
             return;
@@ -35445,6 +35569,7 @@ static void HandleClickAction(IslandUiController& ui, const HitRegion& hit, floa
             ui.pomodoroMode = true;
             ui.timerPhase = 0;
             ui.timerCompletedCycles = 0;
+            ui.timerSelectedRound = 0;
             ui.timerRunning = false;
             ui.timerCompleted = false;
             ui.timerCancelled = false;
@@ -35493,6 +35618,7 @@ static void HandleClickAction(IslandUiController& ui, const HitRegion& hit, floa
             break;
         }
         case HitId::TimerReset:
+            ui.pomoReturnStart=0;
             ui.timerRunning = false;
             ui.timerCompleted = false;
             ui.timerCancelled = false;
@@ -35692,6 +35818,7 @@ static void HandleClickAction(IslandUiController& ui, const HitRegion& hit, floa
                 bool wantPomo = (ui.timeSubTab == 1);
                 if (wantPomo != ui.pomodoroMode) {
                     ui.pomodoroMode = wantPomo;
+                    ui.timerSelectedRound = 0;
                     ui.timerPhase = 0;
                     ui.timerCompleted = false;
                     ui.timerCancelled = false;
@@ -36650,6 +36777,30 @@ static void StepAllAnimations(IslandUiController& ui, bool forceRender = false) 
     }
     const bool pomoMain=ui.panelPage==1 && ui.mode==IslandVisualMode::Expanded &&
         !ui.flow.suppressHits && (ui.pomodoroMode||!ui.timerRunning);
+    const bool inMusic=ui.mode==IslandVisualMode::Expanded&&ui.expandedActivity==ActivityId::Media&&
+        ui.panelPage==0&&!ui.mediaShowLyrics&&!ui.flow.suppressHits;
+    const bool seekHot=ui.activeDragId==HitId::MediaSeekBar||ui.hoveredId==HitId::MediaSeekBar;
+    const bool volumeHot=ui.mediaVolumeOpen||ui.activeDragId==HitId::VolumeSlider||
+        ui.hoveredId==HitId::MediaVolumeReveal||ui.hoveredId==HitId::VolumeSlider;
+    const float oldSeek=ui.musicSeekRail.value,oldVolume=ui.musicVolumeRail.value;
+    const bool seekMoving=ui.musicSeekRail.step(inMusic&&seekHot,reduceIcons||!inMusic,nowTick,false);
+    const bool volumeMoving=ui.musicVolumeRail.step(inMusic&&volumeHot,reduceIcons||!inMusic,nowTick,true);
+    ui.renderDirty|=oldSeek!=ui.musicSeekRail.value||oldVolume!=ui.musicVolumeRail.value;
+    const bool trackWasMoving=ui.pomoTrackMoving;
+    ui.pomoTrackMoving=false;
+    for(int i=0;i<16;i++){
+        float& value=ui.pomoHot[i];
+        const bool hot=pomoMain&&ui.mouseInside&&ui.hoveredId==HitId::PanelAction&&ui.hoveredParam==ui.pomoFirst+i;
+        const float target=hot?1.f:0.f;
+        const float step=dt*1000.f/(hot?110.f:160.f);
+        const float next=reduceIcons||!pomoMain?target:ClampVal(target,value-step,value+step);
+        ui.renderDirty|=value!=next;
+        value=next;
+        ui.pomoTrackMoving|=value!=target;
+    }
+    if(!pomoMain||reduceIcons||!ui.timerRunning||nowTick-ui.pomoReturnStart>=600)ui.pomoReturnStart=0;
+    ui.pomoTrackMoving|=ui.pomoReturnStart!=0;
+    ui.renderDirty|=trackWasMoving||ui.pomoTrackMoving;
     const float pomoDest=!pomoMain||reduceIcons?1.f:
         ui.pressedId==HitId::PanelAction&&ui.pressedParam==10?.90f:
         ui.hoveredId==HitId::PanelAction&&ui.hoveredParam==10?1.066667f:1.f;
@@ -36714,7 +36865,7 @@ static void StepAllAnimations(IslandUiController& ui, bool forceRender = false) 
         ui.renderDirty=true;
     }
     const bool dockMoving=ui.AdvanceDockHeat(menuAvailable&&menuTarget>0.f,reduceIcons,dt);
-    bool selectionMoving=dockMoving||arrowsMoving||ui.bellTick!=0||ui.drinkTick!=0||ui.waterTick!=0||ui.pomoTick!=0||ui.panelMenuProgress!=menuTarget||ui.PageNeedsFrame();
+    bool selectionMoving=seekMoving||volumeMoving||ui.pomoTrackMoving||dockMoving||arrowsMoving||ui.bellTick!=0||ui.drinkTick!=0||ui.waterTick!=0||ui.pomoTick!=0||ui.panelMenuProgress!=menuTarget||ui.PageNeedsFrame();
     for(auto& lens:ui.segmentLenses){
         ui.renderDirty|=LiquidDesign::Approach(lens,lens.t,dt,24.f,reduceIcons);
         selectionMoving|=!lens.IsSettled(.012f);
@@ -36897,7 +37048,7 @@ static void StepAllAnimations(IslandUiController& ui, bool forceRender = false) 
     else if(waitingForEyes)cadence=1;
     else if(restingMotion&&rest&&!greeting&&cfg.eyesIdleSleepSec>0&&restMs>sleepDelay+2450)cadence=0;
     else if (ui.caption.switched || visUpdating || eyesAnimating || compAnimating || (needsLiveDxgi && nowTick < ui.backdrop.activeUntilMs)) cadence = 1;
-    if(ringMotion && cadence==0)cadence=1;
+    if((ringMotion||ui.musicVolumeRail.changed||ui.musicSeekRail.changed) && cadence==0)cadence=1;
     if(ui.pageTiming.buffer){
         if(ui.pageTiming.row.q[9])ui.pageTiming.Commit();
         if(!ui.PageNeedsFrame())ui.pageTiming.Close();
@@ -37757,7 +37908,7 @@ static LRESULT CALLBACK IslandWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam, LP
                 RenderIsland(*ui, false);
             } else if (hr.id != HitId::None) {
                 if(hr.id==HitId::PanelAction&&
-                   ((ui->panelPage==1&&hr.param==10&&(ui->pomodoroMode||!ui->timerRunning))||
+                   ((ui->panelPage==1&&(hr.param==10||ui->IsPomoSegment(hr.param))&&(ui->pomodoroMode||!ui->timerRunning))||
                     (ui->panelPage==2&&!ui->waterSettings&&(hr.param==20||hr.param==21||hr.param==24))))
                     SetCapture(hwnd);
                 else HandleClickAction(*ui, hr, dipX);
@@ -37775,7 +37926,7 @@ static LRESULT CALLBACK IslandWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam, LP
                 HandleClickAction(*ui, hr, 0.0f);
             }
             if(GetCapture()==hwnd&&ui->pressedId==HitId::PanelAction&&
-               ((ui->panelPage==1&&ui->pressedParam==10&&ui->mode==IslandVisualMode::Expanded)||
+               ((ui->panelPage==1&&(ui->pressedParam==10||ui->IsPomoSegment(ui->pressedParam))&&ui->mode==IslandVisualMode::Expanded)||
                 (ui->panelPage==2&&!ui->waterSettings&&(ui->pressedParam==20||ui->pressedParam==21||ui->pressedParam==24)))){
                 auto release=HitTestDip(*ui,GET_X_LPARAM(lParam)/ui->frameScale,GET_Y_LPARAM(lParam)/ui->frameScale);
                 if(release.id==HitId::PanelAction&&release.param==ui->pressedParam)HandleClickAction(*ui,release,0.f);
@@ -38847,6 +38998,7 @@ static DWORD WINAPI UiThreadProc(LPVOID param) {
             ui->timeSubTab = ts.pomodoroMode ? 1 : 0;
             ui->timerPhase = ts.phase;
             ui->timerCompletedCycles = ts.completedCycles;
+            ui->timerSelectedRound = ts.selectedRound;
             ui->timerPresetSec = ts.presetSec;
             ui->timerRemainingSec = ts.remainingSec;
             ui->timerRemainingMs = ts.remainingMs;

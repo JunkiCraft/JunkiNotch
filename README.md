@@ -4,6 +4,8 @@ Mod Windhawk cho Windows 11 x64. JunkiNotch nằm ở cạnh trên màn hình đ
 
 **Phiên bản thử nghiệm** · 3.9.0-rc.3-pro.166 · JunkiCraft
 
+![Bốn trang Music, Pomodoro, Water và Shelf với dữ liệu mẫu](docs/junki-preview.png)
+
 ## Cài đặt
 
 1. Cài [Windhawk](https://windhawk.net/) và mở trình chỉnh sửa mod.

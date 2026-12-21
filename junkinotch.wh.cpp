@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.176
+// @version         3.9.0-rc.3-pro.179
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -13,11 +13,12 @@
 
 // ==WindhawkModReadme==
 /*
-# JunkiNotch 3.9.0-rc.3-pro.176
+# JunkiNotch 3.9.0-rc.3-pro.179
 
 Mod C++23 cho Explorer trên Windows 11 x64. Nhấn Ctrl+Alt+S để mở Settings. Tìm phím tắt trong Giới thiệu, Gemini trong Trợ lý và Google Calendar trong Việc cần làm → Lịch và công việc. Settings lưu tùy chỉnh trong kho dữ liệu của mod. Khi giá trị gốc trong Windhawk thay đổi, thiết lập mới được ưu tiên.
 
 - Rê vào dãy chấm ở đáy bảng để hiện Music, Pomodoro, Water, Shelf, To-do, Prayer, Today và Widgets. Lăn trên dock hoặc vùng trống để chuyển trang. Bánh răng mở Settings. Ask và Translate nằm trong Widgets khi bật Assistant. Prayer dùng giờ máy với Weather hoặc múi giờ của thành phố Indonesia. Chọn phương pháp tính và chỉnh riêng từng giờ trong Settings → Prayer. Mặc định là MWL. Giờ hiển thị là ước tính. Dùng ‹ › dưới mỗi thẻ để chọn một trong chín widget. Bấm thẻ để mở trang. Today hiển thị thông báo trong ngày, lịch tuần và việc chưa hoàn tất.
+- Khi bật Glass, thanh thu gọn dùng cùng độ mờ và sắc độ kính với bảng mở rộng. Mắt linh vật vẫn chuyển động trên nền kính. Tắt Glass để dùng lại nền xanh tím khi nghỉ.
 - Pro.176 tách hiển thị ngày giờ khỏi định dạng 24 giờ. Xem Màn hình → Đồng hồ, pin và linh vật để đổi định dạng. Mục Nước → Đặt lại cần xác nhận lần hai. Bạn có thể cuộn từng thẻ trong danh sách Today bằng con lăn hoặc bàn di chuột. Thông báo có dải kính chuyển từ xanh lá sang xanh dương dưới thông báo ứng dụng khi thanh thu gọn dùng giao diện tối. Khi bật xem trước, thanh gom thông báo ứng dụng trong 1,6 giây cho thẻ đơn hoặc 1,15 giây sau thẻ cuối của chuỗi, tối đa 2,2 giây từ thẻ đầu. Today hiển thị biểu tượng 22 px và tên ứng dụng khi kết nối Bridge 1.0.169.0 và bật xem trước. Bấm thông báo ứng dụng giữ nguyên danh sách. Lời nhắc nội bộ mở chi tiết. Chọn **+N khác** để xem tiếp hoặc **Xóa** để gỡ lịch sử hôm nay trong JunkiNotch. Lịch tuần chỉ hiển thị ngày. Bấm thẻ công việc để mở To-do. Trong Settings → Notifications có thể bật Today, lịch sử, xem trước và chọn ngày đầu tuần riêng cho Today (mặc định thứ Hai). Tiêu đề, tên và logo ứng dụng chỉ giữ trong bộ nhớ khi bật xem trước.
 - Pomodoro hiển thị tiến trình và tổng thời gian một vòng. Bấm tên pha khi dừng để đổi giữa tập trung và nghỉ ngắn.
 - Music dùng phiên phát SMTC. Lời bài hát và khả năng tua phụ thuộc nguồn phát, dữ liệu lời và thiết lập. LRCLIB có thể nhận thông tin bài hát khi cho phép tra cứu trực tuyến.
@@ -6036,8 +6037,8 @@ static HttpFetchResult HttpGetHttpsUtf8Ex(
 
     HttpFetchResult res = HttpFetchResult::NetworkUnavailable;
     if (pOpen && pConn && pReq && pSend && pRecv && pQryHdr && pRead && pClose) {
-        HINTERNET_WH hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.176 (Windhawk)", 4, nullptr, nullptr, 0);
-        if (!hSess) hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.176 (Windhawk)", 0, nullptr, nullptr, 0);
+        HINTERNET_WH hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.179 (Windhawk)", 4, nullptr, nullptr, 0);
+        if (!hSess) hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.179 (Windhawk)", 0, nullptr, nullptr, 0);
         if (hSess) {
             if(pTimeouts){
                 const int t=options.lookupTimeout;
@@ -9721,6 +9722,10 @@ struct MaterialParameters {
     float luminosityOpacity = 0.0f;
     D2D1_COLOR_F luminosityColor{};
     float glassTint = -1.f;
+    bool panelGlass = false;
+    float glassProfile(float height) const {
+        return panelGlass ? 1.f : ClampVal((height-58.f)/114.f,0.f,1.f);
+    }
     bool shelfGlass = false;
     bool shelfDropGlass = false;
     float shelfAfterglow = 0.f;
@@ -16687,9 +16692,12 @@ static MaterialParameters ResolveMaterialParameters(
         case JunkiNotchTheme::LiquidGlass:
             mp.useLiveBackdrop = cfg.liveBackdrop && transparencyEnabled && islandHeightDip >= 12.0f;
             mp.needsDxgi = false;
-            // Diffuse the backdrop cleanly without smearing distinct background edges into fog.
-            // Diffuse edges behind expanded content without softening the compact island.
-            mp.blurRadiusDip = ClampVal((9.5f+5.25f*ClampVal((islandHeightDip-58.f)/114.f,0.f,1.f))*blurNorm,5.f,22.f);
+            // Keep the material stable as the shell changes height. Toasts and
+            // drop targets retain their own height-dependent treatment.
+            mp.panelGlass = transparencyEnabled && uiForHyst && islandHeightDip >= 12.f &&
+                (uiForHyst->mode == JunkiNotchVisualMode::Compact ||
+                 uiForHyst->mode == JunkiNotchVisualMode::Expanded);
+            mp.blurRadiusDip = ClampVal((9.5f+5.25f*mp.glassProfile(islandHeightDip))*blurNorm,5.f,22.f);
             mp.refractionStrength = 1.0f;
             mp.specularStrength = 0.86f;
             if (!transparencyEnabled) {
@@ -16733,7 +16741,7 @@ static MaterialParameters ResolveMaterialParameters(
                   uiForHyst->panelPage==3&&!uiForHyst->shelfClips));
             mp.tintColor=D2D1::ColorF(0.015f,0.017f,0.024f,1.f);
             // Match the dark panel at 40 and 60 percent, preserving the endpoints.
-            const float openGlass=ClampVal((islandHeightDip-58.f)/114.f,0.f,1.f);
+            const float openGlass=mp.glassProfile(islandHeightDip);
             const float extra=ClampVal((tint-.2f)/.24f,0.f,1.f)*ClampVal((1.f-tint)/.4f,0.f,1.f);
             mp.tintOpacity=.42f+.34f*tint+.16f*tint*tint+.047f*openGlass*extra;
         }
@@ -18266,13 +18274,13 @@ static void FillVerticalGlassVeil(
     const float h = std::max(1.0f, geom.bottom - geom.topY);
     // Reveal frosted lower glass even on compact Ask (~58 DIP) while keeping the top dark for crisp text/controls.
     const float expandT = ClampVal((h - 24.0f) / 34.0f, 0.0f, 1.0f);
-    const float reveal = expandT * expandT * (3.0f - 2.0f * expandT);
-    const float tallT = ClampVal((h - 58.0f) / 114.0f, 0.0f, 1.0f);
+    const float reveal = mp.panelGlass ? 1.f : expandT * expandT * (3.0f - 2.0f * expandT);
+    const float tallT = mp.glassProfile(h);
     const float botA = ClampVal(mp.tintOpacity * alphaScale, 0.0f, 1.0f);
     // At low tint a neutral veil lets the backdrop supply the colour.
-    // Retain the compact and opaque endpoints and the light palette.
+    // Retain the opaque endpoint and the light palette.
     const float expandedDark = mp.theme==JunkiNotchTheme::LiquidGlass&&!mp.isLight?tallT:0.f;
-    // Use the setting directly for expanded glass. The separate surface tint
+    // Use the setting directly for panel glass. The separate surface tint
     // remains available for blur, fallback colours and edge reflections.
     const float profile = mp.glassTint>=0.f ? expandedDark : 0.f;
     const float pigment = (1.f-profile)*(1.f-expandedDark*ClampVal((.92f-botA)/.40f,0.f,1.f));
@@ -18292,13 +18300,13 @@ static void FillVerticalGlassVeil(
     const float lipStart = lerp(0.86f, 0.88f, tallT);
     const float topCap = std::max(mp.isLight ? 0.88f : 0.98f+.02f*frost, botA);
     const float s1 = std::max(mp.isLight ? 0.80f : 0.94f+.060f*frost, botA);
-    // Open the lower part of expanded dark glass while keeping the title opaque.
+    // Open the lower part of dark glass while keeping the title opaque.
     // Fade this correction out at high tint; full opacity must remain opaque.
     const float transmission=frost*ClampVal((.92f-botA)/.50f,0.f,1.f);
     const float s2 = lerp(botA, topCap, mp.isLight ? 0.68f : 0.76f-.015f*frost)-.093f*transmission;
     const float s3 = lerp(botA, topCap, mp.isLight ? 0.38f : 0.44f-.064f*frost)-.047f*transmission;
     // Ease the dark glass into a charcoal base below the controls. Keep the
-    // background hue and the original compact, light and opaque endpoints.
+    // background hue and the light and opaque endpoints.
     const float baseFloor = mp.isLight ? 0.38f : 0.42f;
     const float tintFrac = ClampVal((botA - baseFloor) / 0.50f, 0.0f, 1.0f);
     const float lipLift = (mp.isLight ? 0.11f : 0.15f-.120f*frost) * (1.0f - 0.72f * tintFrac);
@@ -18309,7 +18317,7 @@ static void FillVerticalGlassVeil(
     const float controlY=lerp(midEnd,lowEnd,.655f);
     const float controlA=lerp(s2,s3,.655f)+.002f*transmission;
     // Measured transmission is proportional to the untinted fraction.
-    // Interpolate back to the original profile during compact transitions.
+    // Other surfaces still interpolate according to their height.
     const float clearFraction = (1.f-ClampVal(mp.glassTint,0.f,1.f))*reveal;
     const auto veilAlpha=[&](float oldAlpha,float pass){
         return lerp(lerp(topCap,oldAlpha,reveal),1.f-pass*clearFraction*(mp.shelfGlass?(mp.shelfDropGlass?.98f:.54f+.32f*mp.shelfAfterglow):1.f),profile);
@@ -18484,7 +18492,7 @@ static bool UpdateLiquidOpticalMaps(
     float lum = mp.bgLuminance;
 
     // Use the same vertical profile when the cached bevel is re-shaded.
-    const float edgeMix=mp.isLight?0.f:ClampVal((g.h-58.f)/114.f,0.f,1.f);
+    const float edgeMix=mp.isLight?0.f:mp.glassProfile(g.h);
     auto computeSpecPixel = [&](uint8_t sIdx, float ny, float dipY) -> uint32_t {
         float sinT = luts.fresnelBot[sIdx];
         float cosT = luts.fresnelIso[sIdx];
@@ -19004,9 +19012,9 @@ static bool EnsureHostCompositionUnderlay(
 
     try {
         // HostBackdrop already diffuses the scene (75 px 10-90 edge at 96 DPI
-        // on the reference desktop). Only add the expanded pass on this path.
-        // Keep the user strength multiplier and leave compact and capture paths alone.
-        const float open=ClampVal((geom.h-58.f)/114.f,0.f,1.f);
+        // on the reference desktop). Only apply this correction on the host path.
+        // Keep the user strength multiplier.
+        const float open=mp.glassProfile(geom.h);
         const float spread=open*open*(3.f-2.f*open);
         const float hostGain=1.f+spread*(11.f/14.75f-1.f);
         float sigmaPx = (mp.theme == JunkiNotchTheme::LiquidGlass)
@@ -19760,7 +19768,7 @@ static void RenderHostCompositionGlassSurface(
             const auto center=D2D1::Point2F(geom.cx+geom.w*(gaze-.18f),geom.topY+geom.h*.74f);
             LiquidDesign::Reflection(ui.rt.Get(),mc.liquidReflection,D2D1::RoundedRect(bounds,0,0),
                                      center,(ui.mouseInside?.05f:.02f)*mp.materialOpacity*
-                                     (mp.glassTint>=0.f&&!mp.isLight?1.f-.82f*ClampVal((geom.h-58.f)/114.f,0.f,1.f):1.f));
+                                     (mp.glassTint>=0.f&&!mp.isLight?1.f-.82f*mp.glassProfile(geom.h):1.f));
 
         }
     }
@@ -27773,7 +27781,7 @@ static float EyeMix(ULONGLONG elapsed){
 static ULONGLONG RestSleepMs(const ModSettings& cfg,bool pausedClock){
     return pausedClock && cfg.eyesIdleSleepSec==12 ? 17550ULL : ULONGLONG(cfg.eyesIdleSleepSec)*1000;
 }
-static void DrawRestingEyes(UiDrawCtx& c,float cx,float top,float w,float h){
+static void DrawRestingEyes(UiDrawCtx& c,float cx,float top,float w,float h,bool panelGlass){
     auto& u=c.ui;
     auto& mc=u.matCache;
     auto rt=c.rt;
@@ -27797,7 +27805,11 @@ static void DrawRestingEyes(UiDrawCtx& c,float cx,float top,float w,float h){
     const bool canSleep=c.cfg.eyesIdleSleepSec>0&&!reduced&&!greeting;
     const float sleep=canSleep?ease(sleepAge/.35f)*(1.f-u.idleWake):0.f;
     const float wave=reduced?0.f:std::cos((elapsed-1.61f)*.8976f);
-    if(!mc.idleGlow&&!u.highContrastActive){
+    // The idle bitmap is opaque even at its black end. On glass only
+    // draw the small halos and the animated foreground over the backdrop.
+    const bool paintIdleBase=!panelGlass&&!u.highContrastActive;
+    const bool usePalette=u.highContrastActive||(panelGlass&&c.pal.isLight);
+    if(paintIdleBase&&!mc.idleGlow){
         constexpr float ramp[30]={0,0,0,.005f,.02f,.034f,.049f,.064f,.074f,.083f,
             .098f,.123f,.157f,.196f,.23f,.27f,.309f,.358f,.412f,.466f,.52f,.574f,
             .632f,.701f,.77f,.833f,.892f,.946f,1.f,1.054f};
@@ -27819,7 +27831,7 @@ static void DrawRestingEyes(UiDrawCtx& c,float cx,float top,float w,float h){
         21.f*wakeLight*std::exp(-hello*1.36f):
         (184.f+22.f*wave)*(1.f-dim)+140.f*dim;
     const float strength=blue/237.f*(u.compactPrimary==ActivityId::Media&&!greeting?.975f:1.f);
-    if(mc.idleGlow&&!u.highContrastActive){
+    if(paintIdleBase&&mc.idleGlow){
         const float pan=reduced?0.f:greeting?8.f*std::cos(1.45f*hello+.3f)-3.f:10.f*std::cos(.5712f*std::min(elapsed,c.cfg.eyesIdleSleepSec>0?
             sleepSec+1.8f:elapsed)+.46f);
         const auto src=D2D1::RectF(20+pan,0,170+pan,30);
@@ -27864,7 +27876,7 @@ static void DrawRestingEyes(UiDrawCtx& c,float cx,float top,float w,float h){
                 rt->FillEllipse(D2D1::Ellipse({x,cy+.6f},3.1f+ring*.81f,1.6f+ring*.87f),mc.brScratch.Get());
             }
         }
-        auto ink=u.highContrastActive?c.pal.textPrimary:D2D1::ColorF(1.f,1.f,1.f,1.f);
+        auto ink=usePalette?c.pal.textPrimary:D2D1::ColorF(1.f,1.f,1.f,1.f);
         ink.a*=std::min(1.f,reveal*1.35f);
         if(smile<1.f){
             auto normal=ink;normal.a*=1.f-smile;
@@ -27890,7 +27902,7 @@ static void DrawRestingEyes(UiDrawCtx& c,float cx,float top,float w,float h){
         const float a=lift*(.56f*std::sin(swing)+.08f*std::sin(2.f*swing))-.04f;
         const float cs=std::cos(a),sn=std::sin(a);
         auto point=[&](float x,float y){return D2D1::Point2F(cx+26.25f+x*cs-y*sn,cy+nod+8.14f+10.f*(1.f-lift)+x*sn+y*cs);};
-        auto white=u.highContrastActive?c.pal.textPrimary:D2D1::ColorF(1.f,1.f,1.f,1.f);
+        auto white=usePalette?c.pal.textPrimary:D2D1::ColorF(1.f,1.f,1.f,1.f);
         white.a*=lift*reveal;
         mc.brScratch->SetColor(white);
         auto finger=[&](float x,float y,float ex,float ey,float r){
@@ -30135,7 +30147,7 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
         auto drawRestClock=[&](){
             UiDrawCtx clockCtx{ui,cfg,mc,fgPal,ui.rt.Get()};
             const float reveal=ui.idleReveal;
-            if(reveal>0.f)DrawRestingEyes(clockCtx,cx,topY,w,h);
+            if(reveal>0.f)DrawRestingEyes(clockCtx,cx,topY,w,h,mp.panelGlass);
             if(reveal<1.f){
                 const bool fade=reveal>0.f&&mc.surfaceLayer;
                 if(fade)ui.rt->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(),nullptr,
@@ -30709,7 +30721,7 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
                 if(amount>.001f){
                     UiDrawCtx eyesCtx{ui,cfg,mc,fgPal,ui.rt.Get()};
                     beginBody(topY,bottom,0,amount);
-                    DrawRestingEyes(eyesCtx,cx,topY,w,h);
+                    DrawRestingEyes(eyesCtx,cx,topY,w,h,mp.panelGlass);
                     endBody();
                 }
             }else if(ui.compactPrimary==ActivityId::None && !flowOut && contentAlpha<=.18f && h<cfg.compactHeight+60){
@@ -32870,7 +32882,7 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
     // Stage 7: Single Restrained Edge Hairline (borderless Dark Solid, razor directional rim on Glass)
     if (noticeGlass<.999f && geom.h >= 16.0f && mp.borderAlpha > 0.005f) {
         if (ID2D1PathGeometry* rimGeo = GetCachedRimGeometry(ui, geom)) {
-            const float edgeOpen=mp.transparencyEnabled&&!mp.isLight?ClampVal((geom.h-58.f)/114.f,0.f,1.f):0.f;
+            const float edgeOpen=mp.transparencyEnabled&&!mp.isLight?mp.glassProfile(geom.h):0.f;
             float strokeW = (activeTheme == JunkiNotchTheme::LiquidGlass) ? .58f-.27f*edgeOpen : .72f;
             if (activeTheme == JunkiNotchTheme::LiquidGlass) {
                 if (!mc.brHostRimGrad || mc.hostRimIsLight != mp.isLight) {

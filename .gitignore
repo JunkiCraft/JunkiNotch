@@ -1,0 +1,12 @@
+*.dll
+*.exe
+*.obj
+*.pdb
+*.log
+*.pfx
+*.key
+.env*
+.vs/
+local-release*/
+rollback*/
+qa_*/

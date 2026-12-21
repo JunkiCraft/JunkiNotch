@@ -1,0 +1,42 @@
+# MacBook Dynamic Island
+
+Mod Windhawk cho Windows 11 x64. Island nằm ở cạnh trên màn hình để bạn điều khiển nhạc, theo dõi lời bài hát, quản lý công việc và mở nhanh các tiện ích.
+
+**Phiên bản thử nghiệm** · 3.9.0-rc.3-pro.147 · JunkiCraft
+
+## Cài đặt
+
+1. Cài [Windhawk](https://windhawk.net/) và mở trình chỉnh sửa mod.
+2. Tạo mod mới, thay toàn bộ mã mẫu bằng nội dung [mac-dynamic-island.wh.cpp](mac-dynamic-island.wh.cpp), rồi biên dịch và bật mod. Nếu đã có mod cùng ID, hãy sao lưu mã hiện tại trước khi cập nhật.
+3. Nhấn **Ctrl + Alt + S** để mở cài đặt. Rê chuột lên dãy chấm ở đáy bảng để chuyển trang.
+
+## Dùng thử
+
+| Trang | Thao tác |
+| --- | --- |
+| Music | Phát nhạc trong ứng dụng hỗ trợ điều khiển đa phương tiện Windows. Bấm ảnh bìa để đổi nguồn phát khi có nhiều nguồn. |
+| Pomodoro | Bấm tên pha khi đồng hồ đang dừng để đổi giữa tập trung và nghỉ. |
+| Shelf | Dùng **Ctrl + Alt + T** để chọn vùng OCR. Xem phím thực tế trong Shelf nếu có xung đột. |
+| Widgets | Dùng mũi tên dưới mỗi thẻ để đổi tiện ích. Bấm vào thẻ để mở trang tương ứng. |
+
+## Thông báo Windows tùy chọn
+
+[Bridge](Bridge) chứa mã nguồn ứng dụng Dynamic Island Notifications 1.0.147.0. Tính năng nhận thông báo từ ứng dụng khác cần biên dịch và đăng ký gói này riêng. Kho không kèm tệp thực thi.
+
+Từ thư mục Bridge trong x64 Native Tools Command Prompt của Visual Studio với Windows SDK và C++/WinRT, biên dịch bằng lệnh sau.
+
+```bat
+cl /std:c++20 /EHsc /utf-8 /DUNICODE /D_UNICODE bridge.cpp /Fe:IslandBridge.exe /link /SUBSYSTEM:WINDOWS user32.lib windowsapp.lib
+```
+
+Trên máy phát triển cho phép đăng ký gói chưa đóng gói, chạy `Add-AppxPackage -Register .\AppxManifest.xml` trong Windows PowerShell tại cùng thư mục. Giữ thư mục này tại chỗ sau khi đăng ký.
+
+Mở **Dynamic Island Notifications**, chọn **Connect** và cấp quyền nếu bạn muốn nhận thông báo mới. Thu nhỏ để duy trì kết nối. Chọn **Disconnect** để dừng.
+
+## Quyền riêng tư
+
+- Bật xem trước thông báo có thể hiển thị tin nhắn trên màn hình.
+- Tra lời trực tuyến có thể gửi tên bài, nghệ sĩ, album và thời lượng tới dịch vụ tra cứu. Có thể dùng tệp lời cục bộ trong Music/Lyrics.
+- Nhập thông tin kết nối cá nhân trong cài đặt trên máy. Không đưa khóa API hoặc token vào mã nguồn hay báo cáo lỗi.
+
+Mã mod Windhawk khai báo giấy phép MIT trong phần đầu tệp nguồn.

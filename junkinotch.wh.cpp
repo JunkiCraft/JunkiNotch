@@ -26694,7 +26694,7 @@ static void DrawMusicVolumeRail(const UiDrawCtx& c,const HwState& hw,float left,
 }
 
 static void DrawMusicControl(const UiDrawCtx& ctx,D2D1_RECT_F hit,HitId id,IconGlyph glyph,
-                             bool enabled,float size,bool selected=false){
+                             bool enabled,float size,bool selected=false,bool subdued=false){
     const auto face=ctx.ButtonBounds(hit,id,0);
     const float x=(face.left+face.right)*.5f,y=(face.top+face.bottom)*.5f;
     if(enabled&&(ctx.IsHovered(id)||ctx.IsPressed(id)||(selected&&id!=HitId::MediaInlineLyrics))){
@@ -26706,7 +26706,7 @@ static void DrawMusicControl(const UiDrawCtx& ctx,D2D1_RECT_F hit,HitId id,IconG
         else ctx.rt->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(x-11.f,y-10.f,x+11.f,y+10.f),6.f,6.f),
             ctx.mc.brScratch.Get());
     }
-    auto* ink=(!enabled?ctx.mc.brTextDisabled:selected?ctx.mc.brAccent:ctx.mc.brTextPrimary).Get();
+    auto* ink=(!enabled||subdued?ctx.mc.brTextDisabled:selected?ctx.mc.brAccent:ctx.mc.brTextPrimary).Get();
     if(id==HitId::MediaInlineLyrics){
         const auto bubble=D2D1::RoundedRect(D2D1::RectF(x-8.5f,y-7.5f,x+8.5f,y+4.5f),4.f,4.f);
         if(enabled)ink=selected||ctx.ui.highContrastActive||ctx.IsHovered(id)?ctx.mc.brTextPrimary.Get():ctx.mc.brTextSecondary.Get();
@@ -26793,11 +26793,11 @@ static void DrawEmptyMusicPlayer(UiDrawCtx& c,float cx,float top,const HwState& 
     button(-47,HitId::MediaPrev,IconGlyph::Prev,16);
     button(0,HitId::MediaPlayPause,IconGlyph::Play,18);
     button(47,HitId::MediaNext,IconGlyph::Next,16);
-    mc.brTextDisabled->SetOpacity(saved);
     const bool show=hw.audioReady&&(ui.mediaVolumeOpen||c.IsHovered(HitId::MediaVolumeReveal)||
         c.IsHovered(HitId::VolumeSlider)||ui.activeDragId==HitId::VolumeSlider);
     DrawMusicControl(c,{cx+146,y-12,cx+170,y+12},HitId::MediaVolumeReveal,
-        hw.muted?IconGlyph::Mute:IconGlyph::Volume,hw.audioReady,16,show);
+        hw.muted?IconGlyph::Mute:IconGlyph::Volume,hw.audioReady,16,show,!show&&!ui.highContrastActive);
+    mc.brTextDisabled->SetOpacity(saved);
     if(hw.audioReady)DrawMusicVolumeRail(c,hw,cx+82,cx+146,y);
 }
 

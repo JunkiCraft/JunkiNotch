@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.170
+// @version         3.9.0-rc.3-pro.171
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -13,12 +13,12 @@
 
 // ==WindhawkModReadme==
 /*
-# JunkiNotch 3.9.0-rc.3-pro.170
+# JunkiNotch 3.9.0-rc.3-pro.171
 
 Mod C++23 cho Explorer trên Windows 11 x64. Nhấn Ctrl+Alt+S để mở Settings. Tìm phím tắt trong Giới thiệu, Gemini trong Trợ lý và Google Calendar trong Việc cần làm → Lịch và công việc. Settings lưu tùy chỉnh trong kho dữ liệu của mod. Khi giá trị gốc trong Windhawk thay đổi, thiết lập mới được ưu tiên.
 
 - Rê vào dãy chấm ở đáy bảng để hiện Music, Pomodoro, Water, Shelf, To-do, Prayer, Today và Widgets. Lăn trên dock hoặc vùng trống để chuyển trang. Bánh răng mở Settings. Ask và Translate nằm trong Widgets khi bật Assistant. Prayer dùng ước tính MWL theo giờ máy với Weather hoặc WIB cho Jakarta và Bandung. Dùng ‹ › dưới mỗi thẻ để chọn một trong chín widget. Bấm thẻ để mở trang. Today hiển thị thông báo trong ngày, lịch tuần và việc chưa hoàn tất.
-- Pro.170 thêm dải kính chuyển từ xanh lá sang xanh dương dưới thông báo ứng dụng khi thanh thu gọn dùng giao diện tối. Khi bật xem trước, thanh gom thông báo ứng dụng trong 500 ms cho thẻ đơn hoặc 1,25 giây sau thẻ cuối của chuỗi, tối đa 2,2 giây từ thẻ đầu. Today hiển thị biểu tượng 22 px và tên ứng dụng khi kết nối Bridge 1.0.169.0 và bật xem trước. Bấm thông báo ứng dụng giữ nguyên danh sách. Lời nhắc nội bộ mở chi tiết. Chọn **+N khác** để xem tiếp hoặc **Xóa** để gỡ lịch sử hôm nay trong JunkiNotch. Lịch tuần chỉ hiển thị ngày. Bấm thẻ công việc để mở To-do. Trong Settings → Notifications có thể bật Today, lịch sử, xem trước và chọn ngày đầu tuần riêng cho Today (mặc định thứ Hai). Tiêu đề, tên và logo ứng dụng chỉ giữ trong bộ nhớ khi bật xem trước.
+- Pro.171 cho cuộn từng thẻ trong danh sách Today bằng con lăn hoặc bàn di chuột. Thông báo có dải kính chuyển từ xanh lá sang xanh dương dưới thông báo ứng dụng khi thanh thu gọn dùng giao diện tối. Khi bật xem trước, thanh gom thông báo ứng dụng trong 1,6 giây cho thẻ đơn hoặc 1,15 giây sau thẻ cuối của chuỗi, tối đa 2,2 giây từ thẻ đầu. Today hiển thị biểu tượng 22 px và tên ứng dụng khi kết nối Bridge 1.0.169.0 và bật xem trước. Bấm thông báo ứng dụng giữ nguyên danh sách. Lời nhắc nội bộ mở chi tiết. Chọn **+N khác** để xem tiếp hoặc **Xóa** để gỡ lịch sử hôm nay trong JunkiNotch. Lịch tuần chỉ hiển thị ngày. Bấm thẻ công việc để mở To-do. Trong Settings → Notifications có thể bật Today, lịch sử, xem trước và chọn ngày đầu tuần riêng cho Today (mặc định thứ Hai). Tiêu đề, tên và logo ứng dụng chỉ giữ trong bộ nhớ khi bật xem trước.
 - Pomodoro hiển thị tiến trình và tổng thời gian một vòng. Bấm tên pha khi dừng để đổi giữa tập trung và nghỉ ngắn.
 - Music dùng phiên phát SMTC. Lời bài hát và khả năng tua phụ thuộc nguồn phát, dữ liệu lời và thiết lập. LRCLIB có thể nhận thông tin bài hát khi cho phép tra cứu trực tuyến.
 - Trong Music mở rộng, thanh tua nở khi rê chuột và thanh âm lượng trượt ra từ loa. Giảm chuyển động sẽ bỏ hiệu ứng này.
@@ -5968,8 +5968,8 @@ static HttpFetchResult HttpGetHttpsUtf8Ex(
 
     HttpFetchResult res = HttpFetchResult::NetworkUnavailable;
     if (pOpen && pConn && pReq && pSend && pRecv && pQryHdr && pRead && pClose) {
-        HINTERNET_WH hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.170 (Windhawk)", 4, nullptr, nullptr, 0);
-        if (!hSess) hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.170 (Windhawk)", 0, nullptr, nullptr, 0);
+        HINTERNET_WH hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.171 (Windhawk)", 4, nullptr, nullptr, 0);
+        if (!hSess) hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.171 (Windhawk)", 0, nullptr, nullptr, 0);
         if (hSess) {
             if(pTimeouts){
                 const int t=options.lookupTimeout;
@@ -11166,7 +11166,8 @@ struct JunkiNotchUiController {
             const bool grouped=due!=0;
             if(!grouped)first=now;
             latest=std::move(ev);latest.historyHandled=true;
-            due=std::min(now+(grouped?1250ULL:500ULL),first+2200ULL);
+            // A second card must never pull the first deadline forward.
+            due=std::min(std::max(due,now+(grouped?1150ULL:1600ULL)),first+2200ULL);
             return now>=due?1u:UINT(due-now);
         }
         void clear(){latest={};first=due=0;}
@@ -11451,7 +11452,14 @@ struct JunkiNotchUiController {
     struct TodayBadge {
         ComPtr<ID2D1Bitmap> image;
         std::weak_ptr<const std::vector<BYTE>> pixels;
-    } todayBadges[2];
+    } todayBadges[3];
+    Spring todayScroll;
+    int todayWheelDelta=0;
+    ULONGLONG todayWheelTick=0;
+    void SnapToday(int offset=0){
+        todayOffset=offset;todayScroll.Snap(float(offset));todayWheelDelta=0;
+        pageLayers.pages[6].pixels.Reset();
+    }
     int widgetPair[2]={0,1},widgetDetail=-1,prayerCity=0,todayOffset=0;
     bool prayerAlert=false,widgetSaveFailed=false;
     uint64_t lastPrayerAlert=0;
@@ -12652,7 +12660,7 @@ static void ProtectPreview(OsdEvent& ev,const ModSettings& cfg){
 static void ForgetTodayPreviews(JunkiNotchUiController& ui){
     for(auto& item:ui.history)item.preview.reset();
     for(auto& badge:ui.todayBadges){badge.image.Reset();badge.pixels.reset();}
-    ui.todayDetail=0;ui.todayOffset=0;
+    ui.todayDetail=0;ui.SnapToday();
     ui.pageLayers.reset();
 }
 static void RecordActivityHistory(JunkiNotchUiController& ui, const OsdEvent& ev, const ModSettings& cfg) {
@@ -12694,8 +12702,7 @@ static void RecordActivityHistory(JunkiNotchUiController& ui, const OsdEvent& ev
         }
     }
     ULONGLONG nowMs = GetTickCount64();
-    ui.todayOffset=0;ui.todayDetail=0;
-    ui.pageLayers.pages[6].pixels.Reset();
+    ui.SnapToday();ui.todayDetail=0;
     if(ui.panelPage==6)ui.renderDirty=true;
     if (ev.kind!=OsdKind::UtilityReminder&&!ui.history.empty() && ui.history.front().kind == ev.kind &&
         (nowMs - ui.history.front().tickMs) < 1500ULL) {
@@ -17809,9 +17816,10 @@ static void DrawNoticeGlass(JunkiNotchUiController& ui,const MaterialGeometry& g
     auto& brush=mc.brNoticeGlass;
     if(!brush){
         const D2D1_GRADIENT_STOP stops[]={
-            {0.f,D2D1::ColorF(0x000000)},{.25f,D2D1::ColorF(0x142f18)},
-            {.50f,D2D1::ColorF(0x0e1f24)},{.75f,D2D1::ColorF(0x08112e)},
-            {1.f,D2D1::ColorF(0x000000)}};
+            {0.f,D2D1::ColorF(0x030804)},{.07f,D2D1::ColorF(0x071209)},
+            {.28f,D2D1::ColorF(0x142f18)},{.50f,D2D1::ColorF(0x0e1f24)},
+            {.71f,D2D1::ColorF(0x08112e)},{.86f,D2D1::ColorF(0x08091b)},
+            {1.f,D2D1::ColorF(0x04040b)}};
         ComPtr<ID2D1GradientStopCollection> colors;
         if(FAILED(ui.rt->CreateGradientStopCollection(stops,ARRAYSIZE(stops),colors.Put()))||!colors)return;
         const D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES axis={{g.left,0.f},{g.right,0.f}};
@@ -17820,14 +17828,14 @@ static void DrawNoticeGlass(JunkiNotchUiController& ui,const MaterialGeometry& g
     const float pad=std::min(16.f,g.w*.1f);
     brush->SetStartPoint({g.left+pad,0.f});
     brush->SetEndPoint({g.right-pad,0.f});
-    brush->SetOpacity(.99f*reveal);
+    brush->SetOpacity(reveal);
     const float seam=g.bottom-6.f*reveal;
     const float radius=std::min(12.f,g.botR);
     // The front face casts a narrow contact shadow over the top of the glass.
     ui.rt->FillRectangle({g.left+pad,seam-3.f,g.right-pad,g.bottom-reveal},brush.Get());
     auto ink=mc.brScratch.Get();
     ink->SetColor(D2D1::ColorF(0.f,0.f,0.f,.36f*reveal));
-    ui.rt->FillRectangle({g.left,seam-1.f,g.right,seam+.25f},ink);
+    ui.rt->FillRectangle({g.left,seam-1.f,g.right,seam},ink);
     ink->SetColor(D2D1::ColorF(0.f,0.f,0.f,reveal));
     ui.rt->FillRoundedRectangle(D2D1::RoundedRect({g.left,g.topY-radius,g.right,seam},radius,radius),ink);
 }
@@ -27284,7 +27292,7 @@ static void PanelTick(JunkiNotchUiController& u){
            (minute-u.startWater)%15!=0)PostOsdEvent(WaterNotice(u,GetSettingsCopy().resolvedLang==UiLang::Vi));
     }
     if(u.waterDay==day&&u.lastReminder==minute)return;
-    if(u.waterDay!=day){u.todayOffset=0;u.todayDetail=0;u.pageLayers.pages[6].pixels.Reset();}
+    if(u.waterDay!=day){u.SnapToday();u.todayDetail=0;}
     LoadFocusToday(u);
     if(u.prayerAlert&&!u.workstationLocked){
         const auto options=GetSettingsCopy();
@@ -28571,12 +28579,17 @@ static void DrawUtility(UiDrawCtx& c,float l,float t,const HwState& hw,float sli
                 write(37,97,168,17,!c.cfg.enableHistory?(vi?L"Lịch sử đang tắt":L"History off"):(vi?L"Chưa có thông báo":L"No notifications"),fg,true,true);
                 write(37,115,168,16,vi?L"Cài đặt thông báo  ›":L"Notification settings  ›",muted,false,true);
             }
-            for(int row=0;row<2&&offset+row<count;row++){
+            // Clip fractional rows so the header, footer and calendar stay fixed.
+            const bool sliding=selected<0&&offset==u.todayOffset&&u.todayScroll.x!=float(offset);
+            const float position=sliding?ClampVal(u.todayScroll.x,0.f,float(std::max(0,count-1))):float(offset);
+            const int firstRow=int(position);
+            if(sliding)c.rt->PushAxisAlignedClip(rect(32,60,178,72),D2D1_ANTIALIAS_MODE_ALIASED);
+            for(int row=0;row<(sliding?3:2)&&firstRow+row<count;row++){
                 if(selected>=0&&row)break;
-                const auto& e=*list[selected>=0?selected:offset+row];
-                const float y=60.f+38*row;
+                const auto& e=*list[selected>=0?selected:firstRow+row];
+                const float y=60.f+38.f*(firstRow+row-position);
                 const float height=selected>=0?72.f:34.f;
-                auto hot=hit(700+row,36,y,174,height);
+                auto hot=!sliding&&hit(700+row,36,y,174,height);
                 if(light)paint(32,y,178,height,10,hot?.11f:.058f);
                 else{
                     // Keep the card close to charcoal even on bright glass.
@@ -28590,7 +28603,7 @@ static void DrawUtility(UiDrawCtx& c,float l,float t,const HwState& hw,float sli
                 auto detail=!preview?(vi?L"Đã ẩn nội dung":L"Preview hidden"):app?e.preview->detail:e.detail;
                 if(detail.empty())detail=title==L"Windows"?(vi?L"Thông báo ứng dụng":L"App notification"):L"JunkiNotch";
                 if(app&&e.preview->logo&&e.preview->logo->size()==48*48*4){
-                    auto& badge=u.todayBadges[row];
+                    auto& badge=u.todayBadges[(firstRow+row)%3];
                     if(badge.pixels.lock()!=e.preview->logo||!badge.image){
                         badge.image.Reset();badge.pixels=e.preview->logo;
                         auto props=D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED));
@@ -28606,6 +28619,7 @@ static void DrawUtility(UiDrawCtx& c,float l,float t,const HwState& hw,float sli
                 if(selected>=0)write(43,y+22,157,46,detail,muted,false,false,true);
                 else write(68,y+18,134,14,detail,muted);
             }
+            if(sliding)c.rt->PopAxisAlignedClip();
             if(count){
                 if(selected>=0||count>2){
                     auto hot=hit(702,36,134,120,21);
@@ -34008,7 +34022,7 @@ struct View : SettingsUI::SettingsBase {
   fill(25,66,8,8,accent,4);fill(27,68,4,4,RGB(16,21,32),2);
   for(int j=0;j<3;++j)fill(36+4*j,67-(j%2)*2,2,6+(j%2)*4,white,1);
   txt(62,51,114,20,L"JunkiNotch",13,white,500);
-  fill(63,78,6,6,accent,3);txt(74,72,102,18,L"Pro.170",11,accent);
+  fill(63,78,6,6,accent,3);txt(74,72,102,18,L"Pro.171",11,accent);
   fill(18,103,156,1,RGB(42,42,44));
   fill(10,nav(page),172,30,RGB(42,42,45),8);
   for(int i:{0,1,2,3,4,14,5,6,7,8,9,10,11,12,13}){
@@ -34637,7 +34651,7 @@ struct View : SettingsUI::SettingsBase {
    toggle(L"notifications.enableBrightnessOsd",tr(L"Brightness",L"Độ sáng"));toggle(L"notifications.enableCapsLockOsd",L"Caps Lock");toggle(L"microphone.enableMuteOsd",tr(L"Microphone",L"Micrô"));
    section(tr(L"Popups",L"Thông báo"));toggle(L"notifications.enablePowerOsd",tr(L"Battery",L"Pin"));toggle(L"network.showStatusOsd",L"Wi-Fi");toggle(L"bluetooth.showConnectionOsd",L"Bluetooth");break;
   case 13:
-   section(L"Windhawk");row(L"JunkiNotch",L"Pro.170");
+   section(L"Windhawk");row(L"JunkiNotch",L"Pro.171");
    link(tr(L"Keyboard shortcuts",L"Phím tắt"),1);
    options(L"general.language",tr(L"Language",L"Ngôn ngữ"),tr(L"JunkiNotch and settings",L"JunkiNotch và cài đặt"),{{L"auto",tr(L"System",L"Hệ thống")},{L"vi",L"Tiếng Việt"},{L"en",L"English"}});
    break;
@@ -35171,7 +35185,7 @@ static void HandleClickAction(JunkiNotchUiController& ui, const HitRegion& hit, 
             SaveDockPrefs(ui);ui.renderDirty=true;ui.flow.lastInteractMs=GetTickCount64();return;
         }
         if(i==32||i==33){
-            if(ui.panelPage==6)ui.todayOffset=std::max(0,ui.todayOffset+(i==32?-2:2));
+            if(ui.panelPage==6)ui.SnapToday(std::max(0,ui.todayOffset+(i==32?-2:2)));
             ui.renderDirty=true;ui.flow.lastInteractMs=GetTickCount64();return;
         }
         if(i==8){GearSettings::Open(ui);return;}
@@ -35241,7 +35255,7 @@ static void HandleClickAction(JunkiNotchUiController& ui, const HitRegion& hit, 
             ui.pageSlide.Snap(side);
             ui.pageSlide.t=0.f;
         }
-        ui.widgetDetail=-1;ui.todayOffset=0;ui.todayDetail=0;
+        ui.widgetDetail=-1;ui.SnapToday();ui.todayDetail=0;
         ui.panelMenuPinned=false;ui.panelPage=i;ui.shelfClips=false;ui.waterSettings=false;if(ui.taskAgenda)ui.taskOffset=0;ui.taskAgenda=false;ui.waterStats=0;ui.mediaShowLyrics=false;
         ui.renderDirty=true;ui.flow.lastInteractMs=GetTickCount64();return;
     }
@@ -35270,11 +35284,11 @@ static void HandleClickAction(JunkiNotchUiController& ui, const HitRegion& hit, 
             if(!cfg.enableHistory||entries.empty())return;
             if(n==703){
                 std::erase_if(ui.history,[&](const auto& e){return FromToday(e,today);});
-                ui.appBurst.clear();ui.histScroll=0;ui.todayOffset=0;ui.todayDetail=0;
+                ui.appBurst.clear();ui.histScroll=0;ui.SnapToday();ui.todayDetail=0;
                 for(auto& badge:ui.todayBadges){badge.image.Reset();badge.pixels.reset();}
                 if(cfg.historyPersistLocal)SaveHistoryPersistence(ui.history,cfg);
             }else if(ui.todayDetail)ui.todayDetail=0;
-            else if(n==702)ui.todayOffset=ui.todayOffset+2<int(entries.size())?ui.todayOffset+2:0;
+            else if(n==702)ui.SnapToday(ui.todayOffset+2<int(entries.size())?ui.todayOffset+2:0);
             else if(n<=701&&ui.todayOffset+n-700<int(entries.size())){
                 // Windows listener entries have no safe activation target. Keep both cards visible.
                 const auto& entry=*entries[ui.todayOffset+n-700];
@@ -37266,6 +37280,12 @@ static void StepAllAnimations(JunkiNotchUiController& ui, bool forceRender = fal
         const float rate=(ui.mediaInlineLyrics?18.f:20.f)*(cfg.motionStyle==1?1.32f:1.f);
         ui.renderDirty|=LiquidDesign::Approach(ui.mediaPaneReveal,paneTarget,dt,rate,reduceIcons);
     }else ui.mediaPaneReveal.Snap(inlineLyrics?1.f:0.f);
+    if(ui.todayScroll.x!=ui.todayScroll.t||ui.todayScroll.v!=0.f){
+        const bool hidden=ui.panelPage!=6||ui.mode!=JunkiNotchVisualMode::Expanded||ui.pageStart;
+        ui.renderDirty|=LiquidDesign::Approach(ui.todayScroll,float(ui.todayOffset),dt,12.f,reduceIcons||hidden);
+        if(ui.todayScroll.IsSettled(.012f))ui.todayScroll.Snap(float(ui.todayOffset));
+        ui.pageLayers.pages[6].pixels.Reset();
+    }
     if(ui.pageStart){
         const float elapsed=ui.qpcFreq.QuadPart>0&&ui.pageStartQpc.QuadPart>0
             ?float(1000.0*(nowQpc.QuadPart-ui.pageStartQpc.QuadPart)/ui.qpcFreq.QuadPart)
@@ -37394,7 +37414,7 @@ static void StepAllAnimations(JunkiNotchUiController& ui, bool forceRender = fal
         ui.renderDirty=true;
     }
     const bool dockMoving=ui.AdvanceDockHeat(menuAvailable&&menuTarget>0.f,reduceIcons,dt);
-    bool selectionMoving=shelfLanding||seekMoving||volumeMoving||ui.pomoTrackMoving||dockMoving||arrowsMoving||ui.bellTick!=0||ui.drinkTick!=0||ui.waterTick!=0||ui.pomoTick!=0||ui.panelMenuProgress!=menuTarget||ui.PageNeedsFrame();
+    bool selectionMoving=ui.todayScroll.x!=ui.todayScroll.t||shelfLanding||seekMoving||volumeMoving||ui.pomoTrackMoving||dockMoving||arrowsMoving||ui.bellTick!=0||ui.drinkTick!=0||ui.waterTick!=0||ui.pomoTick!=0||ui.panelMenuProgress!=menuTarget||ui.PageNeedsFrame();
     for(auto& lens:ui.segmentLenses){
         ui.renderDirty|=LiquidDesign::Approach(lens,lens.t,dt,24.f,reduceIcons);
         selectionMoving|=!lens.IsSettled(.012f);
@@ -37838,6 +37858,32 @@ static bool OverWheelDock(const JunkiNotchUiController& ui,float x,float y){
     const auto& r=ui.wheelDock;
     return InRoundSurface(r,x,y,(r.bottom-r.top)*.5f);
 }
+// Inside the Today list one detent moves one row, including at the dock boundaries.
+static bool ConsumeTodayWheel(JunkiNotchUiController& ui,const ModSettings& cfg,float x,float y,int delta,bool blocked){
+    x-=ui.lastGeom.cx-198.f;y-=ui.lastGeom.topY;
+    if(blocked||ui.mode!=JunkiNotchVisualMode::Expanded||ui.expandedActivity!=ActivityId::Media||
+       ui.panelPage!=6||ui.mediaShowLyrics||ui.pageStart||ui.flow.quickOpen||ui.flow.transitioning||
+       ui.activeDragId!=HitId::None||ui.dragHovering||ui.ws.dragging||ui.pressedId!=HitId::None||
+       x<32.f||x>=210.f||y<60.f||y>=132.f){
+        ui.todayWheelDelta=0;return false;
+    }
+    ui.dockWheelDelta=0;ui.flow.wheelAccum=0;
+    const auto now=GetTickCount64();
+    ui.flow.lastInteractMs=now;
+    if(ui.todayDetail||!cfg.enableHistory){ui.todayWheelDelta=0;return true;}
+    const int last=std::max(0,int(TodayEntries(ui,cfg,AgendaToday()).size())-2);
+    if(now-ui.todayWheelTick>500||ui.todayWheelDelta*delta<0)ui.todayWheelDelta=0;
+    ui.todayWheelTick=now;
+    const int sum=ui.todayWheelDelta+delta;
+    ui.todayWheelDelta=sum%WHEEL_DELTA;
+    const int target=std::clamp(ui.todayOffset-sum/WHEEL_DELTA,0,last);
+    if(target!=ui.todayOffset){
+        ui.todayOffset=target;ui.todayScroll.t=float(target);
+        if(IsReducedMotionActive(cfg))ui.todayScroll.Snap(float(target));
+        ui.pageLayers.pages[6].pixels.Reset();ui.renderDirty=true;
+    }
+    return true;
+}
 static bool ConsumeDockWheel(JunkiNotchUiController& ui,const ModSettings& cfg,float x,float y,
                              HitId hit,int delta,bool blocked){
     if(blocked||!cfg.dockEnabled||ui.mode!=JunkiNotchVisualMode::Expanded||
@@ -38131,7 +38177,7 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
         }
 
         case WM_MOUSELEAVE:
-            ui->dockWheelDelta=0;ui->panelHover=false;
+            ui->todayWheelDelta=0;ui->dockWheelDelta=0;ui->panelHover=false;
             if(ui->hasShownBubble && !ui->bubbleEnteredAtRest)ui->bubbleGraceUntil=GetTickCount64()+160;
             ui->bubbleEnteredAtRest=false;
             ui->overBubble=false;
@@ -38595,6 +38641,10 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
                 const bool blocked=modHeld||GetCapture()!=nullptr||GET_KEYSTATE_WPARAM(wParam)!=0||
                     ((GetKeyState(VK_MENU)|GetKeyState(VK_CONTROL)|GetKeyState(VK_SHIFT)|
                       GetKeyState(VK_LWIN)|GetKeyState(VK_RWIN))&0x8000);
+                if(ConsumeTodayWheel(*ui,ncfg,dipX,dipY,delta,blocked)){
+                    if(ui->renderDirty)StepAllAnimations(*ui,true);
+                    return 0;
+                }
                 if(ConsumeDockWheel(*ui,ncfg,dipX,dipY,hrWheel.id,delta,blocked))return 0;
                 const int previousLyricScroll = ui->plainLyricScroll;
                 if (ConsumeMediaLyricsWheel(*ui, hrWheel.id, delta)) {

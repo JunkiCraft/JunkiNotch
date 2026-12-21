@@ -2,7 +2,7 @@
 
 Mod Windhawk cho Windows 11 x64. Island nằm ở cạnh trên màn hình để bạn điều khiển nhạc, theo dõi lời bài hát, quản lý công việc và mở nhanh các tiện ích.
 
-**Phiên bản thử nghiệm** · 3.9.0-rc.3-pro.160 · JunkiCraft
+**Phiên bản thử nghiệm** · 3.9.0-rc.3-pro.161 · JunkiCraft
 
 ## Cài đặt
 
@@ -16,7 +16,7 @@ Mod Windhawk cho Windows 11 x64. Island nằm ở cạnh trên màn hình để 
 | --- | --- |
 | Music | Rê chuột lên thanh tua để mở rộng thanh, hoặc lên loa để chỉnh âm lượng. Phát nhạc trong ứng dụng hỗ trợ điều khiển đa phương tiện Windows. Bấm ảnh bìa để đổi nguồn phát khi có nhiều nguồn. |
 | Pomodoro | Bấm tên pha khi đồng hồ đang dừng để đổi giữa tập trung và nghỉ. Khi Pomodoro chạy, thanh thu gọn hiển thị pin, giờ hệ thống và vòng màu chuyển theo chiều kim đồng hồ. Vòng tím báo tập trung, xanh báo nghỉ ngắn, cam–hồng báo nghỉ dài. Các đoạn màu giãn hoặc thu cùng lúc khi đổi vòng. Chế độ giảm chuyển động bỏ qua hiệu ứng này. Bấm số hoặc đoạn dài để chọn vòng tập trung, khoảng ngắn giữa hai vòng để nghỉ ngắn và Long (Dài) để nghỉ dài. Khi đồng hồ đang chạy, chọn đoạn khác sẽ đếm lại ngay. Khi đang tạm dừng, đoạn mới sẽ chờ bạn bấm Start. Bảng hiển thị vòng cuối theo độ dài chu kỳ, ví dụ 4/4, và giữ nguyên số phiên thực sự đã hoàn thành. Bấm thanh để xem thời gian còn lại và giờ dự kiến kết thúc. Start và Resume đổi màu theo pha. Pause dùng nền xám. Kéo ra ngoài nút rồi thả để hủy thao tác. Reset đặt lại thời gian của pha hiện tại và giữ số phiên đã hoàn thành. Chế độ giảm chuyển động giữ vòng đứng yên. |
-| Shelf | Dùng **Ctrl + Alt + T** để chọn vùng OCR. Xem phím thực tế trong Shelf nếu có xung đột. |
+| Shelf | Kéo tệp vào thanh để mở khay nhận. Thả để thêm thẻ tên và dung lượng hoặc kéo ra để hủy. Rê chuột lên thẻ để ghim, sao chép đường dẫn hay gỡ thẻ. Gỡ thẻ giữ nguyên tệp gốc. Dùng **Ctrl + Alt + T** để chọn vùng OCR. Xem phím thực tế trong Shelf nếu có xung đột. |
 | Widgets | Dùng mũi tên dưới mỗi thẻ để đổi tiện ích. Bấm vào thẻ để mở trang tương ứng. |
 
 ## Thông báo Windows tùy chọn

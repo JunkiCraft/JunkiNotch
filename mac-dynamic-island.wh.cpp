@@ -2,7 +2,7 @@
 // @id              mac-dynamic-island
 // @name            MacBook Dynamic Island
 // @description     MacBook-style Dynamic Island for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.160
+// @version         3.9.0-rc.3-pro.161
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -13,7 +13,7 @@
 
 // ==WindhawkModReadme==
 /*
-# MacBook Dynamic Island 3.9.0-rc.3-pro.160
+# MacBook Dynamic Island 3.9.0-rc.3-pro.161
 
 Mod C++23 cho Explorer trên Windows 11 x64. Nhấn Ctrl+Alt+S để mở Settings. Tìm phím tắt trong Giới thiệu, Gemini trong Trợ lý và Google Calendar trong Việc cần làm → Lịch và công việc. Settings lưu tùy chỉnh trong kho dữ liệu của mod. Khi giá trị gốc trong Windhawk thay đổi, thiết lập mới được ưu tiên.
 
@@ -21,6 +21,7 @@ Mod C++23 cho Explorer trên Windows 11 x64. Nhấn Ctrl+Alt+S để mở Settin
 - Pomodoro hiển thị tiến trình và tổng thời gian một vòng. Bấm tên pha khi dừng để đổi giữa tập trung và nghỉ ngắn.
 - Music dùng phiên phát SMTC. Lời bài hát và khả năng tua phụ thuộc nguồn phát, dữ liệu lời và thiết lập. LRCLIB có thể nhận thông tin bài hát khi cho phép tra cứu trực tuyến.
 - Trong Music mở rộng, thanh tua nở khi rê chuột và thanh âm lượng trượt ra từ loa. Giảm chuyển động sẽ bỏ hiệu ứng này.
+- Pro.161 mở Shelf khi kéo tệp vào, sau đó hiện thẻ có tên và dung lượng tệp. Rê chuột lên thẻ để ghim, sao chép đường dẫn hoặc gỡ khỏi Shelf. Kéo ra để hủy. Chế độ giảm chuyển động giữ mũi tên đứng yên.
 - Pro.160 làm các đoạn Pomodoro cùng giãn hoặc thu khi đổi vòng. Chấm sáng bám theo mép màu khi quay về vòng trước. Chế độ giảm chuyển động chuyển ngay.
 - Pro.159 cho chọn vòng trên thanh Pomodoro. Bấm số hoặc đoạn dài để tập trung, đoạn ngắn giữa hai vòng để nghỉ ngắn và Long để nghỉ dài. Đổi đoạn khi đang chạy sẽ đếm lại ngay. Khi tạm dừng, đoạn mới trở về trạng thái sẵn sàng.
 - Pro.158 giảm nhẹ quầng sáng Long break và tăng độ đậm chữ Resume tiếng Anh.
@@ -2190,6 +2191,7 @@ static std::wstring Utf8ToWide(const std::string& s) {
 }
 
 struct ShelfThumbPayload {
+    std::wstring sizeLabel;
     std::wstring path;
     bool missing = false;
     int kind = 0; // 0=Generic, 1=Folder, 2=Image
@@ -2429,7 +2431,19 @@ static DWORD WINAPI ShelfWorkerThreadProc(LPVOID param) {
 
             ShelfThumbPayload res;
             res.path = req.path;
-            DWORD attrs = GetFileAttributesW(req.path.c_str());
+            WIN32_FILE_ATTRIBUTE_DATA info{};
+            const DWORD attrs=GetFileAttributesExW(req.path.c_str(),GetFileExInfoStandard,&info)?
+                info.dwFileAttributes:INVALID_FILE_ATTRIBUTES;
+            if(attrs!=INVALID_FILE_ATTRIBUTES&&!(attrs&FILE_ATTRIBUTE_DIRECTORY)){
+                const auto bytes=(uint64_t(info.nFileSizeHigh)<<32)|info.nFileSizeLow;
+                double size=double(bytes);
+                const wchar_t* units[]={L"B",L"KB",L"MB",L"GB",L"TB"};
+                int unit=0;
+                while(size>=1024.&&unit<4){size/=1024.;++unit;}
+                wchar_t value[48]{};
+                swprintf_s(value,unit&&size<10.?L"%.1f %s":L"%.0f %s",size,units[unit]);
+                res.sizeLabel=value;
+            }
             if (attrs == INVALID_FILE_ATTRIBUTES) {
                 res.missing = true;
             } else {
@@ -5943,8 +5957,8 @@ static HttpFetchResult HttpGetHttpsUtf8Ex(
 
     HttpFetchResult res = HttpFetchResult::NetworkUnavailable;
     if (pOpen && pConn && pReq && pSend && pRecv && pQryHdr && pRead && pClose) {
-        HINTERNET_WH hSess = pOpen(L"MacDynamicIsland/3.9.0-rc.3-pro.160 (Windhawk)", 4, nullptr, nullptr, 0);
-        if (!hSess) hSess = pOpen(L"MacDynamicIsland/3.9.0-rc.3-pro.160 (Windhawk)", 0, nullptr, nullptr, 0);
+        HINTERNET_WH hSess = pOpen(L"MacDynamicIsland/3.9.0-rc.3-pro.161 (Windhawk)", 4, nullptr, nullptr, 0);
+        if (!hSess) hSess = pOpen(L"MacDynamicIsland/3.9.0-rc.3-pro.161 (Windhawk)", 0, nullptr, nullptr, 0);
         if (hSess) {
             if(pTimeouts){
                 const int t=options.lookupTimeout;
@@ -8859,16 +8873,19 @@ public:
         return S_OK;
     }
 
-    HRESULT STDMETHODCALLTYPE Drop(IDataObject* pDataObj, DWORD, POINTL, DWORD* pdwEffect) override {
-        if (m_hwnd) PostMessageW(m_hwnd, WM_APP_DROP_HOVER_STATE, 0, 0);
+    HRESULT STDMETHODCALLTYPE Drop(IDataObject* pDataObj, DWORD, POINTL where, DWORD* pdwEffect) override {
+        // Only cancellation should fold the target. A successful drop goes straight to Shelf.
         if (!m_accepts || !pDataObj) {
+            DragLeave();
             *pdwEffect = DROPEFFECT_NONE;
             return S_OK;
         }
         FORMATETC fmt{CF_HDROP, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
         STGMEDIUM stg{};
         if (SUCCEEDED(pDataObj->GetData(&fmt, &stg))) {
-            HDROP hDrop = static_cast<HDROP>(GlobalLock(stg.hGlobal));
+            // DragQueryFileW expects the HDROP handle, including for movable HGLOBAL data.
+            HDROP hDrop = stg.tymed==TYMED_HGLOBAL?reinterpret_cast<HDROP>(stg.hGlobal):nullptr;
+            bool queued=false;
             if (hDrop) {
                 UINT count = DragQueryFileW(hDrop, 0xFFFFFFFF, nullptr, 0);
                 std::vector<std::wstring> paths;
@@ -8881,19 +8898,20 @@ public:
                         paths.push_back(std::move(path));
                     }
                 }
-                GlobalUnlock(stg.hGlobal);
                 if (!paths.empty() && m_hwnd) {
-                    {
-                        std::lock_guard<std::mutex> lock(g_dropQueueMutex);
-                        for (auto& p : paths) g_pendingDropPaths.push_back(std::move(p));
-                    }
-                    PostMessageW(m_hwnd, WM_APP_DROP_SHELF_ITEMS, 0, 0);
+                    std::lock_guard<std::mutex> lock(g_dropQueueMutex);
+                    const auto before=g_pendingDropPaths.size();
+                    for (auto& p : paths) g_pendingDropPaths.push_back(std::move(p));
+                    queued=PostMessageW(m_hwnd, WM_APP_DROP_SHELF_ITEMS, where.x, where.y)!=FALSE;
+                    if(!queued)g_pendingDropPaths.resize(before);
                 }
             }
             ReleaseStgMedium(&stg);
-            *pdwEffect = DROPEFFECT_COPY;
+            *pdwEffect = queued?DROPEFFECT_COPY:DROPEFFECT_NONE;
+            if(!queued)DragLeave();
             return S_OK;
         }
+        DragLeave();
         *pdwEffect = DROPEFFECT_NONE;
         return E_FAIL;
     }
@@ -9488,6 +9506,8 @@ struct ShelfEntry {
     std::wstring group;
     int thumbRetryCount = 0;
     uint64_t thumbGen = 0;
+    ULONGLONG arrivedAt=0;
+    std::wstring sizeLabel;
     ComPtr<ID2D1Bitmap> iconBitmap;
 };
 
@@ -9826,7 +9846,7 @@ struct MaterialResourceCache {
     bool mediaGlowLight=false;
     bool hostRimIsLight = false;
     float hostRimHeightDip = -1.0f;
-    ComPtr<ID2D1StrokeStyle> dropDashStyle;
+    ComPtr<ID2D1StrokeStyle> dropDashStyle, shelfDashStyle;
     ComPtr<ID2D1StrokeStyle> iconStrokeStyle;
 
     // Persistent D2D1 Layers & Unit Icon Geometries (zero per-frame COM alloc)
@@ -11059,6 +11079,11 @@ struct IslandUiController {
     bool pinned = false;
     bool mouseInside = false;
     bool dragHovering = false;
+    ULONGLONG shelfEnterMs=0;
+    float shelfReveal=1.f,shelfArrow=0.f;
+    bool shelfWasExpanded=false;
+    float shelfOriginW=0,shelfOriginH=0;
+    ULONGLONG shelfArrivalUntil=0;
     bool hiddenByFullscreen = false;
     bool animTimerHighFps = false;
     ULONGLONG lastFullscreenCheckMs = 0;
@@ -11438,6 +11463,9 @@ struct IslandUiController {
     ComPtr<ID2D1LinearGradientBrush> reminderGradient;
     ComPtr<ID2D1LinearGradientBrush> pomoSweep[3];
     ComPtr<ID2D1RadialGradientBrush> pomoHalo[3];
+    ComPtr<ID2D1RadialGradientBrush> shelfLight;
+    ComPtr<ID2D1Layer> shelfFade;
+    D2D1_POINT_2F shelfRipple{200,96};
     ULONGLONG pomoLastDraw=0;
     bool taskAgenda=false, taskMonthView=false;
     std::chrono::sys_days agendaDay{}; // zero follows local today
@@ -11843,6 +11871,7 @@ static void ResetMaterialBrushes(MaterialResourceCache& mc) {
     mc.mediaArtworkGlow.Reset();mc.compactArtworkGlow.Reset();mc.lyricFade.Reset();mc.lyricLayer.Reset();mc.musicLaneLayer.Reset();
     mc.hostRimHeightDip = -1.0f;
     mc.dropDashStyle.Reset();
+    mc.shelfDashStyle.Reset();
     mc.iconStrokeStyle.Reset();
 }
 
@@ -11856,6 +11885,8 @@ static void DestroyRenderSurface(IslandUiController& ui) {
     ui.flow.fadeLayer.Reset();
     for(auto& brush:ui.pomoSweep)brush.Reset();
     for(auto& brush:ui.pomoHalo)brush.Reset();
+    ui.shelfLight.Reset();
+    ui.shelfFade.Reset();
     ui.reminderGradient.Reset();ui.noticeSwap.clear();ui.noticeBitmap.Reset();ui.noticePixels.reset();
     ui.rt.Reset();
     ui.rgnValid = false;
@@ -11918,6 +11949,12 @@ static bool EnsureMaterialBrushes(IslandUiController& ui) {
     if (!mc.brRed) ui.rt->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, 1), mc.brRed.Put());
     if (!mc.brAmber) ui.rt->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, 1), mc.brAmber.Put());
     if (!mc.brFocusIndicator) ui.rt->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, 1), mc.brFocusIndicator.Put());
+    if(!mc.shelfDashStyle&&ui.d2dFactory){
+        const float dashes[]={2.1f,3.1f};
+        ui.d2dFactory->CreateStrokeStyle(D2D1::StrokeStyleProperties(
+            D2D1_CAP_STYLE_ROUND,D2D1_CAP_STYLE_ROUND,D2D1_CAP_STYLE_ROUND,
+            D2D1_LINE_JOIN_ROUND,10.f,D2D1_DASH_STYLE_CUSTOM,0.f),dashes,2,mc.shelfDashStyle.Put());
+    }
     if (!mc.dropDashStyle && ui.d2dFactory) {
         float dashes[] = {5.0f, 4.0f};
         ui.d2dFactory->CreateStrokeStyle(
@@ -15842,9 +15879,9 @@ static void ComputeTargetGeometry(
         return;
     }
     if (ui.mode == IslandVisualMode::DropTarget) {
-        outW = 360.0f;
-        outH = 114.0f;
-        outBotR = 22.0f;
+        outW=396.f;
+        outH=172.f;
+        outBotR=cfg.islandStyle==IslandStyle::Pill?26.66f:24.f;
         outAlpha = 1.0f;
         return;
     }
@@ -27583,7 +27620,7 @@ static void DrawPanelClock(UiDrawCtx& c,float x,float y,const HwState& hw){
         GetTimeFormatEx(LOCALE_NAME_USER_DEFAULT,0,&now,L"h:mm",time,40);
         GetTimeFormatEx(LOCALE_NAME_USER_DEFAULT,0,&now,L"tt",period,16);
     }else GetTimeFormatEx(LOCALE_NAME_USER_DEFAULT,0,&now,L"h:mm tt",time,40);
-    const bool progress=!hw.hasBattery&&(c.ui.panelPage==2||c.ui.panelPage==4);
+    const bool progress=c.ui.mode!=IslandVisualMode::DropTarget&&!hw.hasBattery&&(c.ui.panelPage==2||c.ui.panelPage==4);
     if(progress)DrawUtilityRing(c,x-75,y,c.ui.panelPage==2);
     else DrawClockBattery(c,x-75,y,hw);
     auto f=c.ui.tfPanelClockDate?c.ui.tfPanelClockDate.Get():c.ui.tfMusicMeta.Get();if(!f)return;
@@ -27604,7 +27641,8 @@ static void DrawPanelClock(UiDrawCtx& c,float x,float y,const HwState& hw){
 static void DrawPanelPages(UiDrawCtx& c,float cx,float top,float bottom,float width){
     auto& u=c.ui;
     if(width<220)return;
-    const float t=u.DockReveal(u.panelMenuProgress);
+    const bool dropping=u.mode==IslandVisualMode::DropTarget;
+    const float t=dropping?0.f:u.DockReveal(u.panelMenuProgress);
     const float y=bottom-7.f-15.f*t;
     // At 100% scale the reference pill spans 268 x 22, with 28-DIP tab centers.
     static constexpr float centers[]={-116,-88,-60,-32,-4,24,52,80,116};
@@ -27617,7 +27655,7 @@ static void DrawPanelPages(UiDrawCtx& c,float cx,float top,float bottom,float wi
     if(t<.49f){
         if(!c.cfg.appearancePageIcons)
             RegisterHit(u,HitId::PanelPage,12,{cx-42,y-8,cx+42,y+8});
-        const int activePos=pages.slot(u.panelPage);
+        const int activePos=pages.slot(dropping?3:u.panelPage);
         for(int p=0;p<n;++p){
             const bool active=(p==activePos);
             const float start=(p-(n-1)*.5f)*8.f+5.5f*((p>activePos)-(p<activePos));
@@ -27916,13 +27954,13 @@ static void DrawPanelPages(UiDrawCtx& c,float cx,float top,float bottom,float wi
     if(n>1)for(int i:{-1,1}){
         const float arrowY=top+std::min(94.f,(bottom-top)*.55f);
         const float edge=cx+i*width*.5f;
-        const float phase=u.DockReveal(u.sideArrowProgress[i>0?1:0]);
+        const float phase=dropping?0.f:u.DockReveal(u.sideArrowProgress[i>0?1:0]);
         // Keep the disc clear of the album art and time labels during page changes.
         const float remaining=u.pageStart?u.DockReveal(std::abs(u.pageSlide.x)):0.f;
         const float music=(u.panelPage==0?1.f-remaining:0.f)+(u.previousPage==0?remaining:0.f);
         const bool nearTrack=i>0&&u.panelPage==1&&(u.pomodoroMode||!u.timerRunning);
         const float x=edge-i*(nearTrack?10.f:10.f+(18.f-7.f*music)*phase);
-        if(u.mouseInside||phase>0.f){
+        if(dropping||u.mouseInside||phase>0.f){
             auto tint=c.pal.textPrimary;
             if(phase>0.f){
                 auto disc=tint;
@@ -27932,7 +27970,7 @@ static void DrawPanelPages(UiDrawCtx& c,float cx,float top,float bottom,float wi
                 c.rt->FillEllipse(D2D1::Ellipse({x,arrowY},radius,radius),brush);
             }
             if(!u.highContrastActive)tint.a*=.38f+.62f*phase;
-            if(!u.mouseInside)tint.a*=phase;
+            if(!dropping&&!u.mouseInside)tint.a*=phase;
             brush->SetColor(tint);
             const float scale=1.f+.34f*phase;
             for(float sign:{-1.f,1.f})
@@ -27988,7 +28026,7 @@ static void CompositePageBody(UiDrawCtx& c, bool moving, float left,float top,
        u.highContrastActive || u.activeDragId!=HitId::None || u.keyboardModeActive ||
        (page==1 && (u.pomoTick || u.pomoTrackMoving || u.pomoScale!=1.f)) ||
        (page==2 && (u.waterTick || u.drinkTick || u.bellTick)) ||
-       (page==3 && u.shelfClips) || (page==4 && u.taskForm) ||
+       (page==3 && (u.shelfClips||u.shelfArrivalUntil)) || (page==4 && u.taskForm) ||
        scale<=0 || width<1 || height<1){
         u.pageLayers.pages[page].pixels.Reset();
         if(!prepare)paint(c);return;
@@ -28118,10 +28156,12 @@ static WidgetValue IslandWidgetValue(IslandUiController& u,const ModSettings& cf
 }
 static void DrawUtility(UiDrawCtx& c,float l,float t,const HwState& hw,float slide,UtilityPart part,float labelOpacity=1.f){
     auto& u=c.ui;
+    const bool dropping=u.mode==IslandVisualMode::DropTarget;
+    const int pageIndex=dropping?3:u.panelPage;
     const bool vi=c.cfg.resolvedLang==UiLang::Vi;
     auto rect=[&](float x,float y,float w,float h){return D2D1::RectF(l+x,t+y,l+x+w,t+y+h);};
     auto label=[&](float x,float y,float w,const std::wstring& text,int style=0){
-        auto f=style==2?(u.panelPage==1&&u.tfFocusNumber?u.tfFocusNumber.Get():u.tfPanelNumber.Get()):style==1?u.tfPanelTitle.Get():u.tfPanelSmall.Get();
+        auto f=style==2?(pageIndex==1&&u.tfFocusNumber?u.tfFocusNumber.Get():u.tfPanelNumber.Get()):style==1?u.tfPanelTitle.Get():u.tfPanelSmall.Get();
         if(!f)return;
         f->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
         f->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
@@ -28149,9 +28189,9 @@ static void DrawUtility(UiDrawCtx& c,float l,float t,const HwState& hw,float sli
     auto num=[](int n){return std::to_wstring(n);};
     auto original=c.mc.brAccent->GetColor();
     if(!u.highContrastActive){
-        if(u.panelPage==1)c.mc.brAccent->SetColor(D2D1::ColorF(c.pal.isLight?0x763ac7u:0xb18affu,1.f));
-        if(u.panelPage==2)c.mc.brAccent->SetColor(D2D1::ColorF(.02f,.61f,1.f,1.f));
-        if(u.panelPage==4)c.mc.brAccent->SetColor(c.pal.isLight?D2D1::ColorF(.04f,.46f,.21f,1.f):D2D1::ColorF(.17f,.84f,.34f,1.f));
+        if(pageIndex==1)c.mc.brAccent->SetColor(D2D1::ColorF(c.pal.isLight?0x763ac7u:0xb18affu,1.f));
+        if(pageIndex==2)c.mc.brAccent->SetColor(D2D1::ColorF(.02f,.61f,1.f,1.f));
+        if(pageIndex==4)c.mc.brAccent->SetColor(c.pal.isLight?D2D1::ColorF(.04f,.46f,.21f,1.f):D2D1::ColorF(.17f,.84f,.34f,1.f));
     }
     if(part==UtilityPart::Heading){
     // Keep the scrolling title inside the left header slot.
@@ -28161,23 +28201,23 @@ static void DrawUtility(UiDrawCtx& c,float l,float t,const HwState& hw,float sli
     const auto originalAccentAlpha=c.mc.brAccent->GetOpacity();
     if(slide!=0.f){
         c.rt->GetTransform(&bodyTransform);
-        const float dx=ClampVal(slide*.10f,-12.f,u.panelPage==2?2.f:10.f);
+        const float dx=ClampVal(slide*.10f,-12.f,pageIndex==2?2.f:10.f);
         c.rt->SetTransform(D2D1::Matrix3x2F::Translation(dx-slide,0)*bodyTransform);
         c.mc.brTextPrimary->SetOpacity(originalTextAlpha*headingFade);
         c.mc.brAccent->SetOpacity(originalAccentAlpha*headingFade);
     }
     const wchar_t* names[]={L"Music",L"Pomodoro",vi?L"Nước":L"Water",vi?L"Kệ tệp":L"Shelf",vi?L"Công việc":L"To-do",vi?L"Cầu nguyện":L"Prayer",vi?L"Hôm nay":L"Today",vi?L"Tiện ích":L"Widgets"};
-    if(u.panelPage==2&&u.waterSettings){
+    if(pageIndex==2&&u.waterSettings){
         if(headingFade>.9f)btn(21,15,17,25,L"‹");
        label(45,18,65,vi?L"Cài đặt":L"Settings",1);
-    }else if(u.panelPage==4){
+    }else if(pageIndex==4){
         const auto title=vi?L"Công":L"Todo";
         const auto suffix=vi?L"việc":L"List";
         label(32,21,78,title,1);
         const float x=32+MeasureTextDip(u.dwriteFactory.Get(),u.tfPanelTitle.Get(),title,78)+(vi?3.f:0.f);
         c.rt->DrawTextW(suffix,UINT32(wcslen(suffix)),u.tfPanelTitle.Get(),rect(x,21,110-x,20),c.mc.brAccent.Get(),D2D1_DRAW_TEXT_OPTIONS_CLIP);
-    }else if(u.panelPage>=1&&u.panelPage<=3)label(32,21,78,names[u.panelPage],1);
-    else label(32,21,vi&&u.panelPage==5?94.f:78.f,names[u.panelPage],1);
+    }else if(pageIndex>=1&&pageIndex<=3)label(32,21,78,names[pageIndex],1);
+    else label(32,21,vi&&pageIndex==5?94.f:78.f,names[pageIndex],1);
     if(slide!=0.f){
         c.mc.brTextPrimary->SetOpacity(originalTextAlpha);
         c.mc.brAccent->SetOpacity(originalAccentAlpha);
@@ -28186,7 +28226,7 @@ static void DrawUtility(UiDrawCtx& c,float l,float t,const HwState& hw,float sli
     c.mc.brAccent->SetColor(original);
     return;
     }
-    if(u.utilityError)label(285,12,98,vi?L"Lỗi lưu":L"Save failed");
+    if(u.utilityError&&!dropping)label(285,12,98,vi?L"Lỗi lưu":L"Save failed");
     auto textAt=[&](float x,float y,float w,const std::wstring& str,int size=0,bool centered=false,COLORREF rgb=RGB(152,152,157)){
         auto f=size==1?u.tfUtilityTiny.Get():size==2?u.tfUtilityStrong.Get():size==3?u.tfShelfTitle.Get():u.tfPanelSmall.Get();
         if(!f)return;
@@ -28238,13 +28278,13 @@ static void DrawUtility(UiDrawCtx& c,float l,float t,const HwState& hw,float sli
         }else if((id==20||id==21)&&!u.highContrastActive){
             c.mc.brScratch->SetColor(id==21?D2D1::ColorF(.10f,.10f,.105f,.82f):D2D1::ColorF(.05f,.294f,.57f,.87f));
             c.rt->FillRoundedRectangle(D2D1::RoundedRect(rc,h*.5f,h*.5f),c.mc.brScratch.Get());
-        }else if(u.panelPage==4&&!c.pal.isLight&&!u.highContrastActive){
+        }else if(pageIndex==4&&!c.pal.isLight&&!u.highContrastActive){
             c.mc.brScratch->SetColor(D2D1::ColorF(.105f,.105f,.11f,enabled?.86f:.46f));
             auto shape=D2D1::RoundedRect(rc,h*.5f,h*.5f);
             c.rt->FillRoundedRectangle(shape,c.mc.brScratch.Get());
 
         }else c.rt->FillRoundedRectangle(D2D1::RoundedRect(rc,h*.5f,h*.5f),c.FillForState(HitId::PanelAction,id,false,enabled));
-        if(enabled&&(id==20||id==21||u.panelPage==4))rim(D2D1::RoundedRect(rc,h*.5f,h*.5f));
+        if(enabled&&(id==20||id==21||pageIndex==4))rim(D2D1::RoundedRect(rc,h*.5f,h*.5f));
         if(enabled&&c.IsHovered(HitId::PanelAction,id))c.rt->FillRoundedRectangle(D2D1::RoundedRect(rc,h*.5f,h*.5f),c.mc.brSurfaceHover.Get());
         auto fg=enabled?(c.pal.isLight&&id!=20&&id!=21?RGB(20,23,29):RGB(245,245,245)):RGB(126,126,132);
         c.mc.brScratch->SetColor(LiquidDesign::Color(fg,1.f));
@@ -28270,7 +28310,7 @@ static void DrawUtility(UiDrawCtx& c,float l,float t,const HwState& hw,float sli
         if(id==21)c.rt->SetTransform(prior);
         RegisterHit(u,HitId::PanelAction,id,rc,enabled);
     };
-    if(u.panelPage>=5&&u.panelPage<=7){
+    if(pageIndex>=5&&pageIndex<=7){
         const auto command=[&](int id,float x,float y,float width,const std::wstring& caption,bool selected=false){
             UiTextButton(c,rect(x,y,width,21),caption.c_str(),HitId::PanelPage,id,IconGlyph::None,selected);
         };
@@ -28282,7 +28322,7 @@ static void DrawUtility(UiDrawCtx& c,float l,float t,const HwState& hw,float sli
             DrawVectorIcon(c.rt,c.mc,glyph,brush,l+x,t+y,15.f);
         };
         if(u.widgetSaveFailed)label(280,16,104,vi?L"Lỗi lưu":L"Save failed");
-        if(u.panelPage==5){
+        if(pageIndex==5){
             PrayerSchedule p;std::wstring name,info;
             NextPrayerEstimate(c.cfg,vi,name,info,u.prayerCity,&p);
             const auto city=u.prayerCity==1?L"Jakarta":u.prayerCity==2?L"Bandung":vi?L"Thời tiết":L"Weather";
@@ -28307,7 +28347,7 @@ static void DrawUtility(UiDrawCtx& c,float l,float t,const HwState& hw,float sli
             command(30,44,137,104,std::wstring(city)+L"  ›");
             command(31,151,137,123,u.prayerAlert?(vi?L"Nhắc • Bật":L"Alerts • On"):(vi?L"Nhắc • Tắt":L"Alerts • Off"),u.prayerAlert);
             command(8,277,137,75,vi?L"Cài đặt":L"Settings");
-        }else if(u.panelPage==6){
+        }else if(pageIndex==6){
             SYSTEMTIME now{};GetLocalTime(&now);
             int count=0;
             const bool enabled=c.cfg.enableHistory;
@@ -28365,7 +28405,7 @@ static void DrawUtility(UiDrawCtx& c,float l,float t,const HwState& hw,float sli
                 }
             }
         }
-    }else if(u.panelPage==1){
+    }else if(pageIndex==1){
         const bool regular=!u.pomodoroMode&&u.timerRunning;
         const int total=std::max(2,c.cfg.pomodoroCyclesBeforeLong);
         const int round=u.pomodoroMode?CurrentPomoRound(u,total):1;
@@ -28588,7 +28628,7 @@ static void DrawUtility(UiDrawCtx& c,float l,float t,const HwState& hw,float sli
             const int id=phaseId?13:12;
             RegisterHit(u,HitId::PanelAction,id,rect(32,44,142,22));
         }
-    }else if(u.panelPage==2){
+    }else if(pageIndex==2){
         if(!u.waterSettings){
             int pct=std::min(100,u.water*100/u.goal);
             wchar_t liters[48]{};
@@ -28721,29 +28761,76 @@ static void DrawUtility(UiDrawCtx& c,float l,float t,const HwState& hw,float sli
             center(286,89,85,num((u.goal+u.bottle-1)/u.bottle)+(vi?L" bình":L" bottles"));
             if(!u.waterLog.empty())btn(29,286,117,85,vi?L"Hoàn tác":L"Undo");
         }
-    }else if(u.panelPage==3){
-        const bool clips=u.shelfClips&&c.cfg.enableClipboard;
+    }else if(pageIndex==3){
+        const bool clips=!dropping&&u.shelfClips&&c.cfg.enableClipboard;
         auto sb=c.mc.brScratch.Get();
-        if(!u.utilityError){
-            auto group=D2D1::RoundedRect(rect(300,22,64,18),9,9);
+        if(dropping||(!u.utilityError&&(u.shelf.empty()||c.cfg.enableClipboard))){
+            // With files present only the shortcut to Clipboard needs space beside Clear all.
+            const bool compactTabs=!dropping&&!clips&&!u.shelf.empty();
+            const float tabShift=compactTabs?-48.f:0.f;
+            auto group=D2D1::RoundedRect(compactTabs?rect(287,22,26,18):rect(300,22,64,18),9,9);
             sb->SetColor(D2D1::ColorF(.115f,.115f,.12f,.88f));
             c.rt->FillRoundedRectangle(group,u.highContrastActive?c.mc.brSurfaceSubtle.Get():sb);
             c.rt->DrawRoundedRectangle(group,c.mc.brSurfaceHover.Get(),.8f);
-            for(int j=0;j<2;++j){
+            for(int j=compactTabs?1:0;j<2;++j){
                 const bool enabled=!j||c.cfg.enableClipboard;
-                auto tab=rect(302+32*j,24,28,14);
+                auto tab=compactTabs?rect(289,24,22,14):rect(302+32*j,24,28,14);
                 sb->SetColor(D2D1::ColorF(.345f,.335f,1.f,1.f));
                 if(j==int(clips)|| (enabled&&c.IsHovered(HitId::ShelfTabBase,j)))
                     c.rt->FillRoundedRectangle(D2D1::RoundedRect(tab,7,7),j==int(clips)?(u.highContrastActive?c.mc.brAccent.Get():sb):c.mc.brSurfaceHover.Get());
                 sb->SetColor(D2D1::ColorF(1.f,1.f,1.f,enabled?(j==int(clips)?1.f:.72f):.38f));
                 auto glyph=u.highContrastActive?c.mc.brTextPrimary.Get():sb;
                 if(j){
-                    c.rt->DrawRoundedRectangle(D2D1::RoundedRect(rect(342.8f,25.8f,10.4f,10.8f),2.5f,2.5f),glyph,1.15f);
-                    c.rt->FillRoundedRectangle(D2D1::RoundedRect(rect(345.4f,24.6f,5.2f,2.8f),1.3f,1.3f),glyph);
-                }else DrawVectorIcon(c.rt,c.mc,IconGlyph::Folder,glyph,l+316,t+31,15.f);
-                if(enabled)RegisterHit(u,HitId::ShelfTabBase,j,rect(300+32*j,22,32,18));
+                    c.rt->DrawRoundedRectangle(D2D1::RoundedRect(rect(342.8f+tabShift,25.8f,10.4f,10.8f),2.5f,2.5f),glyph,1.15f);
+                    c.rt->FillRoundedRectangle(D2D1::RoundedRect(rect(345.4f+tabShift,24.6f,5.2f,2.8f),1.3f,1.3f),glyph);
+                }else DrawVectorIcon(c.rt,c.mc,IconGlyph::Folder,glyph,l+316+tabShift,t+31,15.f);
+                if(enabled)RegisterHit(u,HitId::ShelfTabBase,j,compactTabs?rect(287,22,26,18):rect(300+32*j,22,32,18));
             }
         }
+        auto drawTray=[&](bool highlighted){
+            auto zone=D2D1::RoundedRect(highlighted?rect(28,56,344,92):rect(32,57,336,90),15,15);
+            auto edge=c.pal.textPrimary;edge.a*=.043f;
+            sb->SetColor(edge);
+            c.rt->FillRoundedRectangle(zone,sb);
+            if(highlighted&&!u.highContrastActive){
+                if(!u.shelfLight){
+                    const D2D1_GRADIENT_STOP stops[]={{0,D2D1::ColorF(1.f,1.f,1.f,.16f)},
+                        {1,D2D1::ColorF(1.f,1.f,1.f,0.f)}};
+                    ComPtr<ID2D1GradientStopCollection> palette;
+                    if(SUCCEEDED(c.rt->CreateGradientStopCollection(stops,2,palette.Put())))
+                        c.rt->CreateRadialGradientBrush(D2D1::RadialGradientBrushProperties({l+200,t+94},{0,0},94,56),
+                            palette.Get(),u.shelfLight.Put());
+                }
+                if(u.shelfLight){
+                    u.shelfLight->SetCenter({l+200,t+94});
+                    c.rt->FillRoundedRectangle(zone,u.shelfLight.Get());
+                }
+            }
+            edge.a=highlighted?(u.highContrastActive?1.f:.78f):.35f;sb->SetColor(edge);
+            c.rt->DrawRoundedRectangle(zone,sb,highlighted?1.4f:.95f,highlighted?c.mc.shelfDashStyle.Get():c.mc.dropDashStyle.Get());
+            auto tray=c.mc.brScratch.Get();
+            tray->SetColor(D2D1::ColorF(.28f,.28f,.29f,1.f));
+            c.rt->FillRoundedRectangle(D2D1::RoundedRect(rect(189,86,22,9),3,3),tray);
+            tray->SetColor(D2D1::ColorF(.85f,.85f,.85f,1.f));
+            c.rt->FillRoundedRectangle(D2D1::RoundedRect(rect(186,95,28,8),3,3),tray);
+            tray->SetColor(D2D1::ColorF(.18f,.18f,.19f,1.f));
+            c.rt->FillRoundedRectangle(D2D1::RoundedRect(rect(195,93,10,5),2,2),tray);
+            const float dy=highlighted?5.5f+u.shelfArrow:0.f;
+            tray->SetColor(highlighted?c.pal.textPrimary:D2D1::ColorF(.47f,.47f,.47f,1.f));
+            c.rt->DrawLine({l+200,t+71+dy},{l+200,t+82+dy},tray,3.f);
+            for(int row=0;row<6;++row)c.rt->FillRectangle(rect(195+row*.8f,77+dy+row,10-row*1.6f,1),tray);
+            for(float d:{-1.f,1.f}){
+                tray->SetColor(D2D1::ColorF(.28f,.28f,.29f,1.f));
+                c.rt->DrawLine({l+200+12*d,t+94},{l+200+10*d,t+87},tray,2.4f);
+            }
+            if(highlighted){
+                textAt(32,112,336,vi?L"Thả để thêm":L"Release to add",3,true,
+                    c.pal.isLight?RGB(25,25,30):RGB(250,250,252));
+            }else{
+                textAt(32,111,336,vi?L"Thả tệp vào đây":L"Drop files here",3,true,RGB(245,245,245));
+                textAt(32,125,336,vi?L"Kéo ra · Bấm để mở hoặc sao chép đường dẫn":L"Drag out anytime · click to open or copy",1,true);
+            }
+        };
         if(clips){
             const int n=int(u.clipboard.size());
             const int start=ClampVal(u.clipScroll,0,std::max(0,n-3));
@@ -28759,60 +28846,91 @@ static void DrawUtility(UiDrawCtx& c,float l,float t,const HwState& hw,float sli
                 label(350,65+48*j,18,j?L"↓":L"↑",1);
                 RegisterHit(u,HitId::ShelfTabBase,2+j,rect(342,60+48*j,26,30));
             }
-        }else if(u.shelf.empty()){
-            auto zone=D2D1::RoundedRect(rect(32,57,336,90),15,15);
-            auto edge=c.pal.textPrimary;edge.a*=.043f;
-            sb->SetColor(edge);
-            c.rt->FillRoundedRectangle(zone,sb);
-            edge.a=.35f;sb->SetColor(edge);
-            c.rt->DrawRoundedRectangle(zone,sb,.95f,c.mc.dropDashStyle.Get());
-            auto tray=c.mc.brScratch.Get();
-            tray->SetColor(D2D1::ColorF(.28f,.28f,.29f,1.f));
-            c.rt->FillRoundedRectangle(D2D1::RoundedRect(rect(189,86,22,9),3,3),tray);
-            tray->SetColor(D2D1::ColorF(.85f,.85f,.85f,1.f));
-            c.rt->FillRoundedRectangle(D2D1::RoundedRect(rect(186,95,28,8),3,3),tray);
-            tray->SetColor(D2D1::ColorF(.18f,.18f,.19f,1.f));
-            c.rt->FillRoundedRectangle(D2D1::RoundedRect(rect(195,93,10,5),2,2),tray);
-            tray->SetColor(D2D1::ColorF(.47f,.47f,.47f,1.f));
-            c.rt->DrawLine({l+200,t+71},{l+200,t+82},tray,3.f);
-            for(int row=0;row<6;++row)c.rt->FillRectangle(rect(195+row*.8f,77+row,10-row*1.6f,1),tray);
-            for(float d:{-1.f,1.f}){
-                tray->SetColor(D2D1::ColorF(.28f,.28f,.29f,1.f));
-                c.rt->DrawLine({l+200+12*d,t+94},{l+200+10*d,t+87},tray,2.4f);
-            }
-            textAt(32,111,336,vi?L"Thả tệp vào đây":L"Drop files here",3,true,RGB(245,245,245));
-            textAt(32,125,336,vi?L"Kéo ra · Bấm để mở hoặc sao chép đường dẫn":L"Drag out anytime · click to open or copy",1,true);
+        }else if(dropping||u.shelf.empty()){
+            // A drag preview replaces cards without touching selection, files or clipboard.
+            drawTray(dropping);
         }else{
             const int count=int(u.shelf.size());
-            const bool scroll=count>3;
-            const float rowW=scroll?307.f:336.f;
-            card(25,46,346,106);
-            u.shelfOffset=ClampVal(u.shelfOffset,0,std::max(0,count-3));
-            for(int i=0;i<3&&i+u.shelfOffset<count;++i){
+            const auto now=GetTickCount64();
+            const float age=u.shelfArrivalUntil?float(std::max(now+610,u.shelfArrivalUntil)-u.shelfArrivalUntil):610.f;
+            if(age<580.f&&!u.highContrastActive){
+                const float a=1.f-u.DockReveal(age/580.f);
+                auto ink=c.pal.textPrimary;
+                ink.a*=.06f*a;
+                sb->SetColor(ink);
+                const float radius=12.f+225.f*(1.f-(1.f-age/580.f)*(1.f-age/580.f));
+                c.rt->PushAxisAlignedClip(rect(0,45,396,112),D2D1_ANTIALIAS_MODE_ALIASED);
+                for(int j=0;j<3;++j){
+                    const float r=radius-14.f*j;
+                    if(r>6)c.rt->DrawEllipse(D2D1::Ellipse({l+u.shelfRipple.x,t+u.shelfRipple.y},r,r),sb,12.f);
+                }
+                c.rt->PopAxisAlignedClip();
+            }
+            if(age<420.f&&u.shelfFade){
+                c.rt->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(),nullptr,
+                    D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,D2D1::Matrix3x2F::Identity(),1.f-u.DockReveal(age/420.f)),u.shelfFade.Get());
+                drawTray(true);
+                c.rt->PopLayer();
+            }
+            const bool armed=now<u.shelfClearUntilMs;
+            if(!u.utilityError){
+                const auto button=rect(318,23,56,16);
+                sb->SetColor(D2D1::ColorF(.94f,.24f,.2f,armed?.38f:.15f));
+                c.rt->FillRoundedRectangle(D2D1::RoundedRect(button,8,8),u.highContrastActive?c.mc.brSurfaceHover.Get():sb);
+                textAt(318,21,56,armed?(vi?L"Xác nhận":L"Confirm"):(vi?L"Gỡ hết":L"Clear all"),1,true,
+                    c.pal.isLight?RGB(167,36,30):RGB(255,123,108));
+                RegisterHit(u,HitId::ShelfClear,0,button);
+            }
+            u.shelfOffset=ClampVal(u.shelfOffset,0,std::max(0,count-5));
+            const auto muted=c.pal.isLight?RGB(86,86,91):RGB(158,158,163);
+            for(int i=0;i<5&&i+u.shelfOffset<count;++i){
                 const int k=i+u.shelfOffset;
                 auto& file=u.shelf[k];
-                const float y=51.f+32*i;
-                const auto hit=rect(30,y,rowW-78,28);
-                if(file.selected||c.IsHovered(HitId::ShelfCardBase,k))
-                    c.rt->FillRoundedRectangle(D2D1::RoundedRect(hit,9,9),c.mc.brSurfaceHover.Get());
-                if(file.iconBitmap&&!file.missing)
-                    c.rt->DrawBitmap(file.iconBitmap.Get(),rect(38,y+4,20,20));
-                else{
-                    c.mc.brScratch->SetColor(LiquidDesign::Color(file.missing?RGB(250,110,101):RGB(255,188,83),1.f));
+                const float x=30.f+i*66.f;
+                const bool hot=c.IsHovered(HitId::ShelfCardBase,k)||c.IsHovered(HitId::ShelfCardRemoveBase,k)||
+                    c.IsHovered(HitId::ShelfPinBase,k)||c.IsHovered(HitId::PanelAction,400+k);
+                const float ms=now>file.arrivedAt?float(now-file.arrivedAt):0.f;
+                const bool fresh=u.shelfArrivalUntil&&file.arrivedAt&&ms<500.f;
+                const float fade=fresh?u.DockReveal((ms-45.f)/335.f):1.f;
+                const float y=50.f-(fresh?20.f*(1.f-u.DockReveal(ms/485.f)):0.f);
+                const auto hit=rect(x,50,66,90);
+                if(fade<=.001f)continue;
+                const bool layer=fade<1.f&&u.shelfFade;
+                if(layer)c.rt->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(),nullptr,
+                    D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,D2D1::Matrix3x2F::Identity(),fade),u.shelfFade.Get());
+                if(hot||file.selected)c.rt->FillRoundedRectangle(D2D1::RoundedRect(hit,10,10),c.mc.brSurfaceHover.Get());
+                if(file.iconBitmap&&!file.missing){
+                    const auto size=file.iconBitmap->GetSize();
+                    const float scale=44.f/std::max(1.f,std::max(size.width,size.height));
+                    const float w=size.width*scale,h=size.height*scale;
+                    c.rt->DrawBitmap(file.iconBitmap.Get(),rect(x+33-w/2,y+33-h/2,w,h));
+                }else{
+                    sb->SetColor(LiquidDesign::Color(file.missing?RGB(250,110,101):RGB(255,188,83),1.f));
                     DrawVectorIcon(c.rt,c.mc,file.kind==ShelfItemKind::Folder?IconGlyph::Folder:IconGlyph::Clipboard,
-                        c.mc.brScratch.Get(),l+48,t+y+14,19.f);
+                        sb,l+x+33,t+y+33,34.f);
                 }
-                const float nameW=rowW-120.f;
-                const auto nameColor=file.missing?RGB(251,118,112):c.pal.isLight?RGB(20,24,32):RGB(242,243,248);
-                textAt(65,y+4,nameW,file.name,3,false,nameColor);
+                auto title=file.name;
+                if(title.size()>10){
+                    const auto dot=title.find_last_of(L'.');
+                    const auto keep=dot!=std::wstring::npos&&title.size()-dot<=5?title.size()-dot:0;
+                    size_t cut=9-keep;
+                    if(title[cut-1]>=0xd800&&title[cut-1]<=0xdbff)--cut;
+                    title=title.substr(0,cut)+L"…"+title.substr(title.size()-keep);
+                }
+                textAt(x+1,y+56,64,title,0,true,file.missing?RGB(251,118,112):c.pal.isLight?RGB(20,24,32):RGB(242,243,248));
+                textAt(x+1,y+70,64,file.missing?(vi?L"Thiếu":L"Missing"):file.sizeLabel,1,true,muted);
+                if(layer)c.rt->PopLayer();
                 RegisterHit(u,HitId::ShelfCardBase,k,hit);
-                const float x=30+rowW-77;
-                UiIconButton(c,rect(x,y+2,23,24),file.pinned?IconGlyph::PinFilled:IconGlyph::Pin,
-                    HitId::ShelfPinBase,k,file.pinned,true,true,12.f);
-                UiIconButton(c,rect(x+26,y+2,23,24),IconGlyph::Copy,HitId::PanelAction,400+k,false,true,true,13.f);
-                UiIconButton(c,rect(x+52,y+2,23,24),IconGlyph::Close,HitId::ShelfCardRemoveBase,k,false,true,true,11.f);
+                if(hot||file.pinned||u.keyboardModeActive)
+                    UiIconButton(c,rect(x+1,49,16,16),file.pinned?IconGlyph::PinFilled:IconGlyph::Pin,
+                        HitId::ShelfPinBase,k,file.pinned,true,true,10.f);
+                if(hot||u.keyboardModeActive){
+                    UiIconButton(c,rect(x+25,49,16,16),IconGlyph::Copy,HitId::PanelAction,400+k,false,true,true,10.f);
+                    UiIconButton(c,rect(x+49,49,16,16),IconGlyph::Close,HitId::ShelfCardRemoveBase,k,false,true,true,10.f);
+                }
             }
-            if(scroll){btn(40,341,52,24,L"↑");btn(41,341,120,24,L"↓");}
+            if(u.shelfOffset>0)btn(40,143,138,25,L"‹");
+            if(u.shelfOffset+5<count)btn(41,228,138,25,L"›");
         }
     }else{
         int n=int(u.tasks.size()),done=0;for(auto& a:u.tasks)done+=a.done;
@@ -29458,6 +29576,7 @@ static void RenderIsland(IslandUiController& ui, bool allowDxgiPoll = true,
     const ActivityId flowSavedPri = ui.compactPrimary;
     const ActivityId flowSavedSec = ui.compactSecondary;
     D2D1_MATRIX_3X2_F flowBaseXf = canvasTransform;
+    if(ui.shelfArrivalUntil&&!ui.shelfFade&&ui.rt)ui.rt->CreateLayer(ui.shelfFade.Put());
     if (!ui.flow.fadeLayer && ui.rt) ui.rt->CreateLayer(ui.flow.fadeLayer.Put());
 
     for (int flowPass = 0; flowPass < flowPasses; ++flowPass) {
@@ -30051,17 +30170,20 @@ static void RenderIsland(IslandUiController& ui, bool allowDxgiPoll = true,
                              D2D1::RectF(left + padX + 22.0f, midY - 10.0f, right - (action?64:padX), midY + 10.0f), brText,D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
     } else if (ui.mode == IslandVisualMode::DropTarget) {
-        D2D1_RECT_F zone{left + 16.0f, topY + 16.0f, right - 16.0f, bottom - 16.0f};
-        mc.brScratch->SetColor(D2D1::ColorF(fgPal.accent.r, fgPal.accent.g, fgPal.accent.b, 0.12f));
-        ui.rt->FillRoundedRectangle(D2D1::RoundedRect(zone, 12.0f, 12.0f), mc.brScratch.Get());
-        ui.rt->DrawRoundedRectangle(D2D1::RoundedRect(zone, 12.0f, 12.0f), brAcc, 1.5f, mc.dropDashStyle.Get());
-
-        ui.tfTitle->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
-        ui.tfBody->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
-        ui.rt->DrawTextW(L.dropTitle, static_cast<UINT32>(wcslen(L.dropTitle)), ui.tfTitle.Get(),
-                         D2D1::RectF(zone.left + 8.0f, topY + 34.0f, zone.right - 8.0f, topY + 58.0f), brText);
-        ui.rt->DrawTextW(L.dropSub, static_cast<UINT32>(wcslen(L.dropSub)), ui.tfBody.Get(),
-                         D2D1::RectF(zone.left + 8.0f, topY + 60.0f, zone.right - 8.0f, topY + 82.0f), brSec);
+        const float reveal=ui.shelfReveal;
+        if(reveal>.001f){
+            UiDrawCtx ctx{ui,cfg,mc,fgPal,ui.rt.Get()};
+            const bool previous=ui.flow.suppressHits;
+            ui.flow.suppressHits=true;
+            if(flowPushedClip)endBody();
+            beginBody(topY,bottom,7.f*(1.f-reveal),reveal);
+            DrawUtility(ctx,cx-198.f,topY,hw,0,UtilityPart::Heading);
+            DrawUtility(ctx,cx-198.f,topY,hw,0,UtilityPart::Body);
+            DrawPanelClock(ctx,cx-8.f,topY+27.f,hw);
+            if(cfg.dockEnabled)DrawPanelPages(ctx,cx,topY,topY+172.f,396.f);
+            endBody();
+            ui.flow.suppressHits=previous;
+        }
     } else if (ui.mode == IslandVisualMode::Expanded || closingPlayer) {
             const bool eyesBridge=ui.idleReveal>.01f&&!flowOut&&!flowDual&&!closingPlayer;
             if(eyesBridge){
@@ -33589,7 +33711,7 @@ struct View : SettingsUI::SettingsBase {
   fill(25,66,8,8,accent,4);fill(27,68,4,4,RGB(16,21,32),2);
   for(int j=0;j<3;++j)fill(36+4*j,67-(j%2)*2,2,6+(j%2)*4,white,1);
   txt(62,51,114,20,L"Dynamic Island",13,white,500);
-  fill(63,78,6,6,accent,3);txt(74,72,102,18,L"Pro.160",11,accent);
+  fill(63,78,6,6,accent,3);txt(74,72,102,18,L"Pro.161",11,accent);
   fill(18,103,156,1,RGB(42,42,44));
   fill(10,nav(page),172,30,RGB(42,42,45),8);
   for(int i:{0,1,2,3,4,14,5,6,7,8,9,10,11,12,13}){
@@ -34198,7 +34320,7 @@ struct View : SettingsUI::SettingsBase {
    toggle(L"notifications.enableBrightnessOsd",tr(L"Brightness",L"Độ sáng"));toggle(L"notifications.enableCapsLockOsd",L"Caps Lock");toggle(L"microphone.enableMuteOsd",tr(L"Microphone",L"Micrô"));
    section(tr(L"Popups",L"Thông báo"));toggle(L"notifications.enablePowerOsd",tr(L"Battery",L"Pin"));toggle(L"network.showStatusOsd",L"Wi-Fi");toggle(L"bluetooth.showConnectionOsd",L"Bluetooth");break;
   case 13:
-   section(L"Windhawk");row(L"MacBook Dynamic Island",L"Pro.160");
+   section(L"Windhawk");row(L"MacBook Dynamic Island",L"Pro.161");
    link(tr(L"Keyboard shortcuts",L"Phím tắt"),1);
    options(L"general.language",tr(L"Language",L"Ngôn ngữ"),tr(L"Island and settings",L"Island và cài đặt"),{{L"auto",tr(L"System",L"Hệ thống")},{L"vi",L"Tiếng Việt"},{L"en",L"English"}});
    break;
@@ -35520,6 +35642,7 @@ static void HandleClickAction(IslandUiController& ui, const HitRegion& hit, floa
                 if (ui.shelfUndoStack.size() >= 10) ui.shelfUndoStack.erase(ui.shelfUndoStack.begin());
                 ui.shelfUndoStack.push_back(std::move(undoBatch));
                 ui.shelf.clear();
+                ui.shelfOffset=0;ui.shelfArrivalUntil=0;
                 ui.shelfScroll = 0;
                 PersistCurrentShelf(ui, cfg);
             }
@@ -36642,13 +36765,19 @@ static void StepAllAnimations(IslandUiController& ui, bool forceRender = false) 
         (!menuAvailable||reducedMenu)?menuTarget:ClampVal(menuTarget,menuPrev-menuStep,menuPrev+menuStep);
     ui.renderDirty|=menuPrev!=ui.panelMenuProgress;
     ComputeTargetGeometry(ui, cfg, media, targetW, targetH, targetBotR, targetAlpha);
+    if(ui.mode==IslandVisualMode::DropTarget&&ui.dragHovering&&!reducedMenu){
+        const float age=float(nowTick-ui.shelfEnterMs);
+        const float reveal=ui.DockReveal(age/(ui.shelfWasExpanded?135.f:240.f));
+        targetW=ui.shelfOriginW+(targetW-ui.shelfOriginW)*reveal;
+        targetH=ui.shelfOriginH+(targetH-ui.shelfOriginH)*reveal;
+    }
     if (std::abs(ui.spW.t - targetW) > 0.05f || std::abs(ui.spH.t - targetH) > 0.05f ||
         std::abs(ui.spBotR.t - targetBotR) > 0.05f || std::abs(ui.spAlpha.t - targetAlpha) > 0.005f) {
         ui.renderDirty = true;
     }
     auto surface=ResolveSurface(ui,cfg);
     ui.spBubble.t=surface.detached && ui.spH.x<cfg.compactHeight+16?1.f:0.f;
-    ui.spBodyY.t=ui.mode==IslandVisualMode::Expanded?0.f:9.f;
+    ui.spBodyY.t=(ui.mode==IslandVisualMode::Expanded||ui.mode==IslandVisualMode::DropTarget)?0.f:9.f;
     ui.spW.t = targetW;
     // Carry the menu displacement directly. The spring handles only independent
     // height changes, such as folding lyrics or switching pages mid-reveal.
@@ -36829,6 +36958,24 @@ static void StepAllAnimations(IslandUiController& ui, bool forceRender = false) 
     const bool seekMoving=ui.musicSeekRail.step(inMusic&&seekHot,reduceIcons||!inMusic,nowTick,false);
     const bool volumeMoving=ui.musicVolumeRail.step(inMusic&&volumeHot,reduceIcons||!inMusic,nowTick,true);
     ui.renderDirty|=oldSeek!=ui.musicSeekRail.value||oldVolume!=ui.musicVolumeRail.value;
+    const bool shelfMotion=ui.mode==IslandVisualMode::DropTarget&&ui.dragHovering&&!reduceIcons;
+    if(ui.mode==IslandVisualMode::DropTarget){
+        const float age=float(nowTick-ui.shelfEnterMs);
+        const float reveal=shelfMotion?ui.DockReveal((age-(ui.shelfWasExpanded?0.f:156.f))/310.f):1.f;
+        const float offset=shelfMotion?1.5f*std::sin(age*.005236f):0.f;
+        ui.renderDirty|=ui.shelfReveal!=reveal||ui.shelfArrow!=offset;
+        ui.shelfReveal=reveal;
+        ui.shelfArrow=offset;
+    }
+    if(ui.shelfClearUntilMs&&nowTick>=ui.shelfClearUntilMs){
+        ui.shelfClearUntilMs=0;ui.renderDirty=true;
+    }
+    const bool shelfLanding=ui.shelfArrivalUntil&&ui.mode==IslandVisualMode::Expanded&&
+        ui.panelPage==3&&!ui.shelfClips&&!reduceIcons&&nowTick<ui.shelfArrivalUntil;
+    if(ui.shelfArrivalUntil){
+        ui.renderDirty=true;
+        if(!shelfLanding)ui.shelfArrivalUntil=0;
+    }
     const bool trackWasMoving=ui.pomoTrackMoving;
     ui.pomoTrackMoving=false;
     for(int i=0;i<16;i++){
@@ -36908,7 +37055,7 @@ static void StepAllAnimations(IslandUiController& ui, bool forceRender = false) 
         ui.renderDirty=true;
     }
     const bool dockMoving=ui.AdvanceDockHeat(menuAvailable&&menuTarget>0.f,reduceIcons,dt);
-    bool selectionMoving=seekMoving||volumeMoving||ui.pomoTrackMoving||dockMoving||arrowsMoving||ui.bellTick!=0||ui.drinkTick!=0||ui.waterTick!=0||ui.pomoTick!=0||ui.panelMenuProgress!=menuTarget||ui.PageNeedsFrame();
+    bool selectionMoving=shelfLanding||seekMoving||volumeMoving||ui.pomoTrackMoving||dockMoving||arrowsMoving||ui.bellTick!=0||ui.drinkTick!=0||ui.waterTick!=0||ui.pomoTick!=0||ui.panelMenuProgress!=menuTarget||ui.PageNeedsFrame();
     for(auto& lens:ui.segmentLenses){
         ui.renderDirty|=LiquidDesign::Approach(lens,lens.t,dt,24.f,reduceIcons);
         selectionMoving|=!lens.IsSettled(.012f);
@@ -37091,7 +37238,7 @@ static void StepAllAnimations(IslandUiController& ui, bool forceRender = false) 
     else if(waitingForEyes)cadence=1;
     else if(restingMotion&&rest&&!greeting&&cfg.eyesIdleSleepSec>0&&restMs>sleepDelay+2450)cadence=0;
     else if (ui.caption.switched || visUpdating || eyesAnimating || compAnimating || (needsLiveDxgi && nowTick < ui.backdrop.activeUntilMs)) cadence = 1;
-    if((ringMotion||ui.musicVolumeRail.changed||ui.musicSeekRail.changed) && cadence==0)cadence=1;
+    if((shelfMotion||ringMotion||ui.musicVolumeRail.changed||ui.musicSeekRail.changed) && cadence==0)cadence=1;
     if(ui.pageTiming.buffer){
         if(ui.pageTiming.row.q[9])ui.pageTiming.Commit();
         if(!ui.PageNeedsFrame())ui.pageTiming.Close();
@@ -38598,6 +38745,7 @@ static LRESULT CALLBACK IslandWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam, LP
                     for (auto& s : ui->shelf) {
                         if (_wcsicmp(s.path.c_str(), item.path.c_str()) == 0) {
                             s.missing = item.missing;
+                            s.sizeLabel=item.sizeLabel;
                             s.kind = static_cast<ShelfItemKind>(ClampVal(item.kind, 0, 2));
                             if (!item.missing && item.w > 0 && item.h > 0 &&
                                 item.bgra.size() >= static_cast<size_t>(item.w) * item.h * 4) {
@@ -38785,10 +38933,21 @@ static LRESULT CALLBACK IslandWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam, LP
         case WM_APP_DROP_HOVER_STATE:
             ui->dragHovering = (wParam != 0);
             if (ui->dragHovering) {
-                ui->mode = IslandVisualMode::DropTarget;
-                TriggerEyeEvent(*ui, EyeExpression::Curious, 4, 1200);
+                if(ui->mode!=IslandVisualMode::DropTarget){
+                    ui->shelfWasExpanded=ui->mode==IslandVisualMode::Expanded;
+                    ui->shelfEnterMs=GetTickCount64();
+                    ui->shelfOriginW=ui->spW.x;
+                    ui->shelfOriginH=ui->spH.x;
+                    ui->shelfArrivalUntil=0;
+                    KillTimer(hwnd,kTimerHoverExpandId);
+                    KillTimer(hwnd,kTimerCollapseId);
+                    ui->mode=IslandVisualMode::DropTarget;
+                    TriggerEyeEvent(*ui, EyeExpression::Curious, 4, 1200);
+                }
             } else if (ui->mode == IslandVisualMode::DropTarget) {
-                ui->mode = ui->mouseInside ? IslandVisualMode::Expanded : IslandVisualMode::Compact;
+                ui->mode=ui->shelfWasExpanded?IslandVisualMode::Expanded:IslandVisualMode::Compact;
+                if(ui->shelfWasExpanded&&!ui->pinned)
+                    SetTimer(hwnd,kTimerCollapseId,ui->LeaveDelay(GetSettingsCopy()),nullptr);
             }
             ui->renderDirty = true;
             StepAllAnimations(*ui, true);
@@ -38801,6 +38960,10 @@ static LRESULT CALLBACK IslandWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam, LP
                 std::lock_guard<std::mutex> lock(g_dropQueueMutex);
                 incoming.swap(g_pendingDropPaths);
             }
+            if(incoming.empty())return 0;
+            ui->dragHovering=false;
+            const auto received=GetTickCount64();
+            const bool animate=!IsReducedMotionActive(cfg);
             auto previousCount=ui->shelf.size();
             for (const auto& p : incoming) {
                 bool dup = false;
@@ -38815,18 +38978,26 @@ static LRESULT CALLBACK IslandWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam, LP
                     entry.path = p;
                     entry.name = ExtractFileName(p);
                     entry.thumbRetryCount = 1;
+                    if(animate)entry.arrivedAt=received+35*std::min<size_t>(2,ui->shelf.size()-previousCount);
                     ui->shelf.push_back(std::move(entry));
                     EnqueueShelfWork(0, p);
                 }
             }
             if(ui->shelf.size()>previousCount) {
-                OsdEvent added;added.kind=OsdKind::ShelfAdded;PostOsdEvent(added);
-                ui->ws.successUntil=GetTickCount64()+1500;
+                POINT pt{LONG(wParam),LONG(lParam)};
+                const float scale=std::max(.1f,ui->frameScale);
+                ScreenToClient(ActiveInputHwnd(*ui),&pt);
+                ui->shelfRipple={ClampVal(pt.x/scale-ui->lastGeom.cx+198.f,12.f,384.f),
+                    ClampVal(pt.y/scale-ui->lastGeom.topY,46.f,149.f)};
+                ui->shelfOffset=std::max(0,int(ui->shelf.size())-5);
+                ui->shelfClearUntilMs=0;
+                ui->shelfArrivalUntil=animate?received+610:0;
+                PersistCurrentShelf(*ui,cfg);
+                TriggerEyeEvent(*ui,EyeExpression::Happy,4,1800);
             }
-            PersistCurrentShelf(*ui, cfg);
-            TriggerEyeEvent(*ui, EyeExpression::Happy, 4, 1800);
-            ExpandToActivity(*ui, ActivityId::FileShelf, false);
-            SetTimer(hwnd, kTimerCollapseId, 2600, nullptr);
+            ui->pageLayers.reset();
+            ExpandToActivity(*ui,ActivityId::FileShelf,false,false);
+            if(!ui->pinned)SetTimer(hwnd,kTimerCollapseId,2600,nullptr);
             StepAllAnimations(*ui, true);
             return 0;
         }

@@ -2,7 +2,7 @@
 
 Mod Windhawk cho Windows 11 x64. JunkiNotch nằm ở cạnh trên màn hình để bạn điều khiển nhạc, theo dõi lời bài hát, quản lý công việc và mở nhanh các tiện ích.
 
-**Phiên bản thử nghiệm** · 3.9.0-rc.3-pro.167 · JunkiCraft
+**Phiên bản thử nghiệm** · 3.9.0-rc.3-pro.168 · JunkiCraft
 
 ![Bốn trang Music, Pomodoro, Water và Shelf với dữ liệu mẫu](docs/junki-preview.png)
 
@@ -19,14 +19,14 @@ Mod Windhawk cho Windows 11 x64. JunkiNotch nằm ở cạnh trên màn hình đ
 | Music | Rê chuột lên thanh tua để mở rộng thanh, hoặc lên loa để chỉnh âm lượng. Phát nhạc trong ứng dụng hỗ trợ điều khiển đa phương tiện Windows. Bấm ảnh bìa để đổi nguồn phát khi có nhiều nguồn. |
 | Pomodoro | Bấm tên pha khi đồng hồ đang dừng để đổi giữa tập trung và nghỉ. Khi Pomodoro chạy, thanh thu gọn hiển thị pin, giờ hệ thống và vòng màu chuyển theo chiều kim đồng hồ. Vòng tím báo tập trung, xanh báo nghỉ ngắn, cam–hồng báo nghỉ dài. Các đoạn màu giãn hoặc thu cùng lúc khi đổi vòng. Chế độ giảm chuyển động bỏ qua hiệu ứng này. Bấm số hoặc đoạn dài để chọn vòng tập trung, khoảng ngắn giữa hai vòng để nghỉ ngắn và Long (Dài) để nghỉ dài. Khi đồng hồ đang chạy, chọn đoạn khác sẽ đếm lại ngay. Khi đang tạm dừng, đoạn mới sẽ chờ bạn bấm Start. Bảng hiển thị vòng cuối theo độ dài chu kỳ, ví dụ 4/4, và giữ nguyên số phiên thực sự đã hoàn thành. Bấm thanh để xem thời gian còn lại và giờ dự kiến kết thúc. Start và Resume đổi màu theo pha. Pause dùng nền xám. Kéo ra ngoài nút rồi thả để hủy thao tác. Reset đặt lại thời gian của pha hiện tại và giữ số phiên đã hoàn thành. Chế độ giảm chuyển động giữ vòng đứng yên. |
 | Shelf | Kéo tệp vào thanh để mở khay nhận. Thả để thêm thẻ tên và dung lượng hoặc kéo ra để hủy. Quầng sáng bám sát con trỏ khi kéo. Khi thả, sóng sáng lan từ đáy khay, mờ dần về phía trên khi thẻ trượt xuống. Rê chuột lên thẻ để hiện nút × gỡ thẻ. Bấm tiêu đề Shelf hoặc Clipboard để đổi chế độ nếu Clipboard đang bật. Nhấn **Chọn (Select)** để đánh dấu nhiều thẻ, **Gỡ (Remove)** để gỡ các thẻ đã chọn hoặc **Xong (Done)** để bỏ chọn. Gỡ thẻ giữ nguyên tệp gốc. Dùng **Ctrl + Alt + T** để chọn vùng OCR. Xem phím thực tế trong Shelf nếu có xung đột. |
-| Today | Hiển thị hai thông báo mới nhất trong ngày. Bấm thẻ để xem chi tiết, **+N khác** để xem tiếp và **Mới nhất** để quay lại. **Xóa** chỉ gỡ lịch sử hôm nay trong JunkiNotch, giữ nguyên thông báo của Windows. Bấm ngày để mở lịch tuần của To-do hoặc bấm thẻ công việc để mở danh sách. Nếu To-do bị ẩn, JunkiNotch mở phần Các trang để bạn bật lại. |
+| Today | Hiển thị hai thông báo mới nhất trong ngày. Thẻ ứng dụng giữ nguyên danh sách khi bấm. Thẻ lời nhắc nội bộ mở chi tiết. Chọn **+N khác** để xem tiếp và **Mới nhất** để quay lại. **Xóa** chỉ gỡ lịch sử hôm nay trong JunkiNotch, giữ nguyên thông báo của Windows. Lịch tuần chỉ hiển thị ngày. Bấm thẻ công việc để mở To-do. Nếu To-do bị ẩn, JunkiNotch mở phần Các trang để bạn bật lại. |
 | Widgets | Dùng mũi tên dưới mỗi thẻ để đổi tiện ích. Bấm vào thẻ để mở trang tương ứng. |
 
-Trong **Cài đặt → Thông báo**, bạn có thể bật trang Hôm nay, lịch sử, xem trước nội dung và chọn ngày đầu tuần. Tắt xem trước để ẩn chi tiết thông báo và tên việc trên Today. Thông báo từ ứng dụng khác cần Bridge kết nối. Tiêu đề, nội dung và logo ứng dụng chỉ giữ trong bộ nhớ đến khi khóa máy, tắt xem trước hoặc gỡ mục khỏi lịch sử. Không nhập lịch sử từ Trung tâm thông báo Windows.
+Trong **Cài đặt → Thông báo**, bạn có thể bật trang Hôm nay, lịch sử, xem trước nội dung và chọn ngày đầu tuần riêng cho Today (mặc định là thứ Hai). Tắt xem trước để ẩn chi tiết thông báo và tên việc trên Today. Kết nối Bridge 1.0.168.0 để hiện tên ứng dụng và biểu tượng 22 px. Bridge xử lý lần lượt tối đa 16 thông báo đang chờ, bỏ mục chờ cũ nhất khi đầy. Khi bật xem trước, Today nhận từng thẻ. Thanh thu gọn đợi 1,4 giây sau thẻ cuối để hiện thông báo mới nhất, tối đa 3,6 giây từ thẻ đầu tiên. Tiêu đề, tên và logo ứng dụng chỉ giữ trong bộ nhớ đến khi khóa máy, tắt xem trước hoặc gỡ mục khỏi lịch sử. Không nhập lịch sử từ Trung tâm thông báo Windows.
 
 ## Thông báo Windows tùy chọn
 
-[Bridge](Bridge) chứa mã nguồn ứng dụng JunkiNotch Notifications 1.0.166.1. Tính năng nhận thông báo từ ứng dụng khác cần biên dịch và đăng ký gói này riêng. Kho không kèm tệp thực thi.
+[Bridge](Bridge) chứa mã nguồn ứng dụng JunkiNotch Notifications 1.0.168.0. Tính năng nhận thông báo từ ứng dụng khác cần biên dịch và đăng ký gói này riêng. Kho không kèm tệp thực thi.
 
 ### Windhawk catalog build
 
@@ -36,7 +36,7 @@ For [Windhawk PR #9020](https://github.com/ramensoftware/windhawk-mods/pull/9020
 cl /std:c++20 /EHsc /utf-8 /DUNICODE /D_UNICODE /DJUNKINOTCH_CATALOG bridge.cpp /Fe:JunkiNotchBridge.exe /link /SUBSYSTEM:WINDOWS user32.lib windowsapp.lib
 ```
 
-Với bản gửi lên kho Windhawk, dùng lệnh trên để biên dịch helper hỗ trợ tiến trình riêng. Nếu đang dùng bản phát triển Pro.167 chạy trong Explorer, bỏ `/DJUNKINOTCH_CATALOG` để giữ giao thức cũ. Chỉ đăng ký một bản helper tại một thời điểm.
+Với bản gửi lên kho Windhawk, dùng lệnh trên để biên dịch helper hỗ trợ tiến trình riêng. Nếu đang dùng bản phát triển Pro.168 chạy trong Explorer, bỏ `/DJUNKINOTCH_CATALOG` để dùng Bridge 1.0.168.0 với Explorer. Chỉ đăng ký một bản helper tại một thời điểm.
 
 Trên máy phát triển cho phép đăng ký gói chưa đóng gói, chạy `Add-AppxPackage -Register .\AppxManifest.xml` trong Windows PowerShell tại cùng thư mục. Giữ thư mục này tại chỗ sau khi đăng ký.
 

@@ -11,7 +11,12 @@
 #include <winrt/Windows.Storage.h>
 #include <algorithm>
 static unsigned epoch=0;
-static unsigned newest=0;
+#include <deque>
+// Serialize icon decoding in the STA. Never retain a toast object in the queue.
+static std::deque<UINT> pending;
+static bool busy=false;
+static void drain();
+
 namespace n=winrt::Windows::UI::Notifications;
 namespace m=n::Management;
 using Access=m::UserNotificationListenerAccessStatus;
@@ -106,9 +111,18 @@ static bool deliver(std::wstring msg){
  return SendMessageTimeoutW(h,WM_COPYDATA,WPARAM(window),LPARAM(&packet),SMTO_ABORTIFHUNG|SMTO_BLOCK,800,&ok)&&ok;
 }
 #endif
-static winrt::fire_and_forget forwardToast(n::UserNotification item,unsigned session,unsigned serial){
+struct NextToast {
+ unsigned session;
+ ~NextToast(){
+  if(session!=epoch||!connected)return;
+  if(!SetTimer(window,168,950,nullptr)){busy=false;pending.clear();}
+ }
+};
+struct AppPacket168 { AppPacket148 event; wchar_t app[171]; };
+static winrt::fire_and_forget forwardToast(n::UserNotification item,unsigned session){
+ NextToast next{session};
  try{
-  AppPacket148 data{};
+  AppPacket168 envelope{};auto& data=envelope.event;
   auto info=item.AppInfo();
   std::wstring title,body;
   auto binding=item.Notification().Visual().GetBinding(n::KnownNotificationBindings::ToastGeneric());
@@ -128,7 +142,7 @@ static winrt::fire_and_forget forwardToast(n::UserNotification item,unsigned ses
    for(auto& ch:in)if(ch<32)ch=L' ';
    std::copy(in.begin(),in.end(),out);
   };
-  copy(data.title,title);copy(data.body,body);
+  copy(data.title,title);copy(data.body,body);copy(envelope.app,app);
   namespace g=winrt::Windows::Graphics::Imaging;
   try{
    if(info){
@@ -143,21 +157,32 @@ static winrt::fire_and_forget forwardToast(n::UserNotification item,unsigned ses
     }
    }
   }catch(...){}
-  if(!connected||session!=epoch||serial!=newest)co_return;
+  if(!connected||session!=epoch)co_return;
   auto mode=policy();if(!mode)co_return;
   if(mode==1){deliver(L"New notification");co_return;}
 #ifdef JUNKINOTCH_CATALOG
   bool sent=sendPacket(data);
 #else
   COPYDATASTRUCT packet{0x494C0148,sizeof(data),&data};
+  if(mode==3)packet={0x494C0168,sizeof(envelope),&envelope};
   DWORD_PTR ok=0;HWND target=junkiNotchWindow();
   bool sent=target&&SendMessageTimeoutW(target,WM_COPYDATA,WPARAM(window),LPARAM(&packet),SMTO_ABORTIFHUNG|SMTO_BLOCK,800,&ok)&&ok;
 #endif
   label(sent?L"Connected · Windows notification delivered.":L"Connected · Delivery failed.");
  }catch(...){if(session==epoch)label(L"Connected · Notification no longer available.");}
 }
+static void drain(){
+ while(connected&&!busy&&!pending.empty()){
+  auto id=pending.front();pending.pop_front();
+  if(policy()<2){pending.clear();return;}
+  try{
+   auto item=listener.GetNotification(id);if(!item)continue;
+   busy=true;forwardToast(item,epoch);
+  }catch(...){busy=false;label(L"Connected · Notification no longer available.");}
+ }
+}
 static void stop(){
- ++epoch;
+ ++epoch;KillTimer(window,168);busy=false;pending.clear();
  if(connected){try{listener.NotificationChanged(token);}catch(...){}connected=false;}
  listener=nullptr;
 }
@@ -198,12 +223,15 @@ static LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM w,LPARAM l){
   EnableWindow(GetDlgItem(h,1),TRUE);
   if(w&&listener)subscribe();else label(L"Access unavailable. Check Windows notification access.");
   return 0;
+ case WM_TIMER:
+  if(w==168){KillTimer(h,168);busy=false;drain();}
+  return 0;
  case WM_APP+2:
   if(connected)try{
    auto mode=policy();if(!mode)return 0;
    if(mode==1){label(deliver(L"New notification")?L"Connected · Private alert delivered.":L"Connected · Delivery failed.");return 0;}
-   auto item=listener.GetNotification(UINT(w));if(!item)return 0;
-   forwardToast(item,epoch,++newest);
+   if(pending.size()>=16)pending.pop_front();
+   pending.push_back(UINT(w));drain();
   }catch(...){label(L"Connected · Notification no longer available.");}
   return 0;
  case WM_CLOSE:stop();DestroyWindow(h);return 0;

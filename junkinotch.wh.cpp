@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.167
+// @version         3.9.0-rc.3-pro.168
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -13,12 +13,12 @@
 
 // ==WindhawkModReadme==
 /*
-# JunkiNotch 3.9.0-rc.3-pro.167
+# JunkiNotch 3.9.0-rc.3-pro.168
 
 Mod C++23 cho Explorer trên Windows 11 x64. Nhấn Ctrl+Alt+S để mở Settings. Tìm phím tắt trong Giới thiệu, Gemini trong Trợ lý và Google Calendar trong Việc cần làm → Lịch và công việc. Settings lưu tùy chỉnh trong kho dữ liệu của mod. Khi giá trị gốc trong Windhawk thay đổi, thiết lập mới được ưu tiên.
 
 - Rê vào dãy chấm ở đáy bảng để hiện Music, Pomodoro, Water, Shelf, To-do, Prayer, Today và Widgets. Lăn trên dock hoặc vùng trống để chuyển trang. Bánh răng mở Settings. Ask và Translate nằm trong Widgets khi bật Assistant. Prayer dùng ước tính MWL theo giờ máy với Weather hoặc WIB cho Jakarta và Bandung. Dùng ‹ › dưới mỗi thẻ để chọn một trong chín widget. Bấm thẻ để mở trang. Today hiển thị thông báo trong ngày, lịch tuần và việc chưa hoàn tất.
-- Pro.167 cho mở thẻ thông báo, xem thêm từng cặp và xóa riêng lịch sử hôm nay của JunkiNotch. Bấm ngày để mở lịch To-do hoặc bấm thẻ việc để đến danh sách. Trong Settings → Notifications có thể bật Today, lịch sử, xem trước và chọn ngày đầu tuần. Thông báo ứng dụng cần kết nối Bridge. Nội dung và logo ứng dụng chỉ được giữ trong bộ nhớ khi bật xem trước.
+- Pro.168 hiển thị biểu tượng 22 px và tên ứng dụng khi kết nối Bridge 1.0.168.0 và bật xem trước. Bấm thông báo ứng dụng giữ nguyên danh sách. Lời nhắc nội bộ mở chi tiết. Chọn **+N khác** để xem tiếp hoặc **Xóa** để gỡ lịch sử hôm nay trong JunkiNotch. Lịch tuần chỉ hiển thị ngày. Bấm thẻ công việc để mở To-do. Trong Settings → Notifications có thể bật Today, lịch sử, xem trước và chọn ngày đầu tuần riêng cho Today (mặc định thứ Hai). Tiêu đề, tên và logo ứng dụng chỉ giữ trong bộ nhớ khi bật xem trước.
 - Pomodoro hiển thị tiến trình và tổng thời gian một vòng. Bấm tên pha khi dừng để đổi giữa tập trung và nghỉ ngắn.
 - Music dùng phiên phát SMTC. Lời bài hát và khả năng tua phụ thuộc nguồn phát, dữ liệu lời và thiết lập. LRCLIB có thể nhận thông tin bài hát khi cho phép tra cứu trực tuyến.
 - Trong Music mở rộng, thanh tua nở khi rê chuột và thanh âm lượng trượt ra từ loa. Giảm chuyển động sẽ bỏ hiệu ứng này.
@@ -430,6 +430,8 @@ Dữ liệu thời tiết từ Open-Meteo (CC BY 4.0), địa danh từ GeoNames
 - calendar:
   - monthDefault: false
     $name: Open task calendar in month view
+  - todayMondayFirst: true
+    $name: Start Today weeks on Monday
   - mondayFirst: false
     $name: Start task weeks on Monday
   - taskSnooze: 10
@@ -915,6 +917,7 @@ constexpr UINT_PTR kTimerHideNativeOsd     = 4;
 constexpr UINT_PTR kTimerScreenshotStepId  = 5;
 constexpr UINT_PTR kTimerScreenshotRestId  = 6;
 constexpr UINT_PTR kTimerTooltipId         = 7;
+constexpr UINT_PTR kTimerAppBurstId        = 168;
 
 constexpr int kCanvasPaddingX = 64;
 constexpr int kCanvasPaddingY = 48;
@@ -1594,6 +1597,7 @@ struct ModSettings {
     bool taskStartAlert = true;
     bool taskEndAlert = true;
     int taskSnooze = 10;
+    bool todayMondayFirst = true;
     bool mondayFirst = false;
     bool monthDefault = false;
     int firstCity = 0;
@@ -1819,6 +1823,7 @@ struct AppPacket148 {
     unsigned char logo[48*48*4];
 };
 static_assert(sizeof(AppPacket148)==9900);
+struct AppPacket168 { AppPacket148 event; wchar_t app[171]; };
 struct OsdEvent {
     OsdKind kind = OsdKind::None;
     int priority = 0; // 1=Low, 2=Normal, 3=High
@@ -1831,6 +1836,8 @@ struct OsdEvent {
     std::wstring subtext;
     std::wstring actionPath;
     std::shared_ptr<const std::vector<BYTE>> appLogo{};
+    std::wstring appName;
+    bool historyHandled=false;
     // Local reminders share geometry with app alerts but do not use the bridge.
     enum class Reminder {None,Water,Prayer,Task,Timer,Ocr};
     Reminder reminder=Reminder::None;
@@ -4323,6 +4330,7 @@ StudioData::begin();
         s.taskStartAlert = ReadBoolMig(hKey,L"calendar.taskStartAlert",nullptr,true);
         s.taskEndAlert = ReadBoolMig(hKey,L"calendar.taskEndAlert",nullptr,true);
         s.taskSnooze = ClampVal(ReadIntMig(hKey,L"calendar.taskSnooze",nullptr,10),5,15);
+        s.todayMondayFirst = ReadBoolMig(hKey,L"calendar.todayMondayFirst",nullptr,true);
         s.mondayFirst = ReadBoolMig(hKey,L"calendar.mondayFirst",nullptr,false);
         s.monthDefault = ReadBoolMig(hKey,L"calendar.monthDefault",nullptr,false);
         s.firstCity = ClampVal(ReadIntMig(hKey,L"widgets.firstCity",nullptr,0),0,11);
@@ -5960,8 +5968,8 @@ static HttpFetchResult HttpGetHttpsUtf8Ex(
 
     HttpFetchResult res = HttpFetchResult::NetworkUnavailable;
     if (pOpen && pConn && pReq && pSend && pRecv && pQryHdr && pRead && pClose) {
-        HINTERNET_WH hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.167 (Windhawk)", 4, nullptr, nullptr, 0);
-        if (!hSess) hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.167 (Windhawk)", 0, nullptr, nullptr, 0);
+        HINTERNET_WH hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.168 (Windhawk)", 4, nullptr, nullptr, 0);
+        if (!hSess) hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.168 (Windhawk)", 0, nullptr, nullptr, 0);
         if (hSess) {
             if(pTimeouts){
                 const int t=options.lookupTimeout;
@@ -10993,7 +11001,7 @@ struct JunkiNotchUiController {
         std::wstring title,body;
         ComPtr<ID2D1Bitmap> icon;
         ULONGLONG start=0;
-        static constexpr ULONGLONG duration=125;
+        static constexpr ULONGLONG duration=170;
         void clear(){start=0;title.clear();body.clear();icon.Reset();}
         float blend(ULONGLONG now) const {
             if(!start||now>=start+duration)return 1.f;
@@ -11148,6 +11156,19 @@ struct JunkiNotchUiController {
 
     // OSD active state
     OsdEvent activeOsd{};
+    // The listener delivers every card. Only the newest banner in a short burst
+    // enters the OSD queue. Bound the wait even under a sustained stream.
+    struct AppBurst {
+        OsdEvent latest{};
+        ULONGLONG first=0,due=0;
+        UINT add(OsdEvent ev,ULONGLONG now){
+            if(!due)first=now;
+            latest=std::move(ev);latest.historyHandled=true;
+            due=std::min(now+1400ULL,first+3600ULL);
+            return now>=due?1u:UINT(due-now);
+        }
+        void clear(){latest={};first=due=0;}
+    } appBurst;
     ULONGLONG osdExpireMs = 0,osdStartMs=0;
 
     // Timer / Pomodoro V2
@@ -12619,7 +12640,7 @@ static void SplitAppNotice(OsdEvent& e){
 static void ProtectPreview(OsdEvent& ev,const ModSettings& cfg){
     if(!cfg.showPreview&&JunkiNotchNotice(ev.kind)){
         if(ev.kind==OsdKind::UtilityReminder&&ev.intVal==146){
-            ev.appLogo.reset();ev.text=L"Windows";ev.subtext=cfg.resolvedLang==UiLang::Vi?L"Thông báo mới":L"New notification";return;
+            ev.appLogo.reset();ev.appName.clear();ev.text=L"Windows";ev.subtext=cfg.resolvedLang==UiLang::Vi?L"Thông báo mới":L"New notification";return;
         }
         ev.text=cfg.resolvedLang==UiLang::Vi?L"Thông báo JunkiNotch":L"JunkiNotch notification";
         ev.subtext.clear();
@@ -12632,7 +12653,7 @@ static void ForgetTodayPreviews(JunkiNotchUiController& ui){
     ui.pageLayers.reset();
 }
 static void RecordActivityHistory(JunkiNotchUiController& ui, const OsdEvent& ev, const ModSettings& cfg) {
-    if (!cfg.enableHistory || ev.kind == OsdKind::None) return;
+    if (ev.historyHandled || !cfg.enableHistory || ev.kind == OsdKind::None) return;
     int cat = 2; // 0=Time, 1=Device, 2=System
     switch (ev.kind) {
         case OsdKind::TimerDone:
@@ -12687,7 +12708,7 @@ static void RecordActivityHistory(JunkiNotchUiController& ui, const OsdEvent& ev
         entry.title = title;
         entry.detail = detail;
         if(ev.appAlert()&&cfg.showPreview&&cfg.islandAlerts&&!ui.workstationLocked&&!ui.screenshotHiding){
-            entry.preview=std::make_shared<TodayPreview>(TodayPreview{ev.text,ev.subtext,ev.appLogo});
+            entry.preview=std::make_shared<TodayPreview>(TodayPreview{ev.text,ev.appName.empty()?L"Windows":ev.appName,ev.appLogo});
         }
         entry.utc100Ns = GetCurrentUtc100Ns();
         entry.tickMs = nowMs;
@@ -28461,7 +28482,7 @@ static void DrawUtility(UiDrawCtx& c,float l,float t,const HwState& hw,float sli
         }else if(pageIndex==6){
             using namespace std::chrono;
             const auto today=AgendaToday();
-            const auto week=TodayWeek(today,c.cfg.mondayFirst);
+            const auto week=TodayWeek(today,c.cfg.todayMondayFirst);
             const bool light=c.pal.isLight;
             auto ink=c.mc.brScratch.Get();
             auto fg=c.pal.textPrimary;
@@ -28526,7 +28547,7 @@ static void DrawUtility(UiDrawCtx& c,float l,float t,const HwState& hw,float sli
                         auto props=D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED));
                         c.rt->CreateBitmap(D2D1::SizeU(48,48),e.preview->logo->data(),192,props,badge.image.Put());
                     }
-                    if(badge.image)c.rt->DrawBitmap(badge.image.Get(),rect(43,y+10,14,14),.86f);
+                    if(badge.image)c.rt->DrawBitmap(badge.image.Get(),rect(39,y+6,22,22),1.f);
                 }else{
                     ink->SetColor(muted);
                     DrawVectorIcon(c.rt,c.mc,e.category==0?IconGlyph::Timer:IconGlyph::History,ink,l+50,t+y+17,10);
@@ -28554,10 +28575,8 @@ static void DrawUtility(UiDrawCtx& c,float l,float t,const HwState& hw,float sli
                 const auto date=week+days{i};
                 const int wd=weekday{date}.c_encoding();
                 const float x=238.f+19.5f*i;
-                bool hot=hit(710+i,x-9.75f,72,19.5f,37);
-                if(date==today)dot(x,95,8.3f,hot?0x389fff:0x0a84ff);
-                else if(hot)paint(x-8,87,16,16,8,.16f);
-                write(x-9,72,18,13,vi?viDays[wd]:enDays[wd],hot?fg:dim,false,true);
+                if(date==today)dot(x,95,8.3f,0x0a84ff);
+                write(x-9,72,18,13,vi?viDays[wd]:enDays[wd],dim,false,true);
                 write(x-9,87,18,16,num(int(unsigned(year_month_day{date}.day()))),date==today?white:fg,true,true);
             }
             int remaining=0;
@@ -33395,7 +33414,7 @@ static void StartScreenshotWorkflow(JunkiNotchUiController& ui) {
     ui.cameraUserStarted = false;
     EnsureCameraThreadState(false);
     ui.preScreenshotMode = ui.mode;
-    ui.screenshotHiding = true;
+    ui.appBurst.clear();ui.screenshotHiding = true;
     HideDesktopWidgets();
     ui.pinned = false;
     ui.mode = JunkiNotchVisualMode::Compact;
@@ -33938,7 +33957,7 @@ struct View : SettingsUI::SettingsBase {
   fill(25,66,8,8,accent,4);fill(27,68,4,4,RGB(16,21,32),2);
   for(int j=0;j<3;++j)fill(36+4*j,67-(j%2)*2,2,6+(j%2)*4,white,1);
   txt(62,51,114,20,L"JunkiNotch",13,white,500);
-  fill(63,78,6,6,accent,3);txt(74,72,102,18,L"Pro.167",11,accent);
+  fill(63,78,6,6,accent,3);txt(74,72,102,18,L"Pro.168",11,accent);
   fill(18,103,156,1,RGB(42,42,44));
   fill(10,nav(page),172,30,RGB(42,42,45),8);
   for(int i:{0,1,2,3,4,14,5,6,7,8,9,10,11,12,13}){
@@ -34535,7 +34554,7 @@ struct View : SettingsUI::SettingsBase {
    txt(291,y+13,100,17,tr(L"Today",L"Hôm nay"),11,white,600);
    for(int i=0;i<2;i++){
     int top=y+35+i*29;
-    fill(292,top,137,26,RGB(18,18,19),8);fill(302,top+10,6,6,gray,3);
+    fill(292,top,137,26,RGB(18,18,19),8);fill(297,top+5,17,17,i?RGB(48,209,88):RGB(10,132,255),4);
     fill(317,top+7,41,3,white,1);fill(317,top+16,67,2,gray,1);
     fill(407,top+6,14,2,gray,1);
    }
@@ -34554,7 +34573,7 @@ struct View : SettingsUI::SettingsBase {
    txt(397,y+93,32,15,tr(L"Clear",L"Xóa"),9,white,500,DT_CENTER);
    y+=134;pageSwitch(6,tr(L"Show Today page",L"Hiện trang Hôm nay"),tr(L"Notifications, this week and To-do",L"Thông báo, lịch tuần và công việc"));
    toggle(L"history.enabled",tr(L"Notification history",L"Lịch sử thông báo"),tr(L"Clear affects only today in JunkiNotch",L"Xóa chỉ áp dụng cho hôm nay trong JunkiNotch"));
-   inlineChoice(L"calendar.mondayFirst",tr(L"Week starts on",L"Ngày đầu tuần"),{{L"0",tr(L"Sunday",L"Chủ nhật")},{L"1",tr(L"Monday",L"Thứ hai")}},126);
+   inlineChoice(L"calendar.todayMondayFirst",tr(L"Week starts on",L"Ngày đầu tuần"),{{L"0",tr(L"Sunday",L"Chủ nhật")},{L"1",tr(L"Monday",L"Thứ hai")}},126);
    {
     int top=y,cy=row(tr(L"App notifications",L"Thông báo ứng dụng"),tr(L"Connect or disconnect the Windows listener",L"Kết nối hoặc ngắt nhận thông báo Windows"),292);
     hit(rc(214,top,418,48),L"bridge");
@@ -34567,7 +34586,7 @@ struct View : SettingsUI::SettingsBase {
    toggle(L"notifications.enableBrightnessOsd",tr(L"Brightness",L"Độ sáng"));toggle(L"notifications.enableCapsLockOsd",L"Caps Lock");toggle(L"microphone.enableMuteOsd",tr(L"Microphone",L"Micrô"));
    section(tr(L"Popups",L"Thông báo"));toggle(L"notifications.enablePowerOsd",tr(L"Battery",L"Pin"));toggle(L"network.showStatusOsd",L"Wi-Fi");toggle(L"bluetooth.showConnectionOsd",L"Bluetooth");break;
   case 13:
-   section(L"Windhawk");row(L"JunkiNotch",L"Pro.167");
+   section(L"Windhawk");row(L"JunkiNotch",L"Pro.168");
    link(tr(L"Keyboard shortcuts",L"Phím tắt"),1);
    options(L"general.language",tr(L"Language",L"Ngôn ngữ"),tr(L"JunkiNotch and settings",L"JunkiNotch và cài đặt"),{{L"auto",tr(L"System",L"Hệ thống")},{L"vi",L"Tiếng Việt"},{L"en",L"English"}});
    break;
@@ -35187,13 +35206,12 @@ static void HandleClickAction(JunkiNotchUiController& ui, const HitRegion& hit, 
                 if(GearSettings::view)GearSettings::view->go(page);
             };
             if(n>=710){
+                if(n!=717)return;
                 if(VisiblePages(ui,cfg).slot(4)<0){settings(2);return;}
                 HandleClickAction(ui,{HitId::PanelPage,4,{},true},dipX);
                 if(ui.panelPage!=4)return;
                 ui.taskForm=false;ui.taskOffset=0;
-                ui.taskAgenda=n!=717;ui.taskMonthView=false;
-                auto date=TodayWeek(today,cfg.mondayFirst)+std::chrono::days{n-710};
-                ui.agendaDay=ui.taskAgenda&&date!=today?date:std::chrono::sys_days{};
+                ui.taskAgenda=false;ui.taskMonthView=false;ui.agendaDay={};
                 return;
             }
             if(n==704){settings(14);return;}
@@ -35201,12 +35219,16 @@ static void HandleClickAction(JunkiNotchUiController& ui, const HitRegion& hit, 
             if(!cfg.enableHistory||entries.empty())return;
             if(n==703){
                 std::erase_if(ui.history,[&](const auto& e){return FromToday(e,today);});
-                ui.histScroll=0;ui.todayOffset=0;ui.todayDetail=0;
+                ui.appBurst.clear();ui.histScroll=0;ui.todayOffset=0;ui.todayDetail=0;
                 for(auto& badge:ui.todayBadges){badge.image.Reset();badge.pixels.reset();}
                 if(cfg.historyPersistLocal)SaveHistoryPersistence(ui.history,cfg);
             }else if(ui.todayDetail)ui.todayDetail=0;
             else if(n==702)ui.todayOffset=ui.todayOffset+2<int(entries.size())?ui.todayOffset+2:0;
-            else if(n<=701&&ui.todayOffset+n-700<int(entries.size()))ui.todayDetail=entries[ui.todayOffset+n-700]->id;
+            else if(n<=701&&ui.todayOffset+n-700<int(entries.size())){
+                // Windows listener entries have no safe activation target. Keep both cards visible.
+                const auto& entry=*entries[ui.todayOffset+n-700];
+                if(!entry.preview&&entry.title!=L"Windows")ui.todayDetail=entry.id;
+            }
             return;
         }
         if(ui.panelPage==1 && ui.IsPomoSegment(n)){
@@ -37858,6 +37880,18 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
             return 1;
 
         case WM_TIMER:
+            if(wParam==kTimerAppBurstId){
+                KillTimer(hwnd,kTimerAppBurstId);
+                auto& burst=ui->appBurst;
+                if(!burst.due)return 0;
+                auto cfg=ResolveEffectiveSettings(*ui,GetSettingsCopy());
+                if(!ui->workstationLocked&&!ui->screenshotHiding&&cfg.showPreview&&cfg.islandAlerts){
+                    auto now=GetTickCount64();
+                    if(now<burst.due&&SetTimer(hwnd,kTimerAppBurstId,UINT(burst.due-now),nullptr))return 0;
+                    PostOsdEvent(burst.latest);
+                }
+                burst.clear();return 0;
+            }
             if (wParam == kTimerHoverExpandId) {
                 KillTimer(hwnd, kTimerHoverExpandId);
                 const auto cfg=ResolveEffectiveSettings(*ui,GetSettingsCopy());
@@ -38759,7 +38793,7 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
                 if(ui->ws.target==3)LeaveKeyboardMode(*ui,true);
                 if (ui->keyboardModeActive) LeaveKeyboardMode(*ui, false);
                 ForgetTodayPreviews(*ui);
-                ui->workstationLocked = true;
+                ui->appBurst.clear();ui->workstationLocked = true;
                 g_osdManager.Clear();
                 ui->noticeSwap.clear();
                 if(ui->activeOsd.appAlert()){ui->activeOsd={};ui->noticeBitmap.Reset();ui->noticePixels.reset();}
@@ -38806,6 +38840,7 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
             if (!baseCfg.activeProfileId.empty()) ui->activeProfileId = baseCfg.activeProfileId;
             ModSettings cfg = ResolveEffectiveSettings(*ui, baseCfg);
             if(!cfg.showPreview||!cfg.islandAlerts||!cfg.enableHistory)ForgetTodayPreviews(*ui);
+            if(!cfg.showPreview||!cfg.islandAlerts)ui->appBurst.clear();
             if(!cfg.showPreview||!cfg.islandAlerts||IsReducedMotionActive(cfg))ui->noticeSwap.clear();
             ProtectPreview(ui->activeOsd,cfg);
             if(!cfg.islandAlerts&&JunkiNotchNotice(ui->activeOsd.kind))ui->osdExpireMs=0;
@@ -38865,14 +38900,15 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
         case WM_APP+79:{
             if(ui->workstationLocked||ui->screenshotHiding)return 0;
             auto options=GetSettingsCopy();
-            return !options.islandAlerts?0:options.showPreview?2:1;
+            return !options.islandAlerts?0:options.showPreview?3:1;
         }
         case WM_COPYDATA:{
             if(ui->workstationLocked||ui->screenshotHiding||!wParam||!lParam)return 0;
             auto packet=reinterpret_cast<const COPYDATASTRUCT*>(lParam);
-            bool rich=packet->dwData==0x494C0148;
+            const bool named=packet->dwData==0x494C0168;
+            bool rich=named||packet->dwData==0x494C0148;
             if(!packet->lpData)return 0;
-            if(rich){if(packet->cbData!=sizeof(AppPacket148))return 0;}
+            if(rich){if(packet->cbData!=(named?sizeof(AppPacket168):sizeof(AppPacket148)))return 0;}
             else if(packet->dwData!=0x494C0146||packet->cbData<4||packet->cbData>342||packet->cbData%2)return 0;
             DWORD pid=0;GetWindowThreadProcessId(HWND(wParam),&pid);
             HANDLE process=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,pid);
@@ -38886,7 +38922,11 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
             auto cfg=GetSettingsCopy();if(!cfg.islandAlerts)return 0;
             OsdEvent e;e.kind=OsdKind::UtilityReminder;e.priority=2;e.durationMs=4500;e.intVal=146;
             if(rich&&cfg.showPreview){
-                AppPacket148 data;memcpy(&data,packet->lpData,sizeof(data));
+                AppPacket168 envelope{};memcpy(&envelope,packet->lpData,packet->cbData);
+                const auto& data=envelope.event;
+                if(envelope.app[170])return 0;
+                e.appName=envelope.app;
+                for(auto& ch:e.appName)if(ch<32)ch=L' ';
                 if(data.title[170]||data.body[170])return 0;
                 e.text=data.title;e.subtext=data.body;
                 if(std::any_of(std::begin(data.logo),std::end(data.logo),[](BYTE b){return b!=0;}))
@@ -38895,7 +38935,21 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
                 e.text.assign(static_cast<const wchar_t*>(packet->lpData),packet->cbData/2-1);
                 SplitAppNotice(e);
             }
-            ProtectPreview(e,cfg);PostOsdEvent(e);return 1;
+            ProtectPreview(e,cfg);
+            if(named&&cfg.showPreview){
+                auto effective=ResolveEffectiveSettings(*ui,cfg);
+                if(!effective.islandAlerts)return 0;
+                ProtectPreview(e,effective);
+                if(effective.showPreview){
+                    RecordActivityHistory(*ui,e,effective);
+                    auto delay=ui->appBurst.add(std::move(e),GetTickCount64());
+                    if(!SetTimer(hwnd,kTimerAppBurstId,delay,nullptr)){
+                        PostOsdEvent(ui->appBurst.latest);ui->appBurst.clear();
+                    }
+                    return 1;
+                }
+            }
+            PostOsdEvent(e);return 1;
         }
         case WM_APP_OSD_EVENT: {
             ModSettings cfg = ResolveEffectiveSettings(*ui, GetSettingsCopy());
@@ -39285,6 +39339,7 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
             DestroyWindowCaptureProvider(*ui);
             KillTimer(hwnd, kTimerHoverExpandId);
             KillTimer(hwnd, kTimerCollapseId);
+            KillTimer(hwnd,kTimerAppBurstId);
             KillTimer(hwnd, kTimerHideNativeOsd);
             KillTimer(hwnd, kTimerScreenshotStepId);
             KillTimer(hwnd, kTimerScreenshotRestId);

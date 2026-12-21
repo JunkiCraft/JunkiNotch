@@ -2,7 +2,7 @@
 // @id              mac-dynamic-island
 // @name            MacBook Dynamic Island
 // @description     MacBook-style Dynamic Island for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.161
+// @version         3.9.0-rc.3-pro.162
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -13,7 +13,7 @@
 
 // ==WindhawkModReadme==
 /*
-# MacBook Dynamic Island 3.9.0-rc.3-pro.161
+# MacBook Dynamic Island 3.9.0-rc.3-pro.162
 
 Mod C++23 cho Explorer trên Windows 11 x64. Nhấn Ctrl+Alt+S để mở Settings. Tìm phím tắt trong Giới thiệu, Gemini trong Trợ lý và Google Calendar trong Việc cần làm → Lịch và công việc. Settings lưu tùy chỉnh trong kho dữ liệu của mod. Khi giá trị gốc trong Windhawk thay đổi, thiết lập mới được ưu tiên.
 
@@ -21,6 +21,7 @@ Mod C++23 cho Explorer trên Windows 11 x64. Nhấn Ctrl+Alt+S để mở Settin
 - Pomodoro hiển thị tiến trình và tổng thời gian một vòng. Bấm tên pha khi dừng để đổi giữa tập trung và nghỉ ngắn.
 - Music dùng phiên phát SMTC. Lời bài hát và khả năng tua phụ thuộc nguồn phát, dữ liệu lời và thiết lập. LRCLIB có thể nhận thông tin bài hát khi cho phép tra cứu trực tuyến.
 - Trong Music mở rộng, thanh tua nở khi rê chuột và thanh âm lượng trượt ra từ loa. Giảm chuyển động sẽ bỏ hiệu ứng này.
+- Pro.162 thêm Chọn (Select) trên Shelf. Bấm các thẻ rồi chọn Gỡ (Remove) để gỡ khỏi Shelf hoặc Xong (Done) để bỏ chọn. Tệp gốc được giữ nguyên. Bấm tiêu đề Shelf hoặc Clipboard để đổi chế độ khi Clipboard được bật.
 - Pro.161 mở Shelf khi kéo tệp vào, sau đó hiện thẻ có tên và dung lượng tệp. Rê chuột lên thẻ để ghim, sao chép đường dẫn hoặc gỡ khỏi Shelf. Kéo ra để hủy. Chế độ giảm chuyển động giữ mũi tên đứng yên.
 - Pro.160 làm các đoạn Pomodoro cùng giãn hoặc thu khi đổi vòng. Chấm sáng bám theo mép màu khi quay về vòng trước. Chế độ giảm chuyển động chuyển ngay.
 - Pro.159 cho chọn vòng trên thanh Pomodoro. Bấm số hoặc đoạn dài để tập trung, đoạn ngắn giữa hai vòng để nghỉ ngắn và Long để nghỉ dài. Đổi đoạn khi đang chạy sẽ đếm lại ngay. Khi tạm dừng, đoạn mới trở về trạng thái sẵn sàng.
@@ -5957,8 +5958,8 @@ static HttpFetchResult HttpGetHttpsUtf8Ex(
 
     HttpFetchResult res = HttpFetchResult::NetworkUnavailable;
     if (pOpen && pConn && pReq && pSend && pRecv && pQryHdr && pRead && pClose) {
-        HINTERNET_WH hSess = pOpen(L"MacDynamicIsland/3.9.0-rc.3-pro.161 (Windhawk)", 4, nullptr, nullptr, 0);
-        if (!hSess) hSess = pOpen(L"MacDynamicIsland/3.9.0-rc.3-pro.161 (Windhawk)", 0, nullptr, nullptr, 0);
+        HINTERNET_WH hSess = pOpen(L"MacDynamicIsland/3.9.0-rc.3-pro.162 (Windhawk)", 4, nullptr, nullptr, 0);
+        if (!hSess) hSess = pOpen(L"MacDynamicIsland/3.9.0-rc.3-pro.162 (Windhawk)", 0, nullptr, nullptr, 0);
         if (hSess) {
             if(pTimeouts){
                 const int t=options.lookupTimeout;
@@ -9480,7 +9481,8 @@ enum class HitId {
     ClipToNoteBase,
     PanelAction, PanelPage,
     NoteCheckBase,        // + bracket char index in ws.note
-    LyricWheelBody
+    LyricWheelBody,
+    ShelfSelectMode
 };
 
 struct HitRegion {
@@ -9615,6 +9617,8 @@ struct MaterialParameters {
     float luminosityOpacity = 0.0f;
     D2D1_COLOR_F luminosityColor{};
     float glassTint = -1.f;
+    bool shelfGlass = false;
+    bool shelfDropGlass = false;
     float tintOpacity = 0.0f;
     D2D1_COLOR_F tintColor{};
     float noiseOpacity = 0.0f;
@@ -11079,6 +11083,14 @@ struct IslandUiController {
     bool pinned = false;
     bool mouseInside = false;
     bool dragHovering = false;
+    bool shelfSelecting = false;
+    void EndShelfSelection() {
+        shelfSelecting=false;
+        lastShelfClickIdx=-1;
+        shelfClearUntilMs=0;
+        for(auto& file:shelf)file.selected=false;
+        renderDirty=true;
+    }
     ULONGLONG shelfEnterMs=0;
     float shelfReveal=1.f,shelfArrow=0.f;
     bool shelfWasExpanded=false;
@@ -16505,6 +16517,11 @@ static MaterialParameters ResolveMaterialParameters(
             mp.tintOpacity=0.38f+0.34f*tint+0.16f*tint*tint;
         }else{
             mp.glassTint=tint;
+            mp.shelfDropGlass=uiForHyst&&!uiForHyst->highContrastActive&&uiForHyst->mode==IslandVisualMode::DropTarget;
+            mp.shelfGlass=uiForHyst&&!uiForHyst->highContrastActive&&
+                (uiForHyst->mode==IslandVisualMode::DropTarget||
+                 (uiForHyst->mode==IslandVisualMode::Expanded&&uiForHyst->expandedActivity==ActivityId::Media&&
+                  uiForHyst->panelPage==3&&!uiForHyst->shelfClips));
             mp.tintColor=D2D1::ColorF(0.015f,0.017f,0.024f,1.f);
             // Match the dark panel at 40 and 60 percent, preserving the endpoints.
             const float openGlass=ClampVal((islandHeightDip-58.f)/114.f,0.f,1.f);
@@ -18044,7 +18061,7 @@ static void FillVerticalGlassVeil(
     // Interpolate back to the original profile during compact transitions.
     const float clearFraction = (1.f-ClampVal(mp.glassTint,0.f,1.f))*reveal;
     const auto veilAlpha=[&](float oldAlpha,float pass){
-        return lerp(lerp(topCap,oldAlpha,reveal),1.f-pass*clearFraction,profile);
+        return lerp(lerp(topCap,oldAlpha,reveal),1.f-pass*clearFraction*(mp.shelfGlass?(mp.shelfDropGlass?.98f:.54f):1.f),profile);
     };
     D2D1_GRADIENT_STOP stops[7]{
         {0.00f,    D2D1::ColorF(topR, topG, topB, topCap)},
@@ -18055,6 +18072,15 @@ static void FillVerticalGlassVeil(
         {lipStart, D2D1::ColorF(tr, tg, tb, veilAlpha(lipShoulder,.507f))},
         {1.00f,    D2D1::ColorF(tr, tg, tb, veilAlpha(lipBotA,.617f))}
     };
+    if(mp.shelfGlass){
+        // Keep the target luminous while dragging, then settle behind the file cards.
+        const float glow=profile*clearFraction;
+        for(int i=2;i<7;++i){
+            const float strength=glow*stops[i].position;
+            stops[i].color.g+=strength*(mp.shelfDropGlass?.064f:.009f);
+            stops[i].color.b+=strength*(mp.shelfDropGlass?.12f:.053f);
+        }
+    }
     static_assert(sizeof(stops)==sizeof(mc.glassStops));
     if(primary && mc.glassVeil && std::memcmp(stops,mc.glassStops,sizeof(stops))==0){
         mc.glassVeil->SetStartPoint({0.f,geom.topY*coordScale});
@@ -28216,7 +28242,10 @@ static void DrawUtility(UiDrawCtx& c,float l,float t,const HwState& hw,float sli
         label(32,21,78,title,1);
         const float x=32+MeasureTextDip(u.dwriteFactory.Get(),u.tfPanelTitle.Get(),title,78)+(vi?3.f:0.f);
         c.rt->DrawTextW(suffix,UINT32(wcslen(suffix)),u.tfPanelTitle.Get(),rect(x,21,110-x,20),c.mc.brAccent.Get(),D2D1_DRAW_TEXT_OPTIONS_CLIP);
-    }else if(pageIndex>=1&&pageIndex<=3)label(32,21,78,names[pageIndex],1);
+    }else if(pageIndex==3){
+        const bool clipboard=!dropping&&u.shelfClips&&c.cfg.enableClipboard;
+        label(32,21,74,clipboard?L"Clipboard":names[3],1);
+    }else if(pageIndex==1||pageIndex==2)label(32,21,78,names[pageIndex],1);
     else label(32,21,vi&&pageIndex==5?94.f:78.f,names[pageIndex],1);
     if(slide!=0.f){
         c.mc.brTextPrimary->SetOpacity(originalTextAlpha);
@@ -28764,29 +28793,9 @@ static void DrawUtility(UiDrawCtx& c,float l,float t,const HwState& hw,float sli
     }else if(pageIndex==3){
         const bool clips=!dropping&&u.shelfClips&&c.cfg.enableClipboard;
         auto sb=c.mc.brScratch.Get();
-        if(dropping||(!u.utilityError&&(u.shelf.empty()||c.cfg.enableClipboard))){
-            // With files present only the shortcut to Clipboard needs space beside Clear all.
-            const bool compactTabs=!dropping&&!clips&&!u.shelf.empty();
-            const float tabShift=compactTabs?-48.f:0.f;
-            auto group=D2D1::RoundedRect(compactTabs?rect(287,22,26,18):rect(300,22,64,18),9,9);
-            sb->SetColor(D2D1::ColorF(.115f,.115f,.12f,.88f));
-            c.rt->FillRoundedRectangle(group,u.highContrastActive?c.mc.brSurfaceSubtle.Get():sb);
-            c.rt->DrawRoundedRectangle(group,c.mc.brSurfaceHover.Get(),.8f);
-            for(int j=compactTabs?1:0;j<2;++j){
-                const bool enabled=!j||c.cfg.enableClipboard;
-                auto tab=compactTabs?rect(289,24,22,14):rect(302+32*j,24,28,14);
-                sb->SetColor(D2D1::ColorF(.345f,.335f,1.f,1.f));
-                if(j==int(clips)|| (enabled&&c.IsHovered(HitId::ShelfTabBase,j)))
-                    c.rt->FillRoundedRectangle(D2D1::RoundedRect(tab,7,7),j==int(clips)?(u.highContrastActive?c.mc.brAccent.Get():sb):c.mc.brSurfaceHover.Get());
-                sb->SetColor(D2D1::ColorF(1.f,1.f,1.f,enabled?(j==int(clips)?1.f:.72f):.38f));
-                auto glyph=u.highContrastActive?c.mc.brTextPrimary.Get():sb;
-                if(j){
-                    c.rt->DrawRoundedRectangle(D2D1::RoundedRect(rect(342.8f+tabShift,25.8f,10.4f,10.8f),2.5f,2.5f),glyph,1.15f);
-                    c.rt->FillRoundedRectangle(D2D1::RoundedRect(rect(345.4f+tabShift,24.6f,5.2f,2.8f),1.3f,1.3f),glyph);
-                }else DrawVectorIcon(c.rt,c.mc,IconGlyph::Folder,glyph,l+316+tabShift,t+31,15.f);
-                if(enabled)RegisterHit(u,HitId::ShelfTabBase,j,compactTabs?rect(287,22,26,18):rect(300+32*j,22,32,18));
-            }
-        }
+        // The title switches views without adding controls to the drop surface.
+        if(!dropping&&c.cfg.enableClipboard&&!u.shelfSelecting)
+            RegisterHit(u,HitId::ShelfTabBase,clips?0:1,rect(29,20,clips?73.f:38.f,22));
         auto drawTray=[&](bool highlighted){
             auto zone=D2D1::RoundedRect(highlighted?rect(28,56,344,92):rect(32,57,336,90),15,15);
             auto edge=c.pal.textPrimary;edge.a*=.043f;
@@ -28794,11 +28803,11 @@ static void DrawUtility(UiDrawCtx& c,float l,float t,const HwState& hw,float sli
             c.rt->FillRoundedRectangle(zone,sb);
             if(highlighted&&!u.highContrastActive){
                 if(!u.shelfLight){
-                    const D2D1_GRADIENT_STOP stops[]={{0,D2D1::ColorF(1.f,1.f,1.f,.16f)},
+                    const D2D1_GRADIENT_STOP stops[]={{0,D2D1::ColorF(1.f,1.f,1.f,.17f)},
                         {1,D2D1::ColorF(1.f,1.f,1.f,0.f)}};
                     ComPtr<ID2D1GradientStopCollection> palette;
                     if(SUCCEEDED(c.rt->CreateGradientStopCollection(stops,2,palette.Put())))
-                        c.rt->CreateRadialGradientBrush(D2D1::RadialGradientBrushProperties({l+200,t+94},{0,0},94,56),
+                        c.rt->CreateRadialGradientBrush(D2D1::RadialGradientBrushProperties({l+200,t+94},{0,0},96,61),
                             palette.Get(),u.shelfLight.Put());
                 }
                 if(u.shelfLight){
@@ -28866,20 +28875,28 @@ static void DrawUtility(UiDrawCtx& c,float l,float t,const HwState& hw,float sli
                 }
                 c.rt->PopAxisAlignedClip();
             }
-            if(age<420.f&&u.shelfFade){
+            if(age<365.f&&u.shelfFade){
                 c.rt->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(),nullptr,
-                    D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,D2D1::Matrix3x2F::Identity(),1.f-u.DockReveal(age/420.f)),u.shelfFade.Get());
+                    D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,D2D1::Matrix3x2F::Identity(),1.f-u.DockReveal(age/365.f)),u.shelfFade.Get());
                 drawTray(true);
                 c.rt->PopLayer();
             }
-            const bool armed=now<u.shelfClearUntilMs;
+            const bool removing=u.shelfSelecting&&std::any_of(u.shelf.begin(),u.shelf.end(),
+                [](const ShelfEntry& item){return item.selected;});
+            const bool armed=!removing&&now<u.shelfClearUntilMs;
+            const auto pick=rect(68,23,36,16);
+            sb->SetColor(D2D1::ColorF(.8f,.82f,.87f,c.IsHovered(HitId::ShelfSelectMode,0)?.24f:.13f));
+            c.rt->FillRoundedRectangle(D2D1::RoundedRect(pick,8,8),u.highContrastActive?c.mc.brSurfaceHover.Get():sb);
+            textAt(68,21,36,u.shelfSelecting?(vi?L"Xong":L"Done"):(vi?L"Chọn":L"Select"),1,true,
+                u.shelfSelecting?(c.pal.isLight?RGB(15,76,189):RGB(93,169,255)):(c.pal.isLight?RGB(22,23,28):RGB(248,248,249)));
+            RegisterHit(u,HitId::ShelfSelectMode,0,pick);
             if(!u.utilityError){
                 const auto button=rect(318,23,56,16);
                 sb->SetColor(D2D1::ColorF(.94f,.24f,.2f,armed?.38f:.15f));
                 c.rt->FillRoundedRectangle(D2D1::RoundedRect(button,8,8),u.highContrastActive?c.mc.brSurfaceHover.Get():sb);
-                textAt(318,21,56,armed?(vi?L"Xác nhận":L"Confirm"):(vi?L"Gỡ hết":L"Clear all"),1,true,
+                textAt(318,21,56,removing?(vi?L"Gỡ":L"Remove"):armed?(vi?L"Xác nhận":L"Confirm"):(vi?L"Gỡ hết":L"Clear all"),1,true,
                     c.pal.isLight?RGB(167,36,30):RGB(255,123,108));
-                RegisterHit(u,HitId::ShelfClear,0,button);
+                RegisterHit(u,removing?HitId::ShelfRemoveSelected:HitId::ShelfClear,0,button);
             }
             u.shelfOffset=ClampVal(u.shelfOffset,0,std::max(0,count-5));
             const auto muted=c.pal.isLight?RGB(86,86,91):RGB(158,158,163);
@@ -28891,14 +28908,20 @@ static void DrawUtility(UiDrawCtx& c,float l,float t,const HwState& hw,float sli
                     c.IsHovered(HitId::ShelfPinBase,k)||c.IsHovered(HitId::PanelAction,400+k);
                 const float ms=now>file.arrivedAt?float(now-file.arrivedAt):0.f;
                 const bool fresh=u.shelfArrivalUntil&&file.arrivedAt&&ms<500.f;
-                const float fade=fresh?u.DockReveal((ms-45.f)/335.f):1.f;
-                const float y=50.f-(fresh?20.f*(1.f-u.DockReveal(ms/485.f)):0.f);
+                const float fade=fresh?u.DockReveal((ms-32.f)/328.f):1.f;
+                const float y=50.f-(fresh?18.f*(1.f-u.DockReveal(ms/430.f)):0.f);
                 const auto hit=rect(x,50,66,90);
                 if(fade<=.001f)continue;
                 const bool layer=fade<1.f&&u.shelfFade;
                 if(layer)c.rt->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(),nullptr,
                     D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,D2D1::Matrix3x2F::Identity(),fade),u.shelfFade.Get());
-                if(hot||file.selected)c.rt->FillRoundedRectangle(D2D1::RoundedRect(hit,10,10),c.mc.brSurfaceHover.Get());
+                if(file.selected&&u.shelfSelecting){
+                    auto outline=D2D1::RoundedRect(rect(x+2,55,62,84),12,12);
+                    sb->SetColor(D2D1::ColorF(.16f,.38f,1.f,.19f));
+                    c.rt->FillRoundedRectangle(outline,u.highContrastActive?c.mc.brSurfaceHover.Get():sb);
+                    sb->SetColor(D2D1::ColorF(.23f,.54f,1.f,1.f));
+                    c.rt->DrawRoundedRectangle(outline,u.highContrastActive?c.mc.brTextPrimary.Get():sb,1.35f);
+                }else if(hot||file.selected)c.rt->FillRoundedRectangle(D2D1::RoundedRect(hit,10,10),c.mc.brSurfaceHover.Get());
                 if(file.iconBitmap&&!file.missing){
                     const auto size=file.iconBitmap->GetSize();
                     const float scale=44.f/std::max(1.f,std::max(size.width,size.height));
@@ -28921,6 +28944,20 @@ static void DrawUtility(UiDrawCtx& c,float l,float t,const HwState& hw,float sli
                 textAt(x+1,y+70,64,file.missing?(vi?L"Thiếu":L"Missing"):file.sizeLabel,1,true,muted);
                 if(layer)c.rt->PopLayer();
                 RegisterHit(u,HitId::ShelfCardBase,k,hit);
+                if(u.shelfSelecting){
+                    const float cx=l+x+14,cy=t+64;
+                    auto ring=D2D1::Ellipse({cx,cy},6.5f,6.5f);
+                    sb->SetColor(file.selected?D2D1::ColorF(.17f,.43f,1.f,1.f):D2D1::ColorF(0.f,0.f,0.f,.35f));
+                    c.rt->FillEllipse(ring,u.highContrastActive?c.mc.brSurfaceHover.Get():sb);
+                    sb->SetColor(D2D1::ColorF(1.f,1.f,1.f,.97f));
+                    auto pen=u.highContrastActive?c.mc.brTextPrimary.Get():sb;
+                    c.rt->DrawEllipse(ring,pen,1.f);
+                    if(file.selected){
+                        c.rt->DrawLine({cx-3,cy},{cx-1,cy+2.5f},pen,1.45f);
+                        c.rt->DrawLine({cx-1,cy+2.5f},{cx+3,cy-3},pen,1.45f);
+                    }
+                    continue;
+                }
                 if(hot||file.pinned||u.keyboardModeActive)
                     UiIconButton(c,rect(x+1,49,16,16),file.pinned?IconGlyph::PinFilled:IconGlyph::Pin,
                         HitId::ShelfPinBase,k,file.pinned,true,true,10.f);
@@ -33711,7 +33748,7 @@ struct View : SettingsUI::SettingsBase {
   fill(25,66,8,8,accent,4);fill(27,68,4,4,RGB(16,21,32),2);
   for(int j=0;j<3;++j)fill(36+4*j,67-(j%2)*2,2,6+(j%2)*4,white,1);
   txt(62,51,114,20,L"Dynamic Island",13,white,500);
-  fill(63,78,6,6,accent,3);txt(74,72,102,18,L"Pro.161",11,accent);
+  fill(63,78,6,6,accent,3);txt(74,72,102,18,L"Pro.162",11,accent);
   fill(18,103,156,1,RGB(42,42,44));
   fill(10,nav(page),172,30,RGB(42,42,45),8);
   for(int i:{0,1,2,3,4,14,5,6,7,8,9,10,11,12,13}){
@@ -34320,7 +34357,7 @@ struct View : SettingsUI::SettingsBase {
    toggle(L"notifications.enableBrightnessOsd",tr(L"Brightness",L"Độ sáng"));toggle(L"notifications.enableCapsLockOsd",L"Caps Lock");toggle(L"microphone.enableMuteOsd",tr(L"Microphone",L"Micrô"));
    section(tr(L"Popups",L"Thông báo"));toggle(L"notifications.enablePowerOsd",tr(L"Battery",L"Pin"));toggle(L"network.showStatusOsd",L"Wi-Fi");toggle(L"bluetooth.showConnectionOsd",L"Bluetooth");break;
   case 13:
-   section(L"Windhawk");row(L"MacBook Dynamic Island",L"Pro.161");
+   section(L"Windhawk");row(L"MacBook Dynamic Island",L"Pro.162");
    link(tr(L"Keyboard shortcuts",L"Phím tắt"),1);
    options(L"general.language",tr(L"Language",L"Ngôn ngữ"),tr(L"Island and settings",L"Island và cài đặt"),{{L"auto",tr(L"System",L"Hệ thống")},{L"vi",L"Tiếng Việt"},{L"en",L"English"}});
    break;
@@ -35628,6 +35665,13 @@ static void HandleClickAction(IslandUiController& ui, const HitRegion& hit, floa
                 PersistCurrentShelf(ui, cfg);
             }
             break;
+        case HitId::ShelfSelectMode: {
+            const bool enter=!ui.shelfSelecting&&!ui.shelf.empty();
+            ui.EndShelfSelection();
+            ui.shelfSelecting=enter;
+            ui.pageLayers.reset();
+            break;
+        }
         case HitId::ShelfClear:
             if (!ui.shelf.empty()) {
                 ULONGLONG now = GetTickCount64();
@@ -35642,7 +35686,7 @@ static void HandleClickAction(IslandUiController& ui, const HitRegion& hit, floa
                 if (ui.shelfUndoStack.size() >= 10) ui.shelfUndoStack.erase(ui.shelfUndoStack.begin());
                 ui.shelfUndoStack.push_back(std::move(undoBatch));
                 ui.shelf.clear();
-                ui.shelfOffset=0;ui.shelfArrivalUntil=0;
+                ui.EndShelfSelection();ui.shelfOffset=0;ui.shelfArrivalUntil=0;
                 ui.shelfScroll = 0;
                 PersistCurrentShelf(ui, cfg);
             }
@@ -35678,6 +35722,8 @@ static void HandleClickAction(IslandUiController& ui, const HitRegion& hit, floa
                 ui.shelf.erase(
                     std::remove_if(ui.shelf.begin(), ui.shelf.end(), [](const ShelfEntry& s) { return s.selected; }),
                     ui.shelf.end());
+                ui.EndShelfSelection();
+                ui.pageLayers.reset();
                 if (ui.shelfScroll > 0 && ui.shelfScroll >= static_cast<int>(ui.shelf.size())) {
                     ui.shelfScroll = std::max(0, static_cast<int>(ui.shelf.size()) - 1);
                 }
@@ -35705,7 +35751,9 @@ static void HandleClickAction(IslandUiController& ui, const HitRegion& hit, floa
             if (hit.param >= 0 && hit.param < static_cast<int>(ui.shelf.size())) {
                 bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
                 bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
-                if (ctrl) {
+                if (ctrl || ui.shelfSelecting) {
+                    ui.renderDirty=true;
+                    ui.shelfClearUntilMs=0;
                     ui.shelf[hit.param].selected = !ui.shelf[hit.param].selected;
                     ui.lastShelfClickIdx = hit.param;
                 } else if (shift && ui.lastShelfClickIdx >= 0 && ui.lastShelfClickIdx < static_cast<int>(ui.shelf.size())) {
@@ -36040,7 +36088,7 @@ static void HandleClickAction(IslandUiController& ui, const HitRegion& hit, floa
             break;
         case HitId::ShelfTabBase:
             if(ui.expandedActivity==ActivityId::Media&&ui.panelPage==3){
-                if(hit.param<2){ui.shelfClips=hit.param==1&&cfg.enableClipboard;ui.clipScroll=0;}
+                if(hit.param<2){if(ui.shelfSelecting)ui.EndShelfSelection();ui.shelfClips=hit.param==1&&cfg.enableClipboard;ui.clipScroll=0;}
                 else ui.clipScroll=ClampVal(ui.clipScroll+(hit.param==2?-3:3),0,std::max(0,int(ui.clipboard.size())-3));
                 ui.renderDirty=true;
                 break;
@@ -36767,7 +36815,7 @@ static void StepAllAnimations(IslandUiController& ui, bool forceRender = false) 
     ComputeTargetGeometry(ui, cfg, media, targetW, targetH, targetBotR, targetAlpha);
     if(ui.mode==IslandVisualMode::DropTarget&&ui.dragHovering&&!reducedMenu){
         const float age=float(nowTick-ui.shelfEnterMs);
-        const float reveal=ui.DockReveal(age/(ui.shelfWasExpanded?135.f:240.f));
+        const float reveal=ui.DockReveal(age/(ui.shelfWasExpanded?135.f:256.f));
         targetW=ui.shelfOriginW+(targetW-ui.shelfOriginW)*reveal;
         targetH=ui.shelfOriginH+(targetH-ui.shelfOriginH)*reveal;
     }
@@ -36961,7 +37009,7 @@ static void StepAllAnimations(IslandUiController& ui, bool forceRender = false) 
     const bool shelfMotion=ui.mode==IslandVisualMode::DropTarget&&ui.dragHovering&&!reduceIcons;
     if(ui.mode==IslandVisualMode::DropTarget){
         const float age=float(nowTick-ui.shelfEnterMs);
-        const float reveal=shelfMotion?ui.DockReveal((age-(ui.shelfWasExpanded?0.f:156.f))/310.f):1.f;
+        const float reveal=shelfMotion?ui.DockReveal((age-(ui.shelfWasExpanded?0.f:143.f))/342.f):1.f;
         const float offset=shelfMotion?1.5f*std::sin(age*.005236f):0.f;
         ui.renderDirty|=ui.shelfReveal!=reveal||ui.shelfArrow!=offset;
         ui.shelfReveal=reveal;
@@ -37343,6 +37391,8 @@ static std::wstring ResolveTooltipText(const IslandUiController& ui, const ModSe
             return cfg.resolvedLang == UiLang::Vi ? L"Lưu vào Ghi chú nhanh" : L"Send to Quick Notes";
         case HitId::ClipClearAll:
             return L.clearAll;
+        case HitId::ShelfSelectMode:
+            return cfg.resolvedLang == UiLang::Vi ? L"Chọn thẻ" : L"Select items";
         case HitId::ShelfCopyPaths:
             return cfg.resolvedLang == UiLang::Vi ? L"Sao chép các đường dẫn đã chọn" : L"Copy selected paths";
         case HitId::ShelfClear:
@@ -37722,7 +37772,7 @@ static LRESULT CALLBACK IslandWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam, LP
             }
 
             // Dragging shelf card(s) out via OLE DoDragDrop (COPY | LINK only — never move/delete source files!)
-            if (ui->activeDragId == HitId::ShelfCardBase && !ui->shelfDragInitiated && (wParam & MK_LBUTTON)) {
+            if (!ui->shelfSelecting && ui->activeDragId == HitId::ShelfCardBase && !ui->shelfDragInitiated && (wParam & MK_LBUTTON)) {
                 POINT cur{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
                 if (std::abs(cur.x - ui->dragStartPt.x) >= 6 || std::abs(cur.y - ui->dragStartPt.y) >= 6) {
                     ui->shelfDragInitiated = true;
@@ -38113,7 +38163,9 @@ static LRESULT CALLBACK IslandWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam, LP
             g_dragGeneration=0;
             if (ui->activeDragId == HitId::ShelfCardBase && !ui->shelfDragInitiated) {
                 HitRegion hr{HitId::ShelfCardBase, ui->dragShelfIdx, {}};
-                HandleClickAction(*ui, hr, 0.0f);
+                auto release=HitTestDip(*ui,GET_X_LPARAM(lParam)/ui->frameScale,GET_Y_LPARAM(lParam)/ui->frameScale);
+                if(!ui->shelfSelecting||(release.id==hr.id&&release.param==hr.param))
+                    HandleClickAction(*ui, hr, 0.0f);
             }
             if(GetCapture()==hwnd&&ui->pressedId==HitId::PanelAction&&
                ((ui->panelPage==1&&(ui->pressedParam==10||ui->IsPomoSegment(ui->pressedParam))&&ui->mode==IslandVisualMode::Expanded)||
@@ -38991,6 +39043,7 @@ static LRESULT CALLBACK IslandWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam, LP
                     ClampVal(pt.y/scale-ui->lastGeom.topY,46.f,149.f)};
                 ui->shelfOffset=std::max(0,int(ui->shelf.size())-5);
                 ui->shelfClearUntilMs=0;
+                ui->EndShelfSelection();
                 ui->shelfArrivalUntil=animate?received+610:0;
                 PersistCurrentShelf(*ui,cfg);
                 TriggerEyeEvent(*ui,EyeExpression::Happy,4,1800);

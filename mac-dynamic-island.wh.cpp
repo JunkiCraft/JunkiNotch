@@ -2,7 +2,7 @@
 // @id              mac-dynamic-island
 // @name            MacBook Dynamic Island
 // @description     MacBook-style Dynamic Island for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.153
+// @version         3.9.0-rc.3-pro.154
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -13,13 +13,14 @@
 
 // ==WindhawkModReadme==
 /*
-# MacBook Dynamic Island 3.9.0-rc.3-pro.153
+# MacBook Dynamic Island 3.9.0-rc.3-pro.154
 
 Mod C++23 cho Explorer trên Windows 11 x64. Nhấn Ctrl+Alt+S để mở Settings. Tìm phím tắt trong Giới thiệu, Gemini trong Trợ lý và Google Calendar trong Việc cần làm → Lịch và công việc. Settings lưu tùy chỉnh trong kho dữ liệu của mod. Khi giá trị gốc trong Windhawk thay đổi, thiết lập mới được ưu tiên.
 
 - Rê vào dãy chấm ở đáy bảng để hiện Music, Pomodoro, Water, Shelf, To-do, Prayer, Today và Widgets. Lăn trên dock hoặc vùng trống để chuyển trang. Bánh răng mở Settings. Ask và Translate nằm trong Widgets khi bật Assistant. Prayer dùng ước tính MWL theo giờ máy với Weather hoặc WIB cho Jakarta và Bandung. Dùng ‹ › dưới mỗi thẻ để chọn một trong chín widget. Bấm thẻ để mở trang. Today chỉ tổng hợp hoạt động Island trong ngày.
 - Pomodoro hiển thị tiến trình và tổng thời gian một vòng. Bấm tên pha khi dừng để đổi giữa tập trung và nghỉ ngắn.
 - Music dùng phiên phát SMTC. Lời bài hát và khả năng tua phụ thuộc nguồn phát, dữ liệu lời và thiết lập. LRCLIB có thể nhận thông tin bài hát khi cho phép tra cứu trực tuyến.
+- Pro.154 giảm quầng sáng ngoài, căn nhịp nghỉ ngắn và tách màu cam–hồng cho nghỉ dài. Bấm Long khi đồng hồ dừng để chọn nghỉ dài.
 - Pro.153 dùng vòng màu chuyển theo chiều kim đồng hồ khi Pomodoro chạy. Mở Pomodoro để xem thời gian còn lại.
 - Pro.152 hiển thị pin, giờ hệ thống và vòng Pomodoro. Ảnh bìa không tách riêng trong trạng thái này.
 - Pro.151 tăng độ đậm chữ nút nhắc, thêm quầng sáng Pomodoro và tinh chỉnh chuyển động thẻ nhắc nội bộ.
@@ -5933,8 +5934,8 @@ static HttpFetchResult HttpGetHttpsUtf8Ex(
 
     HttpFetchResult res = HttpFetchResult::NetworkUnavailable;
     if (pOpen && pConn && pReq && pSend && pRecv && pQryHdr && pRead && pClose) {
-        HINTERNET_WH hSess = pOpen(L"MacDynamicIsland/3.9.0-rc.3-pro.153 (Windhawk)", 4, nullptr, nullptr, 0);
-        if (!hSess) hSess = pOpen(L"MacDynamicIsland/3.9.0-rc.3-pro.153 (Windhawk)", 0, nullptr, nullptr, 0);
+        HINTERNET_WH hSess = pOpen(L"MacDynamicIsland/3.9.0-rc.3-pro.154 (Windhawk)", 4, nullptr, nullptr, 0);
+        if (!hSess) hSess = pOpen(L"MacDynamicIsland/3.9.0-rc.3-pro.154 (Windhawk)", 0, nullptr, nullptr, 0);
         if (hSess) {
             if(pTimeouts){
                 const int t=options.lookupTimeout;
@@ -11382,8 +11383,8 @@ struct IslandUiController {
     ULONGLONG waterRepeatAt=0;
     uint64_t nextReminderToken=1;
     ComPtr<ID2D1LinearGradientBrush> reminderGradient;
-    ComPtr<ID2D1LinearGradientBrush> pomoSweep[2];
-    ComPtr<ID2D1RadialGradientBrush> pomoHalo[2];
+    ComPtr<ID2D1LinearGradientBrush> pomoSweep[3];
+    ComPtr<ID2D1RadialGradientBrush> pomoHalo[3];
     ULONGLONG pomoLastDraw=0;
     bool taskAgenda=false, taskMonthView=false;
     std::chrono::sys_days agendaDay{}; // zero follows local today
@@ -27216,7 +27217,14 @@ static void DrawCompactMusicClock(UiDrawCtx& c,float cx,float y,const HwState& h
     if(period[0])c.rt->DrawTextW(period,UINT32(wcslen(period)),suffix,
         {x+tw+4,y-8,x+tw+pw+2,y+12},ink,D2D1_DRAW_TEXT_OPTIONS_CLIP);
     if(pomo){
-        const int phase=ui.timerPhase==0?0:1;
+        const int phase=ClampVal(ui.timerPhase,0,2);
+        struct RingPalette { UINT32 from,to,edge,core,inner; };
+        static constexpr RingPalette colors[]={
+            {0xA356F7,0x606BFF,0xAC59FF,0xE2C6FF,0xDBBCFF},
+            {0x33D39B,0x23D3EC,0x37E8A9,0xC5FFEB,0xB5FEE0},
+            {0xFDB975,0xF578B5,0xFF74BA,0xFFD2E9,0xFFC7E1}
+        };
+        const auto& tint=colors[phase];
         const D2D1_POINT_2F center={cx+55.f,y};
         const auto circle=D2D1::Ellipse(center,6.5f,6.5f);
         if(ui.highContrastActive){
@@ -27226,18 +27234,18 @@ static void DrawCompactMusicClock(UiDrawCtx& c,float cx,float y,const HwState& h
         auto& sweep=ui.pomoSweep[phase];
         auto& halo=ui.pomoHalo[phase];
         if(!sweep){
-            D2D1_GRADIENT_STOP stops[]={{0,D2D1::ColorF(phase?0x33D39B:0xA356F7)},
-                                        {1,D2D1::ColorF(phase?0x23D3EC:0x606BFF)}};
+            D2D1_GRADIENT_STOP stops[]={{0,D2D1::ColorF(tint.from)},
+                                        {1,D2D1::ColorF(tint.to)}};
             ComPtr<ID2D1GradientStopCollection> palette;
             if(SUCCEEDED(c.rt->CreateGradientStopCollection(stops,2,palette.Put())))
                 c.rt->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties({0,0},{1,0}),palette.Get(),sweep.Put());
         }
         if(!halo){
-            const UINT32 outer=phase?0x37E8A9:0xAC59FF;
-            D2D1_GRADIENT_STOP stops[]={{0,D2D1::ColorF(phase?0xC5FFEB:0xE2C6FF,.225f)},
-                {.22f,D2D1::ColorF(phase?0xB5FEE0:0xDBBCFF,.205f)},
-                {.45f,D2D1::ColorF(outer,.146f)},{.63f,D2D1::ColorF(outer,.10f)},
-                {.84f,D2D1::ColorF(outer,.04f)},{1,D2D1::ColorF(outer,0.f)}};
+            const UINT32 outer=tint.edge;
+            D2D1_GRADIENT_STOP stops[]={{0,D2D1::ColorF(tint.core,.225f)},
+                {.22f,D2D1::ColorF(tint.inner,.205f)},
+                {.45f,D2D1::ColorF(outer,.132f)},{.63f,D2D1::ColorF(outer,.082f)},
+                {.84f,D2D1::ColorF(outer,.032f)},{1,D2D1::ColorF(outer,0.f)}};
             ComPtr<ID2D1GradientStopCollection> palette;
             if(SUCCEEDED(c.rt->CreateGradientStopCollection(stops,6,palette.Put())))
                 c.rt->CreateRadialGradientBrush(D2D1::RadialGradientBrushProperties(center,{0,0},15.f,15.f),palette.Get(),halo.Put());
@@ -27246,7 +27254,10 @@ static void DrawCompactMusicClock(UiDrawCtx& c,float cx,float y,const HwState& h
         const auto tick=GetTickCount64();
         const auto elapsed=tick>=ui.timerMonoStartMs?tick-ui.timerMonoStartMs:0ULL;
         const bool still=ui.studioSample||IsReducedMotionActive(c.cfg);
-        const float theta=still?0.f:float(std::fmod(double(elapsed)*.0006,6.28318530718));
+        // A full short-break sweep measured over four revolutions takes about 10.473 s.
+        constexpr double tau=6.28318530718;
+        const double rate=phase==1?tau/10473.0:.0006;
+        const float theta=still?0.f:float(std::fmod(double(elapsed)*rate,tau));
         const float pulse=still?.71f:.71f+.29f*std::cos(float(elapsed%5500)*.00114239733f);
         if(halo){
             halo->SetCenter(center);halo->SetOpacity(pulse*c.pal.textPrimary.a);
@@ -28357,6 +28368,7 @@ static void DrawUtility(UiDrawCtx& c,float l,float t,const HwState& hw,float sli
         textAt(194,122,175,span+L" · "+num(total)+(vi?L" phiên":L" sessions"),1,false,muted);
         // The phase caption remains a shortcut while paused.
         if(!u.timerRunning){
+            RegisterHit(u,HitId::PanelAction,14,rect(339,106,32,17));
             const int id=phaseId?13:12;
             RegisterHit(u,HitId::PanelAction,id,rect(32,44,142,22));
         }
@@ -33364,7 +33376,7 @@ struct View : SettingsUI::SettingsBase {
   fill(25,66,8,8,accent,4);fill(27,68,4,4,RGB(16,21,32),2);
   for(int j=0;j<3;++j)fill(36+4*j,67-(j%2)*2,2,6+(j%2)*4,white,1);
   txt(62,51,114,20,L"Dynamic Island",13,white,500);
-  fill(63,78,6,6,accent,3);txt(74,72,102,18,L"Pro.153",11,accent);
+  fill(63,78,6,6,accent,3);txt(74,72,102,18,L"Pro.154",11,accent);
   fill(18,103,156,1,RGB(42,42,44));
   fill(10,nav(page),172,30,RGB(42,42,45),8);
   for(int i:{0,1,2,3,4,14,5,6,7,8,9,10,11,12,13}){
@@ -33973,7 +33985,7 @@ struct View : SettingsUI::SettingsBase {
    toggle(L"notifications.enableBrightnessOsd",tr(L"Brightness",L"Độ sáng"));toggle(L"notifications.enableCapsLockOsd",L"Caps Lock");toggle(L"microphone.enableMuteOsd",tr(L"Microphone",L"Micrô"));
    section(tr(L"Popups",L"Thông báo"));toggle(L"notifications.enablePowerOsd",tr(L"Battery",L"Pin"));toggle(L"network.showStatusOsd",L"Wi-Fi");toggle(L"bluetooth.showConnectionOsd",L"Bluetooth");break;
   case 13:
-   section(L"Windhawk");row(L"MacBook Dynamic Island",L"Pro.153");
+   section(L"Windhawk");row(L"MacBook Dynamic Island",L"Pro.154");
    link(tr(L"Keyboard shortcuts",L"Phím tắt"),1);
    options(L"general.language",tr(L"Language",L"Ngôn ngữ"),tr(L"Island and settings",L"Island và cài đặt"),{{L"auto",tr(L"System",L"Hệ thống")},{L"vi",L"Tiếng Việt"},{L"en",L"English"}});
    break;
@@ -34585,12 +34597,12 @@ static void HandleClickAction(IslandUiController& ui, const HitRegion& hit, floa
         ui.pageLayers.reset();
         const int n=hit.param;
         ui.renderDirty=true;ui.flow.lastInteractMs=GetTickCount64();
-        if(n>=10&&n<=13){
+        if(n>=10&&n<=14){
             auto act=[&](HitId id){HandleClickAction(ui,{id,0,{},true},0);};
             if(n>=12&&ui.timerRunning)return;
             if(!ui.pomodoroMode&&!ui.timerRunning){act(HitId::TimerModePomodoro);ui.timeSubTab=1;}
             if(n>=12){
-                const int phase=n==12?1:0;
+                const int phase=n==14?2:n==12?1:0;
                 if(ui.timerPhase!=phase){ui.timerPhase=phase;act(HitId::TimerReset);}
             }else if(n==10)act(HitId::TimerToggle);
             else if(ui.pomodoroMode){ui.timerPhase=0;ui.timerCompletedCycles=0;act(HitId::TimerReset);}

@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.166
+// @version         3.9.0-rc.3-pro.167
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -13,11 +13,12 @@
 
 // ==WindhawkModReadme==
 /*
-# JunkiNotch 3.9.0-rc.3-pro.166
+# JunkiNotch 3.9.0-rc.3-pro.167
 
 Mod C++23 cho Explorer trên Windows 11 x64. Nhấn Ctrl+Alt+S để mở Settings. Tìm phím tắt trong Giới thiệu, Gemini trong Trợ lý và Google Calendar trong Việc cần làm → Lịch và công việc. Settings lưu tùy chỉnh trong kho dữ liệu của mod. Khi giá trị gốc trong Windhawk thay đổi, thiết lập mới được ưu tiên.
 
-- Rê vào dãy chấm ở đáy bảng để hiện Music, Pomodoro, Water, Shelf, To-do, Prayer, Today và Widgets. Lăn trên dock hoặc vùng trống để chuyển trang. Bánh răng mở Settings. Ask và Translate nằm trong Widgets khi bật Assistant. Prayer dùng ước tính MWL theo giờ máy với Weather hoặc WIB cho Jakarta và Bandung. Dùng ‹ › dưới mỗi thẻ để chọn một trong chín widget. Bấm thẻ để mở trang. Today chỉ tổng hợp hoạt động JunkiNotch trong ngày.
+- Rê vào dãy chấm ở đáy bảng để hiện Music, Pomodoro, Water, Shelf, To-do, Prayer, Today và Widgets. Lăn trên dock hoặc vùng trống để chuyển trang. Bánh răng mở Settings. Ask và Translate nằm trong Widgets khi bật Assistant. Prayer dùng ước tính MWL theo giờ máy với Weather hoặc WIB cho Jakarta và Bandung. Dùng ‹ › dưới mỗi thẻ để chọn một trong chín widget. Bấm thẻ để mở trang. Today hiển thị thông báo trong ngày, lịch tuần và việc chưa hoàn tất.
+- Pro.167 cho mở thẻ thông báo, xem thêm từng cặp và xóa riêng lịch sử hôm nay của JunkiNotch. Bấm ngày để mở lịch To-do hoặc bấm thẻ việc để đến danh sách. Trong Settings → Notifications có thể bật Today, lịch sử, xem trước và chọn ngày đầu tuần. Thông báo ứng dụng cần kết nối Bridge. Nội dung và logo ứng dụng chỉ được giữ trong bộ nhớ khi bật xem trước.
 - Pomodoro hiển thị tiến trình và tổng thời gian một vòng. Bấm tên pha khi dừng để đổi giữa tập trung và nghỉ ngắn.
 - Music dùng phiên phát SMTC. Lời bài hát và khả năng tua phụ thuộc nguồn phát, dữ liệu lời và thiết lập. LRCLIB có thể nhận thông tin bài hát khi cho phép tra cứu trực tuyến.
 - Trong Music mở rộng, thanh tua nở khi rê chuột và thanh âm lượng trượt ra từ loa. Giảm chuyển động sẽ bỏ hiệu ứng này.
@@ -464,7 +465,7 @@ Dữ liệu thời tiết từ Open-Meteo (CC BY 4.0), địa danh từ GeoNames
   - clockRing: 0
     $name: Clock ring (0 auto, 1 water, 2 tasks, 3 off)
   - showPreview: true
-    $name: Show message previews for JunkiNotch events
+    $name: Show alert, Today and task previews
   - islandAlerts: true
     $name: Show JunkiNotch reminders and activity notifications
   - enableVolumeOsd: true
@@ -5959,8 +5960,8 @@ static HttpFetchResult HttpGetHttpsUtf8Ex(
 
     HttpFetchResult res = HttpFetchResult::NetworkUnavailable;
     if (pOpen && pConn && pReq && pSend && pRecv && pQryHdr && pRead && pClose) {
-        HINTERNET_WH hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.166 (Windhawk)", 4, nullptr, nullptr, 0);
-        if (!hSess) hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.166 (Windhawk)", 0, nullptr, nullptr, 0);
+        HINTERNET_WH hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.167 (Windhawk)", 4, nullptr, nullptr, 0);
+        if (!hSess) hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.167 (Windhawk)", 0, nullptr, nullptr, 0);
         if (hSess) {
             if(pTimeouts){
                 const int t=options.lookupTimeout;
@@ -9542,7 +9543,12 @@ struct WorldClockZone {
     bool valid = false;
 };
 
+struct TodayPreview {
+    std::wstring title,detail;
+    std::shared_ptr<const std::vector<BYTE>> logo;
+};
 struct ActivityHistoryEntry {
+    std::shared_ptr<const TodayPreview> preview; // Session only. Never serialized.
     uint64_t id = 0;
     OsdKind kind = OsdKind::None;
     int category = 0; // 0=Time, 1=Device, 2=System
@@ -10972,7 +10978,7 @@ struct JunkiNotchUiController {
     ComPtr<IDWriteTextFormat> tfTiny;
     ComPtr<IDWriteTextFormat> tfMonoLarge;
     ComPtr<IDWriteTextFormat> tfMonoSmall;
-    ComPtr<IDWriteTextFormat> tfMusicTitle,tfMusicMeta,tfMusicTime,tfMusicLyric,tfCompactLyric,tfPanelNumber,tfFocusNumber,tfPanelTitle,tfPanelSmall,tfPanelInput,tfTaskCount,tfUtilityTiny,tfUtilityStrong,tfGauge,tfShelfTitle;
+    ComPtr<IDWriteTextFormat> tfMusicTitle,tfMusicMeta,tfMusicTime,tfMusicLyric,tfCompactLyric,tfPanelNumber,tfFocusNumber,tfPanelTitle,tfPanelSmall,tfPanelInput,tfTaskCount,tfTodayBold,tfUtilityTiny,tfUtilityStrong,tfGauge,tfShelfTitle;
     ComPtr<IDWriteTextFormat> tfPanelClockDate,tfPanelClockTime,tfPanelClockPeriod,tfCompactClock,tfCompactPeriod;
     ComPtr<IDWriteTypography> tfTabularTypo;
 
@@ -11418,6 +11424,11 @@ struct JunkiNotchUiController {
     bool reminders=false,taskForm=false,timeRejected=false;
     std::array<int,8> dockOrder{0,1,2,3,4,5,6,7};
     unsigned hiddenPages=0;
+    uint64_t todayDetail=0;
+    struct TodayBadge {
+        ComPtr<ID2D1Bitmap> image;
+        std::weak_ptr<const std::vector<BYTE>> pixels;
+    } todayBadges[2];
     int widgetPair[2]={0,1},widgetDetail=-1,prayerCity=0,todayOffset=0;
     bool prayerAlert=false,widgetSaveFailed=false;
     uint64_t lastPrayerAlert=0;
@@ -11938,6 +11949,7 @@ static void DestroyRenderSurface(JunkiNotchUiController& ui) {
     ui.shelfWave.Reset();
     ui.shelfBloom.Reset();
     ui.shelfFade.Reset();
+    for(auto& badge:ui.todayBadges){badge.image.Reset();badge.pixels.reset();}
     ui.reminderGradient.Reset();ui.noticeSwap.clear();ui.noticeBitmap.Reset();ui.noticePixels.reset();
     ui.rt.Reset();
     ui.rgnValid = false;
@@ -12226,6 +12238,7 @@ static bool RebuildTextFormats(JunkiNotchUiController& ui, float textScale) {
     panelFace(ui.tfNoticeTime,10.f,DWRITE_FONT_WEIGHT_NORMAL);
     panelFace(ui.tfPanelTitle,15.25f,DWRITE_FONT_WEIGHT_SEMI_BOLD);
     panelFace(ui.tfPanelSmall,11.25f,DWRITE_FONT_WEIGHT_NORMAL);
+    panelFace(ui.tfTodayBold,10.5f,DWRITE_FONT_WEIGHT_SEMI_BOLD);
     panelFace(ui.tfUtilityTiny,10.f,DWRITE_FONT_WEIGHT_NORMAL);
     panelFace(ui.tfUtilityStrong,13.f,DWRITE_FONT_WEIGHT_SEMI_BOLD);
     panelFace(ui.tfShelfTitle,13.f,DWRITE_FONT_WEIGHT_NORMAL);
@@ -12612,6 +12625,12 @@ static void ProtectPreview(OsdEvent& ev,const ModSettings& cfg){
         ev.subtext.clear();
     }
 }
+static void ForgetTodayPreviews(JunkiNotchUiController& ui){
+    for(auto& item:ui.history)item.preview.reset();
+    for(auto& badge:ui.todayBadges){badge.image.Reset();badge.pixels.reset();}
+    ui.todayDetail=0;ui.todayOffset=0;
+    ui.pageLayers.reset();
+}
 static void RecordActivityHistory(JunkiNotchUiController& ui, const OsdEvent& ev, const ModSettings& cfg) {
     if (!cfg.enableHistory || ev.kind == OsdKind::None) return;
     int cat = 2; // 0=Time, 1=Device, 2=System
@@ -12651,7 +12670,10 @@ static void RecordActivityHistory(JunkiNotchUiController& ui, const OsdEvent& ev
         }
     }
     ULONGLONG nowMs = GetTickCount64();
-    if (!ui.history.empty() && ui.history.front().kind == ev.kind &&
+    ui.todayOffset=0;ui.todayDetail=0;
+    ui.pageLayers.pages[6].pixels.Reset();
+    if(ui.panelPage==6)ui.renderDirty=true;
+    if (ev.kind!=OsdKind::UtilityReminder&&!ui.history.empty() && ui.history.front().kind == ev.kind &&
         (nowMs - ui.history.front().tickMs) < 1500ULL) {
         ui.history.front().title = title;
         ui.history.front().detail = detail;
@@ -12664,6 +12686,9 @@ static void RecordActivityHistory(JunkiNotchUiController& ui, const OsdEvent& ev
         entry.category = cat;
         entry.title = title;
         entry.detail = detail;
+        if(ev.appAlert()&&cfg.showPreview&&cfg.islandAlerts&&!ui.workstationLocked&&!ui.screenshotHiding){
+            entry.preview=std::make_shared<TodayPreview>(TodayPreview{ev.text,ev.subtext,ev.appLogo});
+        }
         entry.utc100Ns = GetCurrentUtc100Ns();
         entry.tickMs = nowMs;
         ui.history.insert(ui.history.begin(), std::move(entry));
@@ -27194,7 +27219,7 @@ static void PanelTick(JunkiNotchUiController& u){
            (minute-u.startWater)%15!=0)PostOsdEvent(WaterNotice(u,GetSettingsCopy().resolvedLang==UiLang::Vi));
     }
     if(u.waterDay==day&&u.lastReminder==minute)return;
-    if(u.waterDay!=day)u.todayOffset=0;
+    if(u.waterDay!=day){u.todayOffset=0;u.todayDetail=0;u.pageLayers.pages[6].pixels.Reset();}
     LoadFocusToday(u);
     if(u.prayerAlert&&!u.workstationLocked){
         const auto options=GetSettingsCopy();
@@ -27642,6 +27667,21 @@ static void DrawRestingEyes(UiDrawCtx& c,float cx,float top,float w,float h){
 static std::chrono::sys_days AgendaToday(){
     SYSTEMTIME st{};GetLocalTime(&st);
     return std::chrono::year{int(st.wYear)}/st.wMonth/st.wDay;
+}
+static std::chrono::sys_days TodayWeek(std::chrono::sys_days day,bool monday){
+    using namespace std::chrono;
+    return day-days{(weekday{day}.c_encoding()+(monday?6:0))%7};
+}
+static bool FromToday(const ActivityHistoryEntry& e,std::chrono::sys_days today){
+    FILETIME ft{DWORD(e.utc100Ns),DWORD(e.utc100Ns>>32)};
+    SYSTEMTIME utc{},st{};
+    return FileTimeToSystemTime(&ft,&utc)&&SystemTimeToTzSpecificLocalTime(nullptr,&utc,&st)&&
+        std::chrono::sys_days{std::chrono::year{int(st.wYear)}/st.wMonth/st.wDay}==today;
+}
+static std::vector<const ActivityHistoryEntry*> TodayEntries(const JunkiNotchUiController& ui,const ModSettings& cfg,std::chrono::sys_days today){
+    std::vector<const ActivityHistoryEntry*> rows;
+    if(cfg.enableHistory)for(auto& item:ui.history)if(FromToday(item,today))rows.push_back(&item);
+    return rows;
 }
 static std::chrono::sys_days AgendaShift(std::chrono::sys_days day,bool monthly,int step){
     using namespace std::chrono;
@@ -28387,8 +28427,6 @@ static void DrawUtility(UiDrawCtx& c,float l,float t,const HwState& hw,float sli
         const auto command=[&](int id,float x,float y,float width,const std::wstring& caption,bool selected=false){
             UiTextButton(c,rect(x,y,width,21),caption.c_str(),HitId::PanelPage,id,IconGlyph::None,selected);
         };
-        auto pad=[](int n){return (n<10?L"0":L"")+std::to_wstring(n);};
-        auto stamp=[&](const SYSTEMTIME& st){return pad(st.wHour)+L":"+pad(st.wMinute);};
         auto mark=[&](float x,float y,UINT32 color,IconGlyph glyph){
             auto brush=c.mc.brScratch.Get();
             brush->SetColor(u.highContrastActive?c.pal.textPrimary:D2D1::ColorF(color,1.f));
@@ -28421,34 +28459,120 @@ static void DrawUtility(UiDrawCtx& c,float l,float t,const HwState& hw,float sli
             command(31,151,137,123,u.prayerAlert?(vi?L"Nhắc • Bật":L"Alerts • On"):(vi?L"Nhắc • Tắt":L"Alerts • Off"),u.prayerAlert);
             command(8,277,137,75,vi?L"Cài đặt":L"Settings");
         }else if(pageIndex==6){
-            SYSTEMTIME now{};GetLocalTime(&now);
-            int count=0;
-            const bool enabled=c.cfg.enableHistory;
-            if(enabled)for(const auto& e:u.history){
-                FILETIME ft{DWORD(e.utc100Ns),DWORD(e.utc100Ns>>32)};
-                SYSTEMTIME utc{},date{};
-                if(!FileTimeToSystemTime(&ft,&utc)||!SystemTimeToTzSpecificLocalTime(nullptr,&utc,&date)||
-                    date.wYear!=now.wYear||date.wMonth!=now.wMonth||date.wDay!=now.wDay)continue;
-                const int row=count++-u.todayOffset;
-                if(row<0||row>=2)continue;
-                const float y=70.f+row*41.f;
-                card(42,y,312,37);
-                const auto title=e.kind==OsdKind::TimerDone?(vi?L"Hết giờ":L"Timer finished"):
-                    e.kind==OsdKind::UtilityReminder?(vi?L"Lời nhắc":L"Reminder"):
-                    e.kind==OsdKind::CalendarReminder?(vi?L"Nhắc lịch":L"Calendar reminder"):
-                    e.kind==OsdKind::TrackChange?(vi?L"Đổi bài hát":L"Track changed"):
-                    e.category==1?(vi?L"Thiết bị":L"Device activity"):(vi?L"Hoạt động JunkiNotch":L"JunkiNotch activity");
-                mark(62,y+18,0xff9066,e.category==0?IconGlyph::Timer:IconGlyph::History);
-                label(83,y+8,188,title,1);label(295,y+8,52,stamp(date));
-            }
-            label(43,43,240,(vi?L"Thông báo JunkiNotch  ·  ":L"JunkiNotch notifications  ·  ")+num(count),1);
-            if(u.todayOffset>0)command(32,288,42,30,L"‹");
-            if(u.todayOffset+2<count)command(33,321,42,30,L"›");
-
+            using namespace std::chrono;
+            const auto today=AgendaToday();
+            const auto week=TodayWeek(today,c.cfg.mondayFirst);
+            const bool light=c.pal.isLight;
+            auto ink=c.mc.brScratch.Get();
+            auto fg=c.pal.textPrimary;
+            auto muted=fg;muted.a=.62f;
+            auto dim=fg;dim.a=.46f;
+            auto white=D2D1::ColorF(0xffffff);
+            auto paint=[&](float x,float y,float w,float h,float r,float a){
+                ink->SetColor(D2D1::ColorF(light?0x000000:0xffffff,a));
+                c.rt->FillRoundedRectangle(D2D1::RoundedRect(rect(x,y,w,h),r,r),ink);
+            };
+            auto dot=[&](float x,float y,float radius,UINT32 rgb){
+                ink->SetColor(D2D1::ColorF(rgb));
+                c.rt->FillEllipse(D2D1::Ellipse({l+x,t+y},radius,radius),ink);
+            };
+            auto write=[&](float x,float y,float w,float h,const std::wstring& txt,D2D1_COLOR_F color,bool bold=false,bool middle=false,bool wrap=false){
+                auto f=bold?u.tfTodayBold.Get():u.tfUtilityTiny.Get();
+                if(!f||txt.empty())return;
+                const auto old=f->GetTextAlignment();
+                const auto prev=f->GetWordWrapping();
+                f->SetTextAlignment(middle?DWRITE_TEXT_ALIGNMENT_CENTER:DWRITE_TEXT_ALIGNMENT_LEADING);
+                f->SetWordWrapping(wrap?DWRITE_WORD_WRAPPING_WRAP:DWRITE_WORD_WRAPPING_NO_WRAP);
+                ink->SetColor(u.highContrastActive?fg:color);
+                c.rt->DrawTextW(txt.c_str(),UINT32(txt.size()),f,rect(x,y,w,h),ink,D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                f->SetTextAlignment(old);f->SetWordWrapping(prev);
+            };
+            auto hit=[&](int id,float x,float y,float w,float h){
+                RegisterHit(u,HitId::PanelAction,id,rect(x,y,w,h));
+                return c.IsHovered(HitId::PanelAction,id);
+            };
+            paint(219,60,1,92,0,.105f);
+            const bool preview=c.cfg.showPreview&&!u.workstationLocked&&!u.screenshotHiding;
+            const auto now=GetCurrentUtc100Ns();
+            const auto list=TodayEntries(u,c.cfg,today);
+            int count=int(list.size());
+            int offset=u.todayOffset<count?u.todayOffset:0;
+            int selected=-1;
+            for(int i=0;i<count;i++)if(list[i]->id==u.todayDetail)selected=i;
             if(!count){
-                card(42,73,312,71);mark(198,93,0xff9066,IconGlyph::History);
-                center(48,109,300,!enabled?(vi?L"Lịch sử đang tắt":L"History off"):(vi?L"Không có thông báo mới":L"No new notifications"));
+                auto hot=hit(704,36,60,174,92);
+                paint(32,60,178,92,10,hot?.11f:.055f);
+                mark(121,84,0x89898f,IconGlyph::History);
+                write(37,97,168,17,!c.cfg.enableHistory?(vi?L"Lịch sử đang tắt":L"History off"):(vi?L"Chưa có thông báo":L"No notifications"),fg,true,true);
+                write(37,115,168,16,vi?L"Cài đặt thông báo  ›":L"Notification settings  ›",muted,false,true);
             }
+            for(int row=0;row<2&&offset+row<count;row++){
+                if(selected>=0&&row)break;
+                const auto& e=*list[selected>=0?selected:offset+row];
+                const float y=60.f+38*row;
+                const float height=selected>=0?72.f:34.f;
+                auto hot=hit(700+row,36,y,174,height);
+                paint(32,y,178,height,10,hot?.11f:.058f);
+                const auto mins=(now>e.utc100Ns?now-e.utc100Ns:0)/600000000ULL;
+                std::wstring age=mins>=60?num(int(mins/60))+L"h":mins?num(int(mins))+L"m":vi?L"vừa":L"now";
+                bool app=preview&&c.cfg.islandAlerts&&e.preview;
+                const auto title=!preview?(vi?L"Thông báo":L"Notification"):app?e.preview->title:e.title;
+                auto detail=!preview?(vi?L"Đã ẩn nội dung":L"Preview hidden"):app?e.preview->detail:e.detail;
+                if(detail.empty())detail=title==L"Windows"?(vi?L"Thông báo ứng dụng":L"App notification"):L"JunkiNotch";
+                if(app&&e.preview->logo&&e.preview->logo->size()==48*48*4){
+                    auto& badge=u.todayBadges[row];
+                    if(badge.pixels.lock()!=e.preview->logo||!badge.image){
+                        badge.image.Reset();badge.pixels=e.preview->logo;
+                        auto props=D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED));
+                        c.rt->CreateBitmap(D2D1::SizeU(48,48),e.preview->logo->data(),192,props,badge.image.Put());
+                    }
+                    if(badge.image)c.rt->DrawBitmap(badge.image.Get(),rect(43,y+10,14,14),.86f);
+                }else{
+                    ink->SetColor(muted);
+                    DrawVectorIcon(c.rt,c.mc,e.category==0?IconGlyph::Timer:IconGlyph::History,ink,l+50,t+y+17,10);
+                }
+                write(68,y+3,112,15,title,fg,true);
+                write(178,y+3,30,14,age,muted,false,true);
+                if(selected>=0)write(43,y+22,157,46,detail,muted,false,false,true);
+                else write(68,y+18,134,14,detail,muted);
+            }
+            if(count){
+                if(selected>=0||count>2){
+                    auto hot=hit(702,36,134,120,21);
+                    int left=count-offset-2;
+                    std::wstring caption=selected>=0?(vi?L"‹  Quay lại":L"‹  Back"):left>0?L"+"+num(left)+(vi?L" khác":L" more"):(vi?L"‹  Mới nhất":L"‹  Latest");
+                    write(34,137,125,16,caption,hot?fg:muted);
+                }
+                auto hot=hit(703,165,134,48,21);
+                paint(170,138,40,15,7.5f,hot?.2f:.1f);
+                write(170,137,40,16,vi?L"Xóa":L"Clear",fg,false,true);
+            }
+            write(230,57,131,15,vi?L"TUẦN NÀY":L"THIS WEEK",dim,true);
+            constexpr const wchar_t* enDays[]={L"S",L"M",L"T",L"W",L"T",L"F",L"S"};
+            constexpr const wchar_t* viDays[]={L"CN",L"T2",L"T3",L"T4",L"T5",L"T6",L"T7"};
+            for(int i=0;i<7;i++){
+                const auto date=week+days{i};
+                const int wd=weekday{date}.c_encoding();
+                const float x=238.f+19.5f*i;
+                bool hot=hit(710+i,x-9.75f,72,19.5f,37);
+                if(date==today)dot(x,95,8.3f,hot?0x389fff:0x0a84ff);
+                else if(hot)paint(x-8,87,16,16,8,.16f);
+                write(x-9,72,18,13,vi?viDays[wd]:enDays[wd],hot?fg:dim,false,true);
+                write(x-9,87,18,16,num(int(unsigned(year_month_day{date}.day()))),date==today?white:fg,true,true);
+            }
+            int remaining=0;
+            std::wstring first;
+            for(auto& task:u.tasks)if(!task.done){if(!remaining&&preview)first=task.name;++remaining;}
+            bool hot=hit(717,227,117,135,37);
+            paint(227,120,135,32,10,hot?.11f:.055f);
+            dot(238,129,3.3f,remaining?0xff9f0a:0x30d158);
+            write(246,122,105,15,remaining?num(remaining)+(vi?L" việc còn lại":remaining==1?L" task left today":L" tasks left today"):
+                (vi?L"Đã xong mọi việc":L"No tasks left today"),fg,true);
+            write(235,136,109,14,remaining?(first.empty()?(vi?L"Mở công việc":L"Open To-do"):first):
+                (vi?L"Tận hưởng ngày mới":L"Enjoy the rest of your…"),muted);
+            ink->SetColor(hot?fg:dim);
+            c.rt->DrawLine({l+350,t+132},{l+354,t+136},ink,1.45f);
+            c.rt->DrawLine({l+354,t+136},{l+350,t+140},ink,1.45f);
         }else{
             auto get=[&](int id){return JunkiNotchWidgetValue(u,c.cfg,hw,id);};
             if(u.widgetDetail>=0){
@@ -33814,7 +33938,7 @@ struct View : SettingsUI::SettingsBase {
   fill(25,66,8,8,accent,4);fill(27,68,4,4,RGB(16,21,32),2);
   for(int j=0;j<3;++j)fill(36+4*j,67-(j%2)*2,2,6+(j%2)*4,white,1);
   txt(62,51,114,20,L"JunkiNotch",13,white,500);
-  fill(63,78,6,6,accent,3);txt(74,72,102,18,L"Pro.166",11,accent);
+  fill(63,78,6,6,accent,3);txt(74,72,102,18,L"Pro.167",11,accent);
   fill(18,103,156,1,RGB(42,42,44));
   fill(10,nav(page),172,30,RGB(42,42,45),8);
   for(int i:{0,1,2,3,4,14,5,6,7,8,9,10,11,12,13}){
@@ -34102,9 +34226,15 @@ struct View : SettingsUI::SettingsBase {
      if(on)txt(218,y,22,32,std::to_wstring(++visible),11,gray,400,DT_CENTER);
      fill(246,y+5,72,22,on?RGB(125,123,168):RGB(73,73,87),5);
      fill(253,y+5,58,19,RGB(8,8,11),4);
-     icon(dc,rc(254,y+5,16,18),glyph[id],on?RGB(z>>16,(z>>8)&255,z&255):gray,10);
-     fill(272,y+11,id==1?12:20,2,on?white:gray,1);
-     fill(272,y+16,12+id*3,1,gray);
+     if(id==6){
+      for(int j=0;j<2;j++)fill(257,y+8+j*7,24,5,RGB(48,48,52),2);
+      for(int j=0;j<7;j++)fill(284+j*3,y+10,2,2,j==1?accent:gray,1);
+      fill(284,y+15,22,5,RGB(48,48,52),2);fill(286,y+16,3,3,RGB(48,209,88),1);
+     }else{
+      icon(dc,rc(254,y+5,16,18),glyph[id],on?RGB(z>>16,(z>>8)&255,z&255):gray,10);
+      fill(272,y+11,id==1?12:20,2,on?white:gray,1);
+      fill(272,y+16,12+id*3,1,gray);
+     }
      int link=hit(rc(318,y,212,32),L"nav",std::to_wstring(links[id]));
      txt(330,y,196,32,name,13,hot==link?RGB(111,181,255):on?white:gray);
      for(int dir:{-1,1}){
@@ -34397,20 +34527,34 @@ struct View : SettingsUI::SettingsBase {
   case 14:
    section(tr(L"In the notch",L"Trên JunkiNotch"));
    toggle(L"notifications.islandAlerts",tr(L"Show notifications",L"Hiện thông báo"),tr(L"JunkiNotch and connected Windows apps",L"JunkiNotch và ứng dụng Windows đã kết nối"));
-   toggle(L"notifications.showPreview",tr(L"Show message preview",L"Xem trước nội dung"),tr(L"Hide details in new JunkiNotch alerts when off",L"Tắt để ẩn chi tiết thông báo mới"));
+   toggle(L"notifications.showPreview",tr(L"Show message preview",L"Xem trước nội dung"),tr(L"Hide message and task details in Today when off",L"Tắt để ẩn chi tiết thông báo và việc trong Hôm nay"));
    section(tr(L"Today page",L"Trang Hôm nay"));
    groupRow(y,134,card);
    fill(228,y+8,390,118,RGB(51,55,80),8);
-   fill(268,y+8,310,104,RGB(2,2,3),15);
+   fill(268,y+8,310,118,RGB(2,2,3),18);
+   txt(291,y+13,100,17,tr(L"Today",L"Hôm nay"),11,white,600);
    for(int i=0;i<2;i++){
-    int top=y+22+i*34;
-    fill(273,top,154,30,RGB(26,26,28),8);fill(279,top+7,16,16,i?RGB(67,152,250):accent,5);
-    fill(300,top+9,50,4,white,2);fill(300,top+18,91,3,gray,1);
+    int top=y+35+i*29;
+    fill(292,top,137,26,RGB(18,18,19),8);fill(302,top+10,6,6,gray,3);
+    fill(317,top+7,41,3,white,1);fill(317,top+16,67,2,gray,1);
+    fill(407,top+6,14,2,gray,1);
    }
-   for(int i=0;i<7;i++)fill(439+i*19,y+41,6,6,i==3?accent:gray,3);
-   fill(437,y+65,134,20,RGB(26,26,28),9);fill(445,y+72,6,6,accent,3);fill(458,y+73,83,4,white,2);
-   y+=134;pageSwitch(6,tr(L"Show Today page",L"Hiện trang Hôm nay"),tr(L"Recent notifications and this week",L"Thông báo gần đây và tuần này"));
-   section(L"Windows");
+   fill(436,y+35,1,74,RGB(44,44,46));
+   txt(444,y+31,110,17,tr(L"THIS WEEK",L"TUẦN NÀY"),9,gray,500);
+   for(int i=0;i<7;i++){
+    int x=446+i*15;
+    fill(x+2,y+51,4,3,gray,1);
+    if(i==1)fill(x-2,y+59,12,12,RGB(10,132,255),6);
+    fill(x+1,y+64,6,2,white,1);
+   }
+   fill(443,y+82,108,25,RGB(18,18,19),7);fill(449,y+88,5,5,RGB(48,209,88),2);
+   fill(458,y+89,73,3,white,1);fill(449,y+98,65,2,gray,1);
+   txt(294,y+92,80,16,tr(L"+5 more",L"+5 khác"),9,gray);
+   fill(397,y+94,32,13,RGB(35,35,36),6);
+   txt(397,y+93,32,15,tr(L"Clear",L"Xóa"),9,white,500,DT_CENTER);
+   y+=134;pageSwitch(6,tr(L"Show Today page",L"Hiện trang Hôm nay"),tr(L"Notifications, this week and To-do",L"Thông báo, lịch tuần và công việc"));
+   toggle(L"history.enabled",tr(L"Notification history",L"Lịch sử thông báo"),tr(L"Clear affects only today in JunkiNotch",L"Xóa chỉ áp dụng cho hôm nay trong JunkiNotch"));
+   inlineChoice(L"calendar.mondayFirst",tr(L"Week starts on",L"Ngày đầu tuần"),{{L"0",tr(L"Sunday",L"Chủ nhật")},{L"1",tr(L"Monday",L"Thứ hai")}},126);
    {
     int top=y,cy=row(tr(L"App notifications",L"Thông báo ứng dụng"),tr(L"Connect or disconnect the Windows listener",L"Kết nối hoặc ngắt nhận thông báo Windows"),292);
     hit(rc(214,top,418,48),L"bridge");
@@ -34423,7 +34567,7 @@ struct View : SettingsUI::SettingsBase {
    toggle(L"notifications.enableBrightnessOsd",tr(L"Brightness",L"Độ sáng"));toggle(L"notifications.enableCapsLockOsd",L"Caps Lock");toggle(L"microphone.enableMuteOsd",tr(L"Microphone",L"Micrô"));
    section(tr(L"Popups",L"Thông báo"));toggle(L"notifications.enablePowerOsd",tr(L"Battery",L"Pin"));toggle(L"network.showStatusOsd",L"Wi-Fi");toggle(L"bluetooth.showConnectionOsd",L"Bluetooth");break;
   case 13:
-   section(L"Windhawk");row(L"JunkiNotch",L"Pro.166");
+   section(L"Windhawk");row(L"JunkiNotch",L"Pro.167");
    link(tr(L"Keyboard shortcuts",L"Phím tắt"),1);
    options(L"general.language",tr(L"Language",L"Ngôn ngữ"),tr(L"JunkiNotch and settings",L"JunkiNotch và cài đặt"),{{L"auto",tr(L"System",L"Hệ thống")},{L"vi",L"Tiếng Việt"},{L"en",L"English"}});
    break;
@@ -35027,7 +35171,7 @@ static void HandleClickAction(JunkiNotchUiController& ui, const HitRegion& hit, 
             ui.pageSlide.Snap(side);
             ui.pageSlide.t=0.f;
         }
-        ui.widgetDetail=-1;ui.todayOffset=0;
+        ui.widgetDetail=-1;ui.todayOffset=0;ui.todayDetail=0;
         ui.panelMenuPinned=false;ui.panelPage=i;ui.shelfClips=false;ui.waterSettings=false;if(ui.taskAgenda)ui.taskOffset=0;ui.taskAgenda=false;ui.waterStats=0;ui.mediaShowLyrics=false;
         ui.renderDirty=true;ui.flow.lastInteractMs=GetTickCount64();return;
     }
@@ -35035,6 +35179,36 @@ static void HandleClickAction(JunkiNotchUiController& ui, const HitRegion& hit, 
         ui.pageLayers.reset();
         const int n=hit.param;
         ui.renderDirty=true;ui.flow.lastInteractMs=GetTickCount64();
+        if(n>=700&&n<=717){
+            if(ui.panelPage!=6)return;
+            const auto today=AgendaToday();
+            auto settings=[&](int page){
+                GearSettings::Open(ui);
+                if(GearSettings::view)GearSettings::view->go(page);
+            };
+            if(n>=710){
+                if(VisiblePages(ui,cfg).slot(4)<0){settings(2);return;}
+                HandleClickAction(ui,{HitId::PanelPage,4,{},true},dipX);
+                if(ui.panelPage!=4)return;
+                ui.taskForm=false;ui.taskOffset=0;
+                ui.taskAgenda=n!=717;ui.taskMonthView=false;
+                auto date=TodayWeek(today,cfg.mondayFirst)+std::chrono::days{n-710};
+                ui.agendaDay=ui.taskAgenda&&date!=today?date:std::chrono::sys_days{};
+                return;
+            }
+            if(n==704){settings(14);return;}
+            const auto entries=TodayEntries(ui,cfg,today);
+            if(!cfg.enableHistory||entries.empty())return;
+            if(n==703){
+                std::erase_if(ui.history,[&](const auto& e){return FromToday(e,today);});
+                ui.histScroll=0;ui.todayOffset=0;ui.todayDetail=0;
+                for(auto& badge:ui.todayBadges){badge.image.Reset();badge.pixels.reset();}
+                if(cfg.historyPersistLocal)SaveHistoryPersistence(ui.history,cfg);
+            }else if(ui.todayDetail)ui.todayDetail=0;
+            else if(n==702)ui.todayOffset=ui.todayOffset+2<int(entries.size())?ui.todayOffset+2:0;
+            else if(n<=701&&ui.todayOffset+n-700<int(entries.size()))ui.todayDetail=entries[ui.todayOffset+n-700]->id;
+            return;
+        }
         if(ui.panelPage==1 && ui.IsPomoSegment(n)){
             const int count=ClampVal(cfg.pomodoroCyclesBeforeLong,2,8);
             const int slot=n-ui.pomoFirst;
@@ -36243,6 +36417,7 @@ static void HandleClickAction(JunkiNotchUiController& ui, const HitRegion& hit, 
             ui.renderDirty = true;
             break;
         case HitId::HistClear:
+            ForgetTodayPreviews(ui);
             ui.history.clear();
             ui.histScroll = 0;
             SaveHistoryPersistence(ui.history, cfg);
@@ -38583,6 +38758,7 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
                 ui->ws.reply.clear();
                 if(ui->ws.target==3)LeaveKeyboardMode(*ui,true);
                 if (ui->keyboardModeActive) LeaveKeyboardMode(*ui, false);
+                ForgetTodayPreviews(*ui);
                 ui->workstationLocked = true;
                 g_osdManager.Clear();
                 ui->noticeSwap.clear();
@@ -38629,6 +38805,7 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
             ui->vizStyleOverride = -1;
             if (!baseCfg.activeProfileId.empty()) ui->activeProfileId = baseCfg.activeProfileId;
             ModSettings cfg = ResolveEffectiveSettings(*ui, baseCfg);
+            if(!cfg.showPreview||!cfg.islandAlerts||!cfg.enableHistory)ForgetTodayPreviews(*ui);
             if(!cfg.showPreview||!cfg.islandAlerts||IsReducedMotionActive(cfg))ui->noticeSwap.clear();
             ProtectPreview(ui->activeOsd,cfg);
             if(!cfg.islandAlerts&&JunkiNotchNotice(ui->activeOsd.kind))ui->osdExpireMs=0;
@@ -38727,9 +38904,7 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
             if (!g_osdManager.PopNext(ev,current)) return 0;
             if(ui->workstationLocked || ui->screenshotHiding) return 0;
             ProtectPreview(ev,cfg);
-            if(ev.kind==OsdKind::UtilityReminder&&ev.intVal==146){
-                auto safe=ev;safe.text=L"Windows";safe.subtext.clear();RecordActivityHistory(*ui,safe,cfg);
-            }else RecordActivityHistory(*ui, ev, cfg);
+            RecordActivityHistory(*ui,ev,cfg);
             if(!cfg.islandAlerts&&JunkiNotchNotice(ev.kind))return 0;
             if((ev.kind==OsdKind::NoteSaved || ev.kind==OsdKind::ShelfAdded) && !ui->ws.target &&
                ResolveCompanionActionMode(*ui,cfg,false)==CompanionActionMode::Idle) {

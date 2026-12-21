@@ -2,7 +2,7 @@
 
 Mod Windhawk cho Windows 11 x64. Island nằm ở cạnh trên màn hình để bạn điều khiển nhạc, theo dõi lời bài hát, quản lý công việc và mở nhanh các tiện ích.
 
-**Phiên bản thử nghiệm** · 3.9.0-rc.3-pro.156 · JunkiCraft
+**Phiên bản thử nghiệm** · 3.9.0-rc.3-pro.157 · JunkiCraft
 
 ## Cài đặt
 

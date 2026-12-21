@@ -20,22 +20,22 @@ static m::UserNotificationListener listener{nullptr};
 static winrt::event_token token{};
 static bool connected=false;
 static void label(const wchar_t* s){SetWindowTextW(status,s);}
-static HWND island(){
+static HWND junkiNotchWindow(){
  DWORD shell=0;GetWindowThreadProcessId(GetShellWindow(),&shell);
  if(!shell)return nullptr;
  // Explorer can recreate the overlay without a caption. Never cache its handle.
- for(HWND h=nullptr;(h=FindWindowExW(nullptr,h,L"MacDynamicIslandOverlayClass",nullptr));){
+ for(HWND h=nullptr;(h=FindWindowExW(nullptr,h,L"JunkiNotchOverlayClass",nullptr));){
   DWORD pid=0;GetWindowThreadProcessId(h,&pid);
   if(pid==shell)return h;
  }
  return nullptr;
 }
 static LRESULT policy(){
- HWND h=island();DWORD_PTR result=0;
+ HWND h=junkiNotchWindow();DWORD_PTR result=0;
  return h&&SendMessageTimeoutW(h,WM_APP+79,0,0,SMTO_ABORTIFHUNG|SMTO_BLOCK,500,&result)?result:0;
 }
 static bool deliver(std::wstring msg){
- HWND h=island();if(!h)return false;
+ HWND h=junkiNotchWindow();if(!h)return false;
  if(msg.size()>170)msg.resize(170);
  for(auto& c:msg)if(c<32)c=L' ';
  COPYDATASTRUCT packet{0x494C0146,DWORD((msg.size()+1)*sizeof(wchar_t)),msg.data()};
@@ -87,7 +87,7 @@ static winrt::fire_and_forget forwardToast(n::UserNotification item,unsigned ses
   auto mode=policy();if(!mode)co_return;
   if(mode==1){deliver(L"New notification");co_return;}
   COPYDATASTRUCT packet{0x494C0148,sizeof(data),&data};
-  DWORD_PTR ok=0;HWND target=island();
+  DWORD_PTR ok=0;HWND target=junkiNotchWindow();
   bool sent=target&&SendMessageTimeoutW(target,WM_COPYDATA,WPARAM(window),LPARAM(&packet),SMTO_ABORTIFHUNG|SMTO_BLOCK,800,&ok)&&ok;
   label(sent?L"Connected · Windows notification delivered.":L"Connected · Delivery failed.");
  }catch(...){if(session==epoch)label(L"Connected · Notification no longer available.");}
@@ -122,12 +122,12 @@ static LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM w,LPARAM l){
  switch(msg){
  case WM_CREATE:{
   status=CreateWindowW(L"STATIC",L"Only new notifications. Nothing saved by this app.",WS_CHILD|WS_VISIBLE,16,15,450,44,h,nullptr,nullptr,nullptr);
-  int i=0;for(auto t:{L"Connect",L"Test Island",L"Disconnect"}){
+  int i=0;for(auto t:{L"Connect",L"Test JunkiNotch",L"Disconnect"}){
    CreateWindowW(L"BUTTON",t,WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,16+152*i,66,142,36,h,HMENU(INT_PTR(i+1)),nullptr,nullptr);i++;
   }return 0;}
  case WM_COMMAND:
   if(LOWORD(w)==1)connect();
-  if(LOWORD(w)==2)label(deliver(L"Dynamic Island · Test 148")?L"Test delivered to Island.":L"Island unavailable or notifications off.");
+  if(LOWORD(w)==2)label(deliver(L"JunkiNotch · Test 166")?L"Test delivered to JunkiNotch.":L"JunkiNotch unavailable or notifications off.");
   if(LOWORD(w)==3){stop();label(L"Disconnected.");}
   return 0;
  case WM_APP+3:
@@ -149,11 +149,11 @@ static LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM w,LPARAM l){
 }
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int){
  winrt::init_apartment(winrt::apartment_type::single_threaded);
- constexpr auto cls=L"JunkiCraftIslandBridge148";
+ constexpr auto cls=L"JunkiNotchBridge166";
  if(auto other=FindWindowW(cls,nullptr)){ShowWindow(other,SW_RESTORE);SetForegroundWindow(other);return 0;}
  WNDCLASSW wc{};wc.lpfnWndProc=proc;wc.hInstance=instance;wc.lpszClassName=cls;wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);wc.hbrBackground=(HBRUSH)(COLOR_BTNFACE+1);
  if(!RegisterClassW(&wc))return 1;
- window=CreateWindowW(cls,L"Dynamic Island · Notifications",WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX,CW_USEDEFAULT,CW_USEDEFAULT,500,160,nullptr,nullptr,instance,nullptr);
+ window=CreateWindowW(cls,L"JunkiNotch · Notifications",WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX,CW_USEDEFAULT,CW_USEDEFAULT,500,160,nullptr,nullptr,instance,nullptr);
  if(!window)return 2;
  ShowWindow(window,SW_SHOW);
  try{if(m::UserNotificationListener::Current().GetAccessStatus()==Access::Allowed)connect();}catch(...){}

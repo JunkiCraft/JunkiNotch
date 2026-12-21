@@ -1,13 +1,13 @@
-# MacBook Dynamic Island
+# JunkiNotch
 
-Mod Windhawk cho Windows 11 x64. Island nằm ở cạnh trên màn hình để bạn điều khiển nhạc, theo dõi lời bài hát, quản lý công việc và mở nhanh các tiện ích.
+Mod Windhawk cho Windows 11 x64. JunkiNotch nằm ở cạnh trên màn hình để bạn điều khiển nhạc, theo dõi lời bài hát, quản lý công việc và mở nhanh các tiện ích.
 
-**Phiên bản thử nghiệm** · 3.9.0-rc.3-pro.165 · JunkiCraft
+**Phiên bản thử nghiệm** · 3.9.0-rc.3-pro.166 · JunkiCraft
 
 ## Cài đặt
 
 1. Cài [Windhawk](https://windhawk.net/) và mở trình chỉnh sửa mod.
-2. Tạo mod mới, thay toàn bộ mã mẫu bằng nội dung [mac-dynamic-island.wh.cpp](mac-dynamic-island.wh.cpp), rồi biên dịch và bật mod. Nếu đã có mod cùng ID, hãy sao lưu mã hiện tại trước khi cập nhật.
+2. Tạo mod mới, thay toàn bộ mã mẫu bằng nội dung [junkinotch.wh.cpp](junkinotch.wh.cpp), rồi biên dịch và bật mod. Nếu đã có mod cùng ID, hãy sao lưu mã hiện tại trước khi cập nhật.
 3. Nhấn **Ctrl + Alt + S** để mở cài đặt. Rê chuột lên dãy chấm ở đáy bảng để chuyển trang.
 
 ## Dùng thử
@@ -21,17 +21,17 @@ Mod Windhawk cho Windows 11 x64. Island nằm ở cạnh trên màn hình để 
 
 ## Thông báo Windows tùy chọn
 
-[Bridge](Bridge) chứa mã nguồn ứng dụng Dynamic Island Notifications 1.0.148.0. Tính năng nhận thông báo từ ứng dụng khác cần biên dịch và đăng ký gói này riêng. Kho không kèm tệp thực thi.
+[Bridge](Bridge) chứa mã nguồn ứng dụng JunkiNotch Notifications 1.0.166.0. Tính năng nhận thông báo từ ứng dụng khác cần biên dịch và đăng ký gói này riêng. Kho không kèm tệp thực thi.
 
 Từ thư mục Bridge trong x64 Native Tools Command Prompt của Visual Studio với Windows SDK và C++/WinRT, biên dịch bằng lệnh sau.
 
 ```bat
-cl /std:c++20 /EHsc /utf-8 /DUNICODE /D_UNICODE bridge.cpp /Fe:IslandBridge.exe /link /SUBSYSTEM:WINDOWS user32.lib windowsapp.lib
+cl /std:c++20 /EHsc /utf-8 /DUNICODE /D_UNICODE bridge.cpp /Fe:JunkiNotchBridge.exe /link /SUBSYSTEM:WINDOWS user32.lib windowsapp.lib
 ```
 
 Trên máy phát triển cho phép đăng ký gói chưa đóng gói, chạy `Add-AppxPackage -Register .\AppxManifest.xml` trong Windows PowerShell tại cùng thư mục. Giữ thư mục này tại chỗ sau khi đăng ký.
 
-Mở **Dynamic Island Notifications**, chọn **Connect** và cấp quyền nếu bạn muốn nhận thông báo mới. Thu nhỏ để duy trì kết nối. Chọn **Disconnect** để dừng.
+Mở **JunkiNotch Notifications**, chọn **Connect** và cấp quyền nếu bạn muốn nhận thông báo mới. Thu nhỏ để duy trì kết nối. Chọn **Disconnect** để dừng.
 
 ## Quyền riêng tư
 

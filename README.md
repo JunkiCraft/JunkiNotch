@@ -23,13 +23,17 @@ Mod Windhawk cho Windows 11 x64. JunkiNotch nằm ở cạnh trên màn hình đ
 
 ## Thông báo Windows tùy chọn
 
-[Bridge](Bridge) chứa mã nguồn ứng dụng JunkiNotch Notifications 1.0.166.0. Tính năng nhận thông báo từ ứng dụng khác cần biên dịch và đăng ký gói này riêng. Kho không kèm tệp thực thi.
+[Bridge](Bridge) chứa mã nguồn ứng dụng JunkiNotch Notifications 1.0.166.1. Tính năng nhận thông báo từ ứng dụng khác cần biên dịch và đăng ký gói này riêng. Kho không kèm tệp thực thi.
 
-Từ thư mục Bridge trong x64 Native Tools Command Prompt của Visual Studio với Windows SDK và C++/WinRT, biên dịch bằng lệnh sau.
+### Windhawk catalog build
+
+For [Windhawk PR #9020](https://github.com/ramensoftware/windhawk-mods/pull/9020), build the bridge in the Bridge directory from an x64 Native Tools Command Prompt with the Windows SDK and C++/WinRT. The catalog mod runs in a dedicated Windhawk process and uses a local named pipe. The previous helper cannot deliver to this build.
 
 ```bat
-cl /std:c++20 /EHsc /utf-8 /DUNICODE /D_UNICODE bridge.cpp /Fe:JunkiNotchBridge.exe /link /SUBSYSTEM:WINDOWS user32.lib windowsapp.lib
+cl /std:c++20 /EHsc /utf-8 /DUNICODE /D_UNICODE /DJUNKINOTCH_CATALOG bridge.cpp /Fe:JunkiNotchBridge.exe /link /SUBSYSTEM:WINDOWS user32.lib windowsapp.lib
 ```
+
+Với bản gửi lên kho Windhawk, dùng lệnh trên để biên dịch helper hỗ trợ tiến trình riêng. Nếu đang dùng bản phát triển Pro.166 chạy trong Explorer, bỏ `/DJUNKINOTCH_CATALOG` để giữ giao thức cũ. Chỉ đăng ký một bản helper tại một thời điểm.
 
 Trên máy phát triển cho phép đăng ký gói chưa đóng gói, chạy `Add-AppxPackage -Register .\AppxManifest.xml` trong Windows PowerShell tại cùng thư mục. Giữ thư mục này tại chỗ sau khi đăng ký.
 

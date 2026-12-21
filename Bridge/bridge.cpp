@@ -20,6 +20,27 @@ static m::UserNotificationListener listener{nullptr};
 static winrt::event_token token{};
 static bool connected=false;
 static void label(const wchar_t* s){SetWindowTextW(status,s);}
+struct AppPacket148 {
+ wchar_t title[171],body[171];
+ unsigned char logo[48*48*4];
+};
+#ifdef JUNKINOTCH_CATALOG
+// Catalog builds run in a dedicated Windhawk tool process.
+static HWND junkiNotchWindow(){
+ for(HWND h=nullptr;(h=FindWindowExW(nullptr,h,L"JunkiNotchOverlayClass",nullptr));){
+  DWORD pid=0;
+  GetWindowThreadProcessId(h,&pid);
+  HANDLE p=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,pid);
+  if(!p)continue;
+  wchar_t path[32768]{};
+  DWORD len=ARRAYSIZE(path);
+  bool ok=QueryFullProcessImageNameW(p,0,path,&len)&&len>=13&&!_wcsicmp(path+len-13,L"\\windhawk.exe");
+  CloseHandle(p);
+  if(ok)return h;
+ }
+ return nullptr;
+}
+#else
 static HWND junkiNotchWindow(){
  DWORD shell=0;GetWindowThreadProcessId(GetShellWindow(),&shell);
  if(!shell)return nullptr;
@@ -30,10 +51,52 @@ static HWND junkiNotchWindow(){
  }
  return nullptr;
 }
+#endif
 static LRESULT policy(){
  HWND h=junkiNotchWindow();DWORD_PTR result=0;
  return h&&SendMessageTimeoutW(h,WM_APP+79,0,0,SMTO_ABORTIFHUNG|SMTO_BLOCK,500,&result)?result:0;
 }
+#ifdef JUNKINOTCH_CATALOG
+static bool sendPacket(AppPacket148& data){
+ HWND target=junkiNotchWindow();
+ DWORD pid=0;
+ if(!target||!GetWindowThreadProcessId(target,&pid)||!pid)return false;
+ std::wstring name=L"\\\\.\\pipe\\JunkiNotch.Notifications."+std::to_wstring(pid);
+ HANDLE pipe=CreateFileW(name.c_str(),GENERIC_READ|GENERIC_WRITE,0,nullptr,OPEN_EXISTING,
+     SECURITY_SQOS_PRESENT|SECURITY_IDENTIFICATION|FILE_FLAG_OVERLAPPED,nullptr);
+ if(pipe==INVALID_HANDLE_VALUE)return false;
+ ULONG server=0;
+ DWORD bytes=0;
+ OVERLAPPED ov{};
+ ov.hEvent=CreateEventW(nullptr,TRUE,FALSE,nullptr);
+ bool ok=false;
+ if(ov.hEvent&&GetNamedPipeServerProcessId(pipe,&server)&&server==pid){
+  ok=WriteFile(pipe,&data,sizeof(data),&bytes,&ov)!=FALSE;
+  if(!ok&&GetLastError()==ERROR_IO_PENDING){
+   if(WaitForSingleObject(ov.hEvent,800)!=WAIT_OBJECT_0)CancelIoEx(pipe,&ov);
+   ok=GetOverlappedResult(pipe,&ov,&bytes,TRUE)!=FALSE;
+  }
+ }
+ BYTE ack=0;
+ if(ok&&bytes==sizeof(data)){
+  ResetEvent(ov.hEvent);
+  ok=ReadFile(pipe,&ack,1,&bytes,&ov)!=FALSE;
+  if(!ok&&GetLastError()==ERROR_IO_PENDING){
+   if(WaitForSingleObject(ov.hEvent,800)!=WAIT_OBJECT_0)CancelIoEx(pipe,&ov);
+   ok=GetOverlappedResult(pipe,&ov,&bytes,TRUE)!=FALSE;
+  }
+ }
+ if(ov.hEvent)CloseHandle(ov.hEvent);
+ CloseHandle(pipe);
+ return ok&&bytes==1&&ack==1;
+}
+static bool deliver(std::wstring msg){
+ if(!policy())return false;
+ AppPacket148 data{};
+ wcsncpy_s(data.title,msg.c_str(),_TRUNCATE);
+ return sendPacket(data);
+}
+#else
 static bool deliver(std::wstring msg){
  HWND h=junkiNotchWindow();if(!h)return false;
  if(msg.size()>170)msg.resize(170);
@@ -42,10 +105,7 @@ static bool deliver(std::wstring msg){
  DWORD_PTR ok=0;
  return SendMessageTimeoutW(h,WM_COPYDATA,WPARAM(window),LPARAM(&packet),SMTO_ABORTIFHUNG|SMTO_BLOCK,800,&ok)&&ok;
 }
-struct AppPacket148 {
- wchar_t title[171],body[171];
- unsigned char logo[48*48*4];
-};
+#endif
 static winrt::fire_and_forget forwardToast(n::UserNotification item,unsigned session,unsigned serial){
  try{
   AppPacket148 data{};
@@ -86,9 +146,13 @@ static winrt::fire_and_forget forwardToast(n::UserNotification item,unsigned ses
   if(!connected||session!=epoch||serial!=newest)co_return;
   auto mode=policy();if(!mode)co_return;
   if(mode==1){deliver(L"New notification");co_return;}
+#ifdef JUNKINOTCH_CATALOG
+  bool sent=sendPacket(data);
+#else
   COPYDATASTRUCT packet{0x494C0148,sizeof(data),&data};
   DWORD_PTR ok=0;HWND target=junkiNotchWindow();
   bool sent=target&&SendMessageTimeoutW(target,WM_COPYDATA,WPARAM(window),LPARAM(&packet),SMTO_ABORTIFHUNG|SMTO_BLOCK,800,&ok)&&ok;
+#endif
   label(sent?L"Connected · Windows notification delivered.":L"Connected · Delivery failed.");
  }catch(...){if(session==epoch)label(L"Connected · Notification no longer available.");}
 }

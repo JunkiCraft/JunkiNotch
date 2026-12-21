@@ -2,7 +2,7 @@
 // @id              mac-dynamic-island
 // @name            MacBook Dynamic Island
 // @description     MacBook-style Dynamic Island for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.162
+// @version         3.9.0-rc.3-pro.163
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -13,7 +13,7 @@
 
 // ==WindhawkModReadme==
 /*
-# MacBook Dynamic Island 3.9.0-rc.3-pro.162
+# MacBook Dynamic Island 3.9.0-rc.3-pro.163
 
 Mod C++23 cho Explorer trên Windows 11 x64. Nhấn Ctrl+Alt+S để mở Settings. Tìm phím tắt trong Giới thiệu, Gemini trong Trợ lý và Google Calendar trong Việc cần làm → Lịch và công việc. Settings lưu tùy chỉnh trong kho dữ liệu của mod. Khi giá trị gốc trong Windhawk thay đổi, thiết lập mới được ưu tiên.
 
@@ -21,8 +21,9 @@ Mod C++23 cho Explorer trên Windows 11 x64. Nhấn Ctrl+Alt+S để mở Settin
 - Pomodoro hiển thị tiến trình và tổng thời gian một vòng. Bấm tên pha khi dừng để đổi giữa tập trung và nghỉ ngắn.
 - Music dùng phiên phát SMTC. Lời bài hát và khả năng tua phụ thuộc nguồn phát, dữ liệu lời và thiết lập. LRCLIB có thể nhận thông tin bài hát khi cho phép tra cứu trực tuyến.
 - Trong Music mở rộng, thanh tua nở khi rê chuột và thanh âm lượng trượt ra từ loa. Giảm chuyển động sẽ bỏ hiệu ứng này.
+- Pro.163 thêm quầng sáng theo con trỏ và sóng khi thả tệp trên Shelf. Khi rê chuột trên thẻ chỉ còn nút ×.
 - Pro.162 thêm Chọn (Select) trên Shelf. Bấm các thẻ rồi chọn Gỡ (Remove) để gỡ khỏi Shelf hoặc Xong (Done) để bỏ chọn. Tệp gốc được giữ nguyên. Bấm tiêu đề Shelf hoặc Clipboard để đổi chế độ khi Clipboard được bật.
-- Pro.161 mở Shelf khi kéo tệp vào, sau đó hiện thẻ có tên và dung lượng tệp. Rê chuột lên thẻ để ghim, sao chép đường dẫn hoặc gỡ khỏi Shelf. Kéo ra để hủy. Chế độ giảm chuyển động giữ mũi tên đứng yên.
+- Pro.161 mở Shelf khi kéo tệp vào, sau đó hiện thẻ có tên và dung lượng tệp. Rê chuột lên thẻ để gỡ khỏi Shelf. Kéo ra để hủy. Chế độ giảm chuyển động giữ mũi tên đứng yên.
 - Pro.160 làm các đoạn Pomodoro cùng giãn hoặc thu khi đổi vòng. Chấm sáng bám theo mép màu khi quay về vòng trước. Chế độ giảm chuyển động chuyển ngay.
 - Pro.159 cho chọn vòng trên thanh Pomodoro. Bấm số hoặc đoạn dài để tập trung, đoạn ngắn giữa hai vòng để nghỉ ngắn và Long để nghỉ dài. Đổi đoạn khi đang chạy sẽ đếm lại ngay. Khi tạm dừng, đoạn mới trở về trạng thái sẵn sàng.
 - Pro.158 giảm nhẹ quầng sáng Long break và tăng độ đậm chữ Resume tiếng Anh.
@@ -5958,8 +5959,8 @@ static HttpFetchResult HttpGetHttpsUtf8Ex(
 
     HttpFetchResult res = HttpFetchResult::NetworkUnavailable;
     if (pOpen && pConn && pReq && pSend && pRecv && pQryHdr && pRead && pClose) {
-        HINTERNET_WH hSess = pOpen(L"MacDynamicIsland/3.9.0-rc.3-pro.162 (Windhawk)", 4, nullptr, nullptr, 0);
-        if (!hSess) hSess = pOpen(L"MacDynamicIsland/3.9.0-rc.3-pro.162 (Windhawk)", 0, nullptr, nullptr, 0);
+        HINTERNET_WH hSess = pOpen(L"MacDynamicIsland/3.9.0-rc.3-pro.163 (Windhawk)", 4, nullptr, nullptr, 0);
+        if (!hSess) hSess = pOpen(L"MacDynamicIsland/3.9.0-rc.3-pro.163 (Windhawk)", 0, nullptr, nullptr, 0);
         if (hSess) {
             if(pTimeouts){
                 const int t=options.lookupTimeout;
@@ -9619,6 +9620,7 @@ struct MaterialParameters {
     float glassTint = -1.f;
     bool shelfGlass = false;
     bool shelfDropGlass = false;
+    float shelfAfterglow = 0.f;
     float tintOpacity = 0.0f;
     D2D1_COLOR_F tintColor{};
     float noiseOpacity = 0.0f;
@@ -11477,7 +11479,20 @@ struct IslandUiController {
     ComPtr<ID2D1RadialGradientBrush> pomoHalo[3];
     ComPtr<ID2D1RadialGradientBrush> shelfLight;
     ComPtr<ID2D1Layer> shelfFade;
-    D2D1_POINT_2F shelfRipple{200,96};
+    D2D1_POINT_2F shelfRipple{200,159};
+    D2D1_POINT_2F shelfGlow{200,94},shelfGlowLead{200,94};
+    void TrackShelfLight(float x,float y,float seconds,bool snap){
+        // Two cascaded filters follow the pointer independently of frame rate.
+        const float k=ClampVal(seconds,0.f,.25f)*14.f;
+        const float decay=std::exp(-k);
+        auto step=[&](float& lead,float& value,float target){
+            const float error=lead-target;
+            value=snap?target:target+(value-target+k*error)*decay;
+            lead=snap?target:target+error*decay;
+        };
+        step(shelfGlowLead.x,shelfGlow.x,ClampVal(x,29.f,371.f));
+        step(shelfGlowLead.y,shelfGlow.y,ClampVal(y,56.f,148.f));
+    }
     ULONGLONG pomoLastDraw=0;
     bool taskAgenda=false, taskMonthView=false;
     std::chrono::sys_days agendaDay{}; // zero follows local today
@@ -16518,6 +16533,11 @@ static MaterialParameters ResolveMaterialParameters(
         }else{
             mp.glassTint=tint;
             mp.shelfDropGlass=uiForHyst&&!uiForHyst->highContrastActive&&uiForHyst->mode==IslandVisualMode::DropTarget;
+            if(uiForHyst&&uiForHyst->shelfArrivalUntil){
+                const auto now=GetTickCount64();
+                if(now<uiForHyst->shelfArrivalUntil)
+                    mp.shelfAfterglow=uiForHyst->DockReveal((float(uiForHyst->shelfArrivalUntil-now)-270.f)/340.f);
+            }
             mp.shelfGlass=uiForHyst&&!uiForHyst->highContrastActive&&
                 (uiForHyst->mode==IslandVisualMode::DropTarget||
                  (uiForHyst->mode==IslandVisualMode::Expanded&&uiForHyst->expandedActivity==ActivityId::Media&&
@@ -18061,7 +18081,7 @@ static void FillVerticalGlassVeil(
     // Interpolate back to the original profile during compact transitions.
     const float clearFraction = (1.f-ClampVal(mp.glassTint,0.f,1.f))*reveal;
     const auto veilAlpha=[&](float oldAlpha,float pass){
-        return lerp(lerp(topCap,oldAlpha,reveal),1.f-pass*clearFraction*(mp.shelfGlass?(mp.shelfDropGlass?.98f:.54f):1.f),profile);
+        return lerp(lerp(topCap,oldAlpha,reveal),1.f-pass*clearFraction*(mp.shelfGlass?(mp.shelfDropGlass?.98f:.54f+.32f*mp.shelfAfterglow):1.f),profile);
     };
     D2D1_GRADIENT_STOP stops[7]{
         {0.00f,    D2D1::ColorF(topR, topG, topB, topCap)},
@@ -18077,8 +18097,8 @@ static void FillVerticalGlassVeil(
         const float glow=profile*clearFraction;
         for(int i=2;i<7;++i){
             const float strength=glow*stops[i].position;
-            stops[i].color.g+=strength*(mp.shelfDropGlass?.064f:.009f);
-            stops[i].color.b+=strength*(mp.shelfDropGlass?.12f:.053f);
+            stops[i].color.g+=strength*(mp.shelfDropGlass?.064f:.009f+.045f*mp.shelfAfterglow);
+            stops[i].color.b+=strength*(mp.shelfDropGlass?.12f:.053f+.064f*mp.shelfAfterglow);
         }
     }
     static_assert(sizeof(stops)==sizeof(mc.glassStops));
@@ -28807,11 +28827,11 @@ static void DrawUtility(UiDrawCtx& c,float l,float t,const HwState& hw,float sli
                         {1,D2D1::ColorF(1.f,1.f,1.f,0.f)}};
                     ComPtr<ID2D1GradientStopCollection> palette;
                     if(SUCCEEDED(c.rt->CreateGradientStopCollection(stops,2,palette.Put())))
-                        c.rt->CreateRadialGradientBrush(D2D1::RadialGradientBrushProperties({l+200,t+94},{0,0},96,61),
+                        c.rt->CreateRadialGradientBrush(D2D1::RadialGradientBrushProperties({l+200,t+94},{0,0},111,82),
                             palette.Get(),u.shelfLight.Put());
                 }
                 if(u.shelfLight){
-                    u.shelfLight->SetCenter({l+200,t+94});
+                    u.shelfLight->SetCenter({l+u.shelfGlow.x,t+u.shelfGlow.y});
                     c.rt->FillRoundedRectangle(zone,u.shelfLight.Get());
                 }
             }
@@ -28862,24 +28882,29 @@ static void DrawUtility(UiDrawCtx& c,float l,float t,const HwState& hw,float sli
             const int count=int(u.shelf.size());
             const auto now=GetTickCount64();
             const float age=u.shelfArrivalUntil?float(std::max(now+610,u.shelfArrivalUntil)-u.shelfArrivalUntil):610.f;
-            if(age<580.f&&!u.highContrastActive){
-                const float a=1.f-u.DockReveal(age/580.f);
-                auto ink=c.pal.textPrimary;
-                ink.a*=.06f*a;
-                sb->SetColor(ink);
-                const float radius=12.f+225.f*(1.f-(1.f-age/580.f)*(1.f-age/580.f));
-                c.rt->PushAxisAlignedClip(rect(0,45,396,112),D2D1_ANTIALIAS_MODE_ALIASED);
-                for(int j=0;j<3;++j){
-                    const float r=radius-14.f*j;
-                    if(r>6)c.rt->DrawEllipse(D2D1::Ellipse({l+u.shelfRipple.x,t+u.shelfRipple.y},r,r),sb,12.f);
+            if(age<390.f&&u.shelfFade){
+                // Let the empty tray dissolve behind the arriving cards.
+                const float remaining=1.f-age/390.f;
+                const float a=remaining*remaining;
+                c.rt->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(),nullptr,
+                    D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,D2D1::Matrix3x2F::Identity(),a),u.shelfFade.Get());
+                drawTray(age<101.f);
+                c.rt->PopLayer();
+            }
+            if(age<610.f&&!u.highContrastActive){
+                const float p=age/610.f;
+                const float radius=11.f+age*(.59f-.12f*p);
+                const float strength=(1.f-.56f*p)*(1.f-u.DockReveal((age-470.f)/140.f));
+                c.rt->PushAxisAlignedClip(rect(0,45,396,115),D2D1_ANTIALIAS_MODE_ALIASED);
+                for(int j=-1;j<=1;++j){
+                    const float r=radius+float(j)*13.f;
+                    if(r<7.f)continue;
+                    auto ink=c.pal.textPrimary;
+                    ink.a*=strength*(j==0?.205f:j>0?.106f:.066f);
+                    sb->SetColor(ink);
+                    c.rt->DrawEllipse(D2D1::Ellipse({l+u.shelfRipple.x,t+u.shelfRipple.y},r,r),sb,13.f);
                 }
                 c.rt->PopAxisAlignedClip();
-            }
-            if(age<365.f&&u.shelfFade){
-                c.rt->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(),nullptr,
-                    D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,D2D1::Matrix3x2F::Identity(),1.f-u.DockReveal(age/365.f)),u.shelfFade.Get());
-                drawTray(true);
-                c.rt->PopLayer();
             }
             const bool removing=u.shelfSelecting&&std::any_of(u.shelf.begin(),u.shelf.end(),
                 [](const ShelfEntry& item){return item.selected;});
@@ -28904,12 +28929,12 @@ static void DrawUtility(UiDrawCtx& c,float l,float t,const HwState& hw,float sli
                 const int k=i+u.shelfOffset;
                 auto& file=u.shelf[k];
                 const float x=30.f+i*66.f;
-                const bool hot=c.IsHovered(HitId::ShelfCardBase,k)||c.IsHovered(HitId::ShelfCardRemoveBase,k)||
-                    c.IsHovered(HitId::ShelfPinBase,k)||c.IsHovered(HitId::PanelAction,400+k);
+                const bool hot=c.IsHovered(HitId::ShelfCardBase,k)||c.IsHovered(HitId::ShelfCardRemoveBase,k);
                 const float ms=now>file.arrivedAt?float(now-file.arrivedAt):0.f;
                 const bool fresh=u.shelfArrivalUntil&&file.arrivedAt&&ms<500.f;
-                const float fade=fresh?u.DockReveal((ms-32.f)/328.f):1.f;
-                const float y=50.f-(fresh?18.f*(1.f-u.DockReveal(ms/430.f)):0.f);
+                const float phase=ClampVal((ms-46.f)/386.f,0.f,1.f);
+                const float fade=fresh?1.f-(1.f-phase)*(1.f-phase):1.f;
+                const float y=50.f-(fresh?16.f*(1.f-phase)*(1.f-phase):0.f);
                 const auto hit=rect(x,50,66,90);
                 if(fade<=.001f)continue;
                 const bool layer=fade<1.f&&u.shelfFade;
@@ -28958,11 +28983,7 @@ static void DrawUtility(UiDrawCtx& c,float l,float t,const HwState& hw,float sli
                     }
                     continue;
                 }
-                if(hot||file.pinned||u.keyboardModeActive)
-                    UiIconButton(c,rect(x+1,49,16,16),file.pinned?IconGlyph::PinFilled:IconGlyph::Pin,
-                        HitId::ShelfPinBase,k,file.pinned,true,true,10.f);
                 if(hot||u.keyboardModeActive){
-                    UiIconButton(c,rect(x+25,49,16,16),IconGlyph::Copy,HitId::PanelAction,400+k,false,true,true,10.f);
                     UiIconButton(c,rect(x+49,49,16,16),IconGlyph::Close,HitId::ShelfCardRemoveBase,k,false,true,true,10.f);
                 }
             }
@@ -31021,9 +31042,6 @@ static void RenderIsland(IslandUiController& ui, bool allowDxgiPoll = true,
                                 }
 
                                 RegisterHit(ui, HitId::ShelfCardBase, idx, cRc);
-                                D2D1_RECT_F pinRc{cRc.left + 2.0f, cRc.top + 2.0f, cRc.left + 18.0f, cRc.top + 18.0f};
-                                UiIconButton(ctx, pinRc, ui.shelf[idx].pinned ? IconGlyph::PinFilled : IconGlyph::Pin,
-                                             HitId::ShelfPinBase, idx, ui.shelf[idx].pinned, true, true, 9.5f, ui.shelf[idx].pinned);
                                 D2D1_RECT_F rmRc{cRc.right - 17.0f, cRc.top + 3.0f, cRc.right - 3.0f, cRc.top + 17.0f};
                                 if (ctx.IsHovered(HitId::ShelfCardBase, idx) || ctx.IsHovered(HitId::ShelfCardRemoveBase, idx)) {
                                     ui.rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F((rmRc.left + rmRc.right) * 0.5f, (rmRc.top + rmRc.bottom) * 0.5f), 6.0f, 6.0f),
@@ -31046,11 +31064,6 @@ static void RenderIsland(IslandUiController& ui, bool allowDxgiPoll = true,
                                 D2D1_RECT_F rmSelRc{rightBtnX - 66.0f, bodyBot - 23.0f, rightBtnX, bodyBot};
                                 UiTextButton(ctx, rmSelRc, L.removeLabel, HitId::ShelfRemoveSelected, 0, IconGlyph::None, false, true, true);
                                 rightBtnX = rmSelRc.left - 5.0f;
-                                if (rightBtnX - bodyL >= 84.0f) {
-                                    D2D1_RECT_F cpSelRc{rightBtnX - 26.0f, bodyBot - 23.0f, rightBtnX, bodyBot};
-                                    UiIconButton(ctx, cpSelRc, IconGlyph::Copy, HitId::ShelfCopyPaths, 0, false, true, false, 13.0f);
-                                    rightBtnX = cpSelRc.left - 5.0f;
-                                }
                             }
                             if (!ui.shelfUndoStack.empty()) {
                                 D2D1_RECT_F undoRc{rightBtnX - 62.0f, bodyBot - 23.0f, rightBtnX, bodyBot};
@@ -33748,7 +33761,7 @@ struct View : SettingsUI::SettingsBase {
   fill(25,66,8,8,accent,4);fill(27,68,4,4,RGB(16,21,32),2);
   for(int j=0;j<3;++j)fill(36+4*j,67-(j%2)*2,2,6+(j%2)*4,white,1);
   txt(62,51,114,20,L"Dynamic Island",13,white,500);
-  fill(63,78,6,6,accent,3);txt(74,72,102,18,L"Pro.162",11,accent);
+  fill(63,78,6,6,accent,3);txt(74,72,102,18,L"Pro.163",11,accent);
   fill(18,103,156,1,RGB(42,42,44));
   fill(10,nav(page),172,30,RGB(42,42,45),8);
   for(int i:{0,1,2,3,4,14,5,6,7,8,9,10,11,12,13}){
@@ -34357,7 +34370,7 @@ struct View : SettingsUI::SettingsBase {
    toggle(L"notifications.enableBrightnessOsd",tr(L"Brightness",L"Độ sáng"));toggle(L"notifications.enableCapsLockOsd",L"Caps Lock");toggle(L"microphone.enableMuteOsd",tr(L"Microphone",L"Micrô"));
    section(tr(L"Popups",L"Thông báo"));toggle(L"notifications.enablePowerOsd",tr(L"Battery",L"Pin"));toggle(L"network.showStatusOsd",L"Wi-Fi");toggle(L"bluetooth.showConnectionOsd",L"Bluetooth");break;
   case 13:
-   section(L"Windhawk");row(L"MacBook Dynamic Island",L"Pro.162");
+   section(L"Windhawk");row(L"MacBook Dynamic Island",L"Pro.163");
    link(tr(L"Keyboard shortcuts",L"Phím tắt"),1);
    options(L"general.language",tr(L"Language",L"Ngôn ngữ"),tr(L"Island and settings",L"Island và cài đặt"),{{L"auto",tr(L"System",L"Hệ thống")},{L"vi",L"Tiếng Việt"},{L"en",L"English"}});
    break;
@@ -35034,11 +35047,6 @@ static void HandleClickAction(IslandUiController& ui, const HitRegion& hit, floa
         }
         if(n==60){ui.taskMonthView=false;return;}
         if(n==61){ui.taskMonthView=true;return;}
-        if(n>=400){
-            const int idx=n-400;
-            if(idx<int(ui.shelf.size())&&CopySelection(ui.hwnd,ui.shelf[idx].path))ui.ws.successUntil=GetTickCount64()+1200ULL;
-            return;
-        }
         if(n>=20&&n<=33){
             if(n==20||n==29)PanelTick(ui);
             switch(n){
@@ -35691,26 +35699,6 @@ static void HandleClickAction(IslandUiController& ui, const HitRegion& hit, floa
                 PersistCurrentShelf(ui, cfg);
             }
             break;
-        case HitId::ShelfCopyPaths: {
-            std::wstring joined;
-            for (const auto& s : ui.shelf) {
-                if (!s.selected || s.path.empty()) continue;
-                if (!joined.empty()) joined += L"\r\n";
-                joined += s.path;
-            }
-            if (joined.empty()) {
-                for (const auto& s : ui.shelf) {
-                    if (s.path.empty()) continue;
-                    if (!joined.empty()) joined += L"\r\n";
-                    joined += s.path;
-                }
-            }
-            if (!joined.empty() && CopySelection(ui.hwnd, joined)) {
-                ui.ws.successUntil = GetTickCount64() + 1200ULL;
-                ui.renderDirty = true;
-            }
-            break;
-        }
         case HitId::ShelfRemoveSelected: {
             std::vector<std::wstring> undoBatch;
             for (const auto& s : ui.shelf) {
@@ -35738,13 +35726,6 @@ static void HandleClickAction(IslandUiController& ui, const HitRegion& hit, floa
                 ui.shelf.erase(ui.shelf.begin() + hit.param);
                 if (ui.shelfScroll > 0 && ui.shelfScroll >= static_cast<int>(ui.shelf.size())) ui.shelfScroll--;
                 PersistCurrentShelf(ui, cfg);
-            }
-            break;
-        case HitId::ShelfPinBase:
-            if (hit.param >= 0 && hit.param < static_cast<int>(ui.shelf.size())) {
-                ui.shelf[hit.param].pinned = !ui.shelf[hit.param].pinned;
-                SaveShelfMetaV36(ui.shelf);
-                ui.renderDirty = true;
             }
             break;
         case HitId::ShelfCardBase:
@@ -37011,6 +36992,15 @@ static void StepAllAnimations(IslandUiController& ui, bool forceRender = false) 
         const float age=float(nowTick-ui.shelfEnterMs);
         const float reveal=shelfMotion?ui.DockReveal((age-(ui.shelfWasExpanded?0.f:143.f))/342.f):1.f;
         const float offset=shelfMotion?1.5f*std::sin(age*.005236f):0.f;
+        if(shelfMotion){
+            POINT mouse{};
+            if(GetCursorPos(&mouse)&&ScreenToClient(ActiveInputHwnd(ui),&mouse)){
+                const float scale=std::max(.1f,ui.frameScale);
+                const auto previous=ui.shelfGlow;
+                ui.TrackShelfLight(mouse.x/scale-ui.lastGeom.cx+198.f,mouse.y/scale-ui.lastGeom.topY+7.f,dt,age<24.f);
+                ui.renderDirty|=previous.x!=ui.shelfGlow.x||previous.y!=ui.shelfGlow.y;
+            }
+        }else ui.TrackShelfLight(200,94,0,true);
         ui.renderDirty|=ui.shelfReveal!=reveal||ui.shelfArrow!=offset;
         ui.shelfReveal=reveal;
         ui.shelfArrow=offset;
@@ -37393,8 +37383,6 @@ static std::wstring ResolveTooltipText(const IslandUiController& ui, const ModSe
             return L.clearAll;
         case HitId::ShelfSelectMode:
             return cfg.resolvedLang == UiLang::Vi ? L"Chọn thẻ" : L"Select items";
-        case HitId::ShelfCopyPaths:
-            return cfg.resolvedLang == UiLang::Vi ? L"Sao chép các đường dẫn đã chọn" : L"Copy selected paths";
         case HitId::ShelfClear:
             return L.clearAll;
         case HitId::WeatherRefresh:
@@ -38205,17 +38193,14 @@ static LRESULT CALLBACK IslandWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam, LP
             float dipX = GET_X_LPARAM(lParam) / ui->frameScale;
             float dipY = GET_Y_LPARAM(lParam) / ui->frameScale;
             HitRegion hr = HitTestDip(*ui, dipX, dipY);
-            if ((hr.id == HitId::ShelfCardBase || hr.id == HitId::ShelfCardRemoveBase || hr.id == HitId::ShelfPinBase) &&
+            if ((hr.id == HitId::ShelfCardBase || hr.id == HitId::ShelfCardRemoveBase) &&
                 hr.param >= 0 && hr.param < static_cast<int>(ui->shelf.size())) {
                 ModSettings cfg = GetSettingsCopy();
                 const UiStrings& L = GetStrings(cfg.resolvedLang);
                 HMENU hMenu = CreatePopupMenu();
                 if (hMenu) {
-                    bool isPinned = ui->shelf[hr.param].pinned;
                     AppendMenuW(hMenu, MF_STRING, 1, L.menuOpen);
                     AppendMenuW(hMenu, MF_STRING, 2, L.menuOpenFolder);
-                    AppendMenuW(hMenu, MF_STRING, 3, L.menuCopyPath);
-                    AppendMenuW(hMenu, MF_STRING, 5, isPinned ? L.unpinLabel : L.pinLabel);
                     AppendMenuW(hMenu, MF_SEPARATOR, 0, nullptr);
                     AppendMenuW(hMenu, MF_STRING, 4, L.menuRemove);
                     POINT scrPt{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
@@ -38227,27 +38212,11 @@ static LRESULT CALLBACK IslandWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam, LP
                             EnqueueShelfWork(1, ui->shelf[hr.param].path);
                         } else if (cmd == 2) {
                             EnqueueShelfWork(2, ui->shelf[hr.param].path);
-                        } else if (cmd == 3) {
-                            std::wstring batch;
-                            if (ui->shelf[hr.param].selected) {
-                                for (const auto& s : ui->shelf) {
-                                    if (!s.selected || s.path.empty()) continue;
-                                    if (!batch.empty()) batch += L"\r\n";
-                                    batch += s.path;
-                                }
-                            }
-                            if (batch.empty()) batch = ui->shelf[hr.param].path;
-                            CopySelection(hwnd, batch);
                         } else if (cmd == 4) {
                             if (ui->shelfUndoStack.size() >= 10) ui->shelfUndoStack.erase(ui->shelfUndoStack.begin());
                             ui->shelfUndoStack.push_back({ui->shelf[hr.param].path});
                             ui->shelf.erase(ui->shelf.begin() + hr.param);
                             PersistCurrentShelf(*ui, cfg);
-                            ui->renderDirty = true;
-                            StepAllAnimations(*ui, true);
-                        } else if (cmd == 5) {
-                            ui->shelf[hr.param].pinned = !ui->shelf[hr.param].pinned;
-                            SaveShelfMetaV36(ui->shelf);
                             ui->renderDirty = true;
                             StepAllAnimations(*ui, true);
                         }
@@ -38988,6 +38957,7 @@ static LRESULT CALLBACK IslandWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam, LP
                 if(ui->mode!=IslandVisualMode::DropTarget){
                     ui->shelfWasExpanded=ui->mode==IslandVisualMode::Expanded;
                     ui->shelfEnterMs=GetTickCount64();
+                    ui->TrackShelfLight(200,94,0,true);
                     ui->shelfOriginW=ui->spW.x;
                     ui->shelfOriginH=ui->spH.x;
                     ui->shelfArrivalUntil=0;
@@ -39040,7 +39010,7 @@ static LRESULT CALLBACK IslandWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam, LP
                 const float scale=std::max(.1f,ui->frameScale);
                 ScreenToClient(ActiveInputHwnd(*ui),&pt);
                 ui->shelfRipple={ClampVal(pt.x/scale-ui->lastGeom.cx+198.f,12.f,384.f),
-                    ClampVal(pt.y/scale-ui->lastGeom.topY,46.f,149.f)};
+                    159.f};
                 ui->shelfOffset=std::max(0,int(ui->shelf.size())-5);
                 ui->shelfClearUntilMs=0;
                 ui->EndShelfSelection();

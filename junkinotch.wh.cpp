@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.176
+// @version         3.9.0-rc.3-pro.177
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -13,11 +13,12 @@
 
 // ==WindhawkModReadme==
 /*
-# JunkiNotch 3.9.0-rc.3-pro.176
+# JunkiNotch 3.9.0-rc.3-pro.177
 
 Mod C++23 cho Explorer trên Windows 11 x64. Nhấn Ctrl+Alt+S để mở Settings. Tìm phím tắt trong Giới thiệu, Gemini trong Trợ lý và Google Calendar trong Việc cần làm → Lịch và công việc. Settings lưu tùy chỉnh trong kho dữ liệu của mod. Khi giá trị gốc trong Windhawk thay đổi, thiết lập mới được ưu tiên.
 
 - Rê vào dãy chấm ở đáy bảng để hiện Music, Pomodoro, Water, Shelf, To-do, Prayer, Today và Widgets. Lăn trên dock hoặc vùng trống để chuyển trang. Bánh răng mở Settings. Ask và Translate nằm trong Widgets khi bật Assistant. Prayer dùng giờ máy với Weather hoặc múi giờ của thành phố Indonesia. Chọn phương pháp tính và chỉnh riêng từng giờ trong Settings → Prayer. Mặc định là MWL. Giờ hiển thị là ước tính. Dùng ‹ › dưới mỗi thẻ để chọn một trong chín widget. Bấm thẻ để mở trang. Today hiển thị thông báo trong ngày, lịch tuần và việc chưa hoàn tất.
+- Trong **Music and lyrics → Floating lyrics**, bật lời bay để từng câu hiện ở vị trí ngẫu nhiên trên màn hình của JunkiNotch. Màu chạy dọc chữ, chuột bấm xuyên qua lời. Cần lời đồng bộ. Với LRC chỉ có mốc từng câu, hiệu ứng hiện chữ dùng thời gian ước tính. Giảm chuyển động sẽ giữ câu ở vị trí cố định. Mặc định tắt.
 - Pro.176 tách hiển thị ngày giờ khỏi định dạng 24 giờ. Xem Màn hình → Đồng hồ, pin và linh vật để đổi định dạng. Mục Nước → Đặt lại cần xác nhận lần hai. Bạn có thể cuộn từng thẻ trong danh sách Today bằng con lăn hoặc bàn di chuột. Thông báo có dải kính chuyển từ xanh lá sang xanh dương dưới thông báo ứng dụng khi thanh thu gọn dùng giao diện tối. Khi bật xem trước, thanh gom thông báo ứng dụng trong 1,6 giây cho thẻ đơn hoặc 1,15 giây sau thẻ cuối của chuỗi, tối đa 2,2 giây từ thẻ đầu. Today hiển thị biểu tượng 22 px và tên ứng dụng khi kết nối Bridge 1.0.169.0 và bật xem trước. Bấm thông báo ứng dụng giữ nguyên danh sách. Lời nhắc nội bộ mở chi tiết. Chọn **+N khác** để xem tiếp hoặc **Xóa** để gỡ lịch sử hôm nay trong JunkiNotch. Lịch tuần chỉ hiển thị ngày. Bấm thẻ công việc để mở To-do. Trong Settings → Notifications có thể bật Today, lịch sử, xem trước và chọn ngày đầu tuần riêng cho Today (mặc định thứ Hai). Tiêu đề, tên và logo ứng dụng chỉ giữ trong bộ nhớ khi bật xem trước.
 - Pomodoro hiển thị tiến trình và tổng thời gian một vòng. Bấm tên pha khi dừng để đổi giữa tập trung và nghỉ ngắn.
 - Music dùng phiên phát SMTC. Lời bài hát và khả năng tua phụ thuộc nguồn phát, dữ liệu lời và thiết lập. LRCLIB có thể nhận thông tin bài hát khi cho phép tra cứu trực tuyến.
@@ -627,6 +628,8 @@ Dữ liệu thời tiết từ Open-Meteo (CC BY 4.0), địa danh từ GeoNames
     $name: Idle seconds before Sleepy -> Sleeping (0 = disable) / Giây nghỉ trước khi ngủ
   $name: Living Eyes Companion / Đôi mắt biểu cảm
 - lyrics:
+  - floatingEnabled: false
+    $name: Floating lyrics / Lời nhạc bay
   - compactEnabled: true
     $name: Show synced lyric in collapsed Compact JunkiNotch / Hiện lời khi thu gọn
   - betterLyrics: false
@@ -1477,6 +1480,7 @@ struct ModSettings {
     int eyesAnimIntensity = 100;
     int eyesIdleSleepSec = 12;
     // Live Lyrics V4 (Always Active)
+    bool lyricsFloatingEnabled = false;
     bool lyricsCompactEnabled = true;
     bool lyricsBetter=false;
     bool lyricsKaraokeHighlight = true;
@@ -4136,6 +4140,7 @@ StudioData::begin();
         s.eyesIdleSleepSec = ClampVal(ReadIntMig(hKey, L"eyes.idleSleepSec", nullptr, 12), 0, 900);
 
         // --- Live Lyrics V4 ---
+        s.lyricsFloatingEnabled = ReadBoolMig(hKey, L"lyrics.floatingEnabled", nullptr, false);
         s.lyricsCompactEnabled = ReadBoolMig(hKey, L"lyrics.compactEnabled", nullptr, true);
         s.lyricsBetter=ReadBoolMig(hKey,L"lyrics.betterLyrics",nullptr,false);
         s.lyricsKaraokeHighlight = ReadBoolMig(hKey, L"lyrics.karaokeHighlight", nullptr, true);
@@ -6036,8 +6041,8 @@ static HttpFetchResult HttpGetHttpsUtf8Ex(
 
     HttpFetchResult res = HttpFetchResult::NetworkUnavailable;
     if (pOpen && pConn && pReq && pSend && pRecv && pQryHdr && pRead && pClose) {
-        HINTERNET_WH hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.176 (Windhawk)", 4, nullptr, nullptr, 0);
-        if (!hSess) hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.176 (Windhawk)", 0, nullptr, nullptr, 0);
+        HINTERNET_WH hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.177 (Windhawk)", 4, nullptr, nullptr, 0);
+        if (!hSess) hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.177 (Windhawk)", 0, nullptr, nullptr, 0);
         if (hSess) {
             if(pTimeouts){
                 const int t=options.lookupTimeout;
@@ -11007,7 +11012,9 @@ struct PageLayers {
     }
 };
 
+struct FloatingLyrics;
 struct JunkiNotchUiController {
+    std::shared_ptr<FloatingLyrics> floating;
     PageLayers pageLayers;
     // A render-target-local transparent mask, independent of the live backdrop.
     ComPtr<ID2D1Bitmap> pageShadow;
@@ -27109,6 +27116,209 @@ static void DrawKaraokeLine(ID2D1RenderTarget* rt,IDWriteTextLayout* layout,ID2D
     light(at.x+m.left+((m.bidiLevel&1)?m.width-w:0.f),at.y+m.top,w,m.height);
 }
 
+// Each phrase owns a small premultiplied surface. Animate its position and
+// opacity without redrawing the island or allocating a desktop-sized bitmap.
+struct FloatingLyrics {
+    struct Phrase {
+        HWND window{};
+        HDC dc{};
+        HBITMAP bitmap{};
+        HGDIOBJ before{};
+        SIZE size{};
+        float x{}, y{}, direction{}, scale{};
+        ULONGLONG born{}, retiring{};
+        BYTE alpha{}, exitAlpha{};
+        POINT last{};
+        struct Sample { int offset; BYTE white, opacity; };
+        std::vector<Sample> mask;
+        DWORD* pixels{};
+        ULONGLONG painted{};
+        float phase{};
+        ~Phrase() {
+            if (window) DestroyWindow(window);
+            if (before) SelectObject(dc, before);
+            if (bitmap) DeleteObject(bitmap);
+            if (dc) DeleteDC(dc);
+        }
+
+        bool prepare(JunkiNotchUiController& ui, const std::wstring& text, float ink) {
+            scale = std::clamp(ui.dpiScale, .75f, 3.f);
+            const float width = std::min(600.f * scale, (ui.monRect.right - ui.monRect.left) * .68f);
+            if (width < 96 || !ui.dwriteFactory || !ui.d2dFactory) return false;
+            ComPtr<IDWriteTextFormat> font;
+            ComPtr<IDWriteTextLayout> layout;
+            if (FAILED(ui.dwriteFactory->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_BOLD,
+                    DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, 34 * scale, L"", font.Put()))) return false;
+            font->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+            if (FAILED(ui.dwriteFactory->CreateTextLayout(text.c_str(), (UINT32)text.size(), font.Get(),
+                    width, 180 * scale, layout.Put()))) return false;
+            DWRITE_TEXT_METRICS m{};
+            for (int pt = 34; ; pt -= 2) {
+                if (FAILED(layout->GetMetrics(&m))) return false;
+                if (m.lineCount <= 2 || pt <= 16) break;
+                layout->SetFontSize((pt - 2) * scale, {0, (UINT32)text.size()});
+            }
+            if (m.height > 160 * scale || m.width <= 0) return false;
+            const float pad = 9 * scale + .044f * m.width;
+            size = {(LONG)std::ceil(m.width + 2 * pad), (LONG)std::ceil(m.height + 2 * pad)};
+            BITMAPINFO info{};
+            info.bmiHeader = {sizeof(BITMAPINFOHEADER), size.cx, -size.cy, 1, 32, BI_RGB, 0, 0, 0, 0, 0};
+            void* bits{};
+            dc = CreateCompatibleDC(nullptr);
+            if (!dc || !(bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &bits, nullptr, 0))) return false;
+            before = SelectObject(dc, bitmap);
+            if (!before) return false;
+            auto props = D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_SOFTWARE,
+                D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96, 96);
+            ComPtr<ID2D1DCRenderTarget> rt;
+            RECT bounds{0, 0, size.cx, size.cy};
+            if (FAILED(ui.d2dFactory->CreateDCRenderTarget(&props, rt.Put())) ||
+                FAILED(rt->BindDC(dc, &bounds))) return false;
+            ComPtr<ID2D1SolidColorBrush> brush;
+            if (FAILED(rt->CreateSolidColorBrush(D2D1::ColorF(0.f, 0.f, 0.f, .37f), brush.Put()))) return false;
+            rt->BeginDraw();
+            rt->Clear(D2D1::ColorF(0.f, 0.f, 0.f, 0.f));
+            rt->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+            phase = ink;
+            rt->SetTransform(D2D1::Matrix3x2F::Rotation((ink - .5f) * 9.f, {size.cx * .5f, size.cy * .5f}));
+            const float left = pad - m.left;
+            for (int i = 0; i < 8; ++i) {
+                float angle = i * .78539816f;
+                rt->DrawTextLayout({left + std::cos(angle) * 1.6f * scale,
+                    pad + (1.2f + std::sin(angle) * 1.6f) * scale}, layout.Get(), brush.Get());
+            }
+            brush->SetColor(D2D1::ColorF(1.f, 1.f, 1.f, 1.f));
+            rt->DrawTextLayout({left, pad}, layout.Get(), brush.Get());
+            if (FAILED(rt->EndDraw())) return false;
+            GdiFlush();
+            pixels = static_cast<DWORD*>(bits);
+            // Column order lets the whole glyph mask share one colour per x.
+            for (int col = 0; col < size.cx; ++col)
+                for (int row = 0; row < size.cy; ++row) {
+                    int at = row * size.cx + col;
+                    DWORD px = pixels[at];
+                    if (px >> 24) mask.push_back({at, BYTE(px), BYTE(px >> 24)});
+                }
+            return !mask.empty();
+        }
+
+        void tint(float age, float progress) {
+            int previous = -1, red = 0, green = 0, blue = 0, opacity = 0;
+            for (auto sample : mask) {
+                int col = sample.offset % size.cx;
+                if (col != previous) {
+                    previous = col;
+                    float x = float(col) / size.cx;
+                    float h = (phase + age * .36f + x * .72f) * 6.2831853f;
+                    opacity = int(255 * std::clamp((progress - x) * 18 + 1, 0.f, 1.f));
+                    auto channel = [&](float shift) { return int(opacity * (.745f + .255f * std::cos(h + shift))); };
+                    red = channel(0);
+                    green = channel(-2.0944f);
+                    blue = channel(2.0944f);
+                }
+                pixels[sample.offset] = (DWORD(sample.opacity * opacity / 255) << 24) |
+                    (DWORD(sample.white * red / 255) << 16) | (DWORD(sample.white * green / 255) << 8) |
+                    DWORD(sample.white * blue / 255);
+            }
+        }
+
+        POINT position(RECT area, float age, bool still) const {
+            const float t = still ? 0.f : age;
+            auto axis = [](LONG start, LONG room, float fraction, float drift) {
+                return start + (LONG)std::lround(std::clamp(room * fraction + drift, 0.f, float(std::max(0L, room))));
+            };
+            const LONG margin = LONG(24 * scale), top = LONG(105 * scale);
+            return {axis(area.left + margin, area.right - area.left - size.cx - 2 * margin,
+                         still ? .5f : x, direction * 48 * scale * std::sin(.42f * t)),
+                    axis(area.top + top, area.bottom - area.top - size.cy - top - 3 * margin,
+                         still ? .72f : y, still ? 0.f : scale * (22 * std::exp(-9 * t) - 12 * t))};
+        }
+
+        bool show(RECT area, ULONGLONG now, bool still, float progress = 1.f) {
+            const float age = (now - born) * .001f;
+            const float fade = retiring ? (now - retiring) / 560.f : 0.f;
+            if (fade >= 1 || age >= 10) return false;
+            const BYTE a = still ? 255 : retiring ? BYTE(exitAlpha * (1 - fade) * (1 - fade)) :
+                BYTE(255 * std::min({1.f, age / .19f, (10 - age) / .6f}));
+            POINT dst = position(area, age, still);
+            if (window && ((still && alpha == a && dst.x == last.x && dst.y == last.y) ||
+                (!still && now - painted < 16))) return true;
+            if (!retiring) tint(still ? 0.f : age, still ? 1.f : progress);
+            painted = now;
+            if (!window) window = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE |
+                WS_EX_TRANSPARENT | WS_EX_TOPMOST, L"STATIC", L"", WS_POPUP, 0, 0, 0, 0,
+                nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+            POINT origin{};
+            BLENDFUNCTION blend{AC_SRC_OVER, 0, a, AC_SRC_ALPHA};
+            if (!window || !UpdateLayeredWindow(window, nullptr, &dst, &size, dc, &origin, 0, &blend, ULW_ALPHA)) return false;
+            if (!IsWindowVisible(window)) ShowWindow(window, SW_SHOWNOACTIVATE);
+            alpha = a;
+            last = dst;
+            return true;
+        }
+    };
+    std::unique_ptr<Phrase> current, tail;
+    std::wstring track, text;
+    int index = -1;
+    unsigned seed = unsigned(GetTickCount64()) | 1u;
+    float randomUnit() {
+        seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5;
+        return (seed & 65535) / 65535.f;
+    }
+};
+
+static bool SyncFloatingLyrics(JunkiNotchUiController& ui, const ModSettings& cfg,
+                               const MediaState& media, ULONGLONG now) {
+    auto& state = ui.floating;
+    const int idx = ui.lyricActiveIdx;
+    if (!cfg.lyricsFloatingEnabled || !cfg.enableMedia || !media.active || !media.playing ||
+        ui.studioSample || ui.workstationLocked || ui.screenshotHiding || ui.hiddenByFullscreen ||
+        ui.activeDragId == HitId::MediaSeekBar || ui.lyricsData.status != LyricsStatus::Synced ||
+        idx < 0 || idx >= int(ui.lyricsData.lines.size()) || ui.lyricsTrackKey.empty() ||
+        ui.monRect.bottom - ui.monRect.top < 400 * ui.dpiScale) {
+        state.reset();
+        return false;
+    }
+    const auto& line = ui.lyricsData.lines[idx];
+    const double pos = RenderedMediaPosition(ui, media, now) +
+        (cfg.lyricsOffsetMs + ui.lyricsManualOffsetMs + ui.lyricsData.lrcOffsetMs) / 1000.;
+    if (line.text.empty() || line.text == L"♪" || line.text.size() > 512 ||
+        pos >= line.timeSec + 10 || (line.vocalEnd > line.timeSec && pos > line.vocalEnd + .75)) {
+        state.reset();
+        return false;
+    }
+    const bool still = IsReducedMotionActive(cfg);
+    if (!state || state->track != ui.lyricsTrackKey) {
+        state = std::make_shared<FloatingLyrics>();
+        state->track = ui.lyricsTrackKey;
+    }
+    auto& s = *state;
+    if (s.index != idx || s.text != line.text) {
+        s.tail.reset();
+        if (!still && s.current && idx == s.index + 1 && ui.lyricScroll) {
+            s.tail = std::move(s.current);
+            s.tail->retiring = now;
+            s.tail->exitAlpha = s.tail->alpha;
+        }
+        s.index = idx;
+        s.text = line.text;
+        s.current = std::make_unique<FloatingLyrics::Phrase>();
+        auto& p = *s.current;
+        p.born = now;
+        p.x = .08f + .84f * s.randomUnit();
+        p.y = .16f + .72f * s.randomUnit();
+        if (s.tail && std::abs(p.y - s.tail->y) < .32f)
+            p.y = s.tail->y < .52f ? .84f : .18f;
+        p.direction = p.x < .5f ? 1.f : -1.f;
+        if (!p.prepare(ui, line.text, still ? .5f : s.randomUnit())) s.current.reset();
+    }
+    if (s.tail && (still || !s.tail->show(ui.monRect, now, false))) s.tail.reset();
+    if (s.current && !s.current->show(ui.monRect, now, still, line.hasWordTimes ? ui.lyricWordProgress : std::min(1.f, .1f + 1.7f * ui.lyricWordProgress))) s.current.reset();
+    return !still && (s.current || s.tail);
+}
+
+
+
 static void DrawMediaLyricStage(const UiDrawCtx& ctx,const D2D1_RECT_F& stage,const UiStrings& labels,
                                 bool compact,bool online,bool canSeek){
     auto& ui=ctx.ui;
@@ -33679,6 +33889,7 @@ static void StartScreenshotWorkflow(JunkiNotchUiController& ui) {
     EnsureCameraThreadState(false);
     ui.preScreenshotMode = ui.mode;
     ui.appBurst.clear();ui.screenshotHiding = true;
+    ui.floating.reset();
     HideDesktopWidgets();
     ui.pinned = false;
     ui.mode = JunkiNotchVisualMode::Compact;
@@ -34746,7 +34957,10 @@ struct View : SettingsUI::SettingsBase {
    section(tr(L"Lyrics",L"Lời nhạc"));
    toggle(L"lyrics.compactEnabled",tr(L"Show lyrics",L"Hiện lời nhạc"),tr(L"Synced lyrics from Better Lyrics or LRCLIB",L"Lời đồng bộ từ Better Lyrics hoặc LRCLIB"));
    options(L"lyrics.offsetMs",tr(L"Show lyrics earlier",L"Hiện lời sớm hơn"),tr(L"Helps when lyrics feel a little late",L"Dùng khi lời nhạc hiện hơi muộn"),{{L"0",tr(L"Off",L"Tắt")},{L"300",L"0.3 s"},{L"600",L"0.6 s"},{L"1000",L"1 s"}});
-   y+=8;link(tr(L"Music and karaoke options",L"Tùy chọn nhạc và karaoke"),6);break;
+   y+=8;link(tr(L"Music and karaoke options",L"Tùy chọn nhạc và karaoke"),6);
+   section(tr(L"Desktop",L"Màn hình"));
+   toggle(L"lyrics.floatingEnabled",tr(L"Floating lyrics",L"Lời nhạc bay"),tr(L"Show synced lines in random spots on screen",L"Hiện lời đồng bộ ở vị trí ngẫu nhiên trên màn hình"));
+   break;
   case 5:
    if(!desktopWidgets){
     section(tr(L"Widgets page",L"Trang tiện ích"));
@@ -37446,6 +37660,7 @@ static void StepAllAnimations(JunkiNotchUiController& ui, bool forceRender = fal
         bool full = cfg.hideInFullscreen && CheckMonitorFullscreen(ui.hMon, ui.monRect, ui.hwnd);
         if (full != ui.hiddenByFullscreen) {
             ui.hiddenByFullscreen = full;
+            if (full) ui.floating.reset();
             if (full) {
                 if (!cfg.widgetsEnabled) HideDesktopWidgets();
                 else SyncDesktopWidget(ui, cfg);
@@ -37465,10 +37680,12 @@ static void StepAllAnimations(JunkiNotchUiController& ui, bool forceRender = fal
         }
     }
     if (ui.hiddenByFullscreen || ui.screenshotHiding) {
+        ui.floating.reset();
         ArmFrameTimer(ui, 0);
         return;
     }
 
+    const bool flying = SyncFloatingLyrics(ui, cfg, media, nowTick);
     // Auto-detect cursor leave robustly (in case WM_MOUSELEAVE is missed)
     if(ui.previewUntil&&ui.activeDragId!=HitId::MediaSeekBar){
         const auto seekNow=GetTickCount64();
@@ -38015,7 +38232,7 @@ static void StepAllAnimations(JunkiNotchUiController& ui, bool forceRender = fal
     const bool pendingSelection=std::any_of(ui.segmentLenses.begin(),ui.segmentLenses.end(),
         [](const Spring& lens){return !lens.IsSettled(.012f);});
     // Visible lyric transitions and active sweeps use the animation timer, not the backdrop timer.
-    if (lyricsAnimating || pendingSelection || clock.moving() || !controls.play.state.IsSettled(.002f) || !controls.timer.state.IsSettled(.002f) || !controls.mute.state.IsSettled(.002f) || !controls.mic.state.IsSettled(.002f) || !controls.pin.state.IsSettled(.002f) || !controls.focus.state.IsSettled(.002f) || ui.previewUntil || ui.bubbleGraceUntil || ui.rollingTitle || stillMoving || ui.flow.transitioning || ui.flow.quickOpen ||
+    if (flying || lyricsAnimating || pendingSelection || clock.moving() || !controls.play.state.IsSettled(.002f) || !controls.timer.state.IsSettled(.002f) || !controls.mute.state.IsSettled(.002f) || !controls.mic.state.IsSettled(.002f) || !controls.pin.state.IsSettled(.002f) || !controls.focus.state.IsSettled(.002f) || ui.previewUntil || ui.bubbleGraceUntil || ui.rollingTitle || stillMoving || ui.flow.transitioning || ui.flow.quickOpen ||
         foregroundTween || captionFrame || ui.caption.changed || ui.coverSwitch || (ui.artFadeBegan&&GetTickCount64()-ui.artFadeBegan<200)) cadence = 2;
     else if(restingMotion&&ui.idleGreeting&&sinceHello<IdleGreeting::smileEnd+800)cadence=2;
     else if(waitingForEyes)cadence=1;
@@ -39319,6 +39536,7 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
                 if (ui->keyboardModeActive) LeaveKeyboardMode(*ui, false);
                 ForgetTodayPreviews(*ui);
                 ui->appBurst.clear();ui->workstationLocked = true;
+                ui->floating.reset();
                 g_osdManager.Clear();
                 ui->noticeSwap.clear();
                 if(ui->activeOsd.appAlert()){ui->activeOsd={};ui->noticeBitmap.Reset();ui->noticePixels.reset();}
@@ -39350,6 +39568,7 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
         case WM_APP_SETTINGS_CHANGED: {
             ui->pageLayers.reset();
             ui->pageShadow.Reset();
+            ui->floating.reset();
             HideDesktopWidgets();
             ModSettings baseCfg = GetSettingsCopy();
             ui->weatherCelsiusOverride=-1; 
@@ -39839,6 +40058,7 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
             ui->inputFrame=0;ui->mouseInside=false;ui->bubbleGraceUntil=0;
             ui->hasShownBubble=ui->hasShownQuick=false;
             ui->rgnValid=false;
+            ui->floating.reset();
             HideDesktopWidgets();
             ModSettings cfg = GetSettingsCopy();
             ui->surfaceDirty = true;
@@ -39859,6 +40079,7 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
 
         case WM_DESTROY:
             if(RegionText::overlay)DestroyWindow(RegionText::overlay);
+            ui->floating.reset();
             DestroyDesktopWidget();
             DestroyHostCompositionUnderlay(*ui);
             DestroyWindowCaptureProvider(*ui);

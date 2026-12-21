@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.175
+// @version         3.9.0-rc.3-pro.176
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -13,12 +13,12 @@
 
 // ==WindhawkModReadme==
 /*
-# JunkiNotch 3.9.0-rc.3-pro.175
+# JunkiNotch 3.9.0-rc.3-pro.176
 
 Mod C++23 cho Explorer trên Windows 11 x64. Nhấn Ctrl+Alt+S để mở Settings. Tìm phím tắt trong Giới thiệu, Gemini trong Trợ lý và Google Calendar trong Việc cần làm → Lịch và công việc. Settings lưu tùy chỉnh trong kho dữ liệu của mod. Khi giá trị gốc trong Windhawk thay đổi, thiết lập mới được ưu tiên.
 
 - Rê vào dãy chấm ở đáy bảng để hiện Music, Pomodoro, Water, Shelf, To-do, Prayer, Today và Widgets. Lăn trên dock hoặc vùng trống để chuyển trang. Bánh răng mở Settings. Ask và Translate nằm trong Widgets khi bật Assistant. Prayer dùng giờ máy với Weather hoặc múi giờ của thành phố Indonesia. Chọn phương pháp tính và chỉnh riêng từng giờ trong Settings → Prayer. Mặc định là MWL. Giờ hiển thị là ước tính. Dùng ‹ › dưới mỗi thẻ để chọn một trong chín widget. Bấm thẻ để mở trang. Today hiển thị thông báo trong ngày, lịch tuần và việc chưa hoàn tất.
-- Pro.175 tách hiển thị ngày giờ khỏi định dạng 24 giờ. Xem Màn hình → Đồng hồ, pin và linh vật để đổi định dạng. Mục Nước → Đặt lại cần xác nhận lần hai. Bạn có thể cuộn từng thẻ trong danh sách Today bằng con lăn hoặc bàn di chuột. Thông báo có dải kính chuyển từ xanh lá sang xanh dương dưới thông báo ứng dụng khi thanh thu gọn dùng giao diện tối. Khi bật xem trước, thanh gom thông báo ứng dụng trong 1,6 giây cho thẻ đơn hoặc 1,15 giây sau thẻ cuối của chuỗi, tối đa 2,2 giây từ thẻ đầu. Today hiển thị biểu tượng 22 px và tên ứng dụng khi kết nối Bridge 1.0.169.0 và bật xem trước. Bấm thông báo ứng dụng giữ nguyên danh sách. Lời nhắc nội bộ mở chi tiết. Chọn **+N khác** để xem tiếp hoặc **Xóa** để gỡ lịch sử hôm nay trong JunkiNotch. Lịch tuần chỉ hiển thị ngày. Bấm thẻ công việc để mở To-do. Trong Settings → Notifications có thể bật Today, lịch sử, xem trước và chọn ngày đầu tuần riêng cho Today (mặc định thứ Hai). Tiêu đề, tên và logo ứng dụng chỉ giữ trong bộ nhớ khi bật xem trước.
+- Pro.176 tách hiển thị ngày giờ khỏi định dạng 24 giờ. Xem Màn hình → Đồng hồ, pin và linh vật để đổi định dạng. Mục Nước → Đặt lại cần xác nhận lần hai. Bạn có thể cuộn từng thẻ trong danh sách Today bằng con lăn hoặc bàn di chuột. Thông báo có dải kính chuyển từ xanh lá sang xanh dương dưới thông báo ứng dụng khi thanh thu gọn dùng giao diện tối. Khi bật xem trước, thanh gom thông báo ứng dụng trong 1,6 giây cho thẻ đơn hoặc 1,15 giây sau thẻ cuối của chuỗi, tối đa 2,2 giây từ thẻ đầu. Today hiển thị biểu tượng 22 px và tên ứng dụng khi kết nối Bridge 1.0.169.0 và bật xem trước. Bấm thông báo ứng dụng giữ nguyên danh sách. Lời nhắc nội bộ mở chi tiết. Chọn **+N khác** để xem tiếp hoặc **Xóa** để gỡ lịch sử hôm nay trong JunkiNotch. Lịch tuần chỉ hiển thị ngày. Bấm thẻ công việc để mở To-do. Trong Settings → Notifications có thể bật Today, lịch sử, xem trước và chọn ngày đầu tuần riêng cho Today (mặc định thứ Hai). Tiêu đề, tên và logo ứng dụng chỉ giữ trong bộ nhớ khi bật xem trước.
 - Pomodoro hiển thị tiến trình và tổng thời gian một vòng. Bấm tên pha khi dừng để đổi giữa tập trung và nghỉ ngắn.
 - Music dùng phiên phát SMTC. Lời bài hát và khả năng tua phụ thuộc nguồn phát, dữ liệu lời và thiết lập. LRCLIB có thể nhận thông tin bài hát khi cho phép tra cứu trực tuyến.
 - Trong Music mở rộng, thanh tua nở khi rê chuột và thanh âm lượng trượt ra từ loa. Giảm chuyển động sẽ bỏ hiệu ứng này.
@@ -6036,8 +6036,8 @@ static HttpFetchResult HttpGetHttpsUtf8Ex(
 
     HttpFetchResult res = HttpFetchResult::NetworkUnavailable;
     if (pOpen && pConn && pReq && pSend && pRecv && pQryHdr && pRead && pClose) {
-        HINTERNET_WH hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.175 (Windhawk)", 4, nullptr, nullptr, 0);
-        if (!hSess) hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.175 (Windhawk)", 0, nullptr, nullptr, 0);
+        HINTERNET_WH hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.176 (Windhawk)", 4, nullptr, nullptr, 0);
+        if (!hSess) hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.176 (Windhawk)", 0, nullptr, nullptr, 0);
         if (hSess) {
             if(pTimeouts){
                 const int t=options.lookupTimeout;
@@ -34284,7 +34284,14 @@ struct View : SettingsUI::SettingsBase {
   auto white=RGB(250,250,251),gray=RGB(157,157,162),card=RGB(39,39,41),accent=RGB(48,209,88);
   auto fill=[&](int x,int y,int w,int h,COLORREF color,int rad=0){box(dc,rc(x,y,w,h),color,rad);};
   auto txt=[&](int x,int y,int w,int h,S str,int sz=13,COLORREF col=RGB(248,248,249),int weight=400,UINT align=DT_LEFT){text(dc,rc(x,y,w,h),str,sz,col,weight,align);};
-  box(dc,b,RGB(29,29,31));fill(0,0,192,584,RGB(21,21,23));
+  // Keep the stroke inside the client area, including the sidebar split.
+  const int edge=std::max(1,px(1)),split=px(192);
+  const auto side=RGB(21,21,23),body=RGB(29,29,31);
+  box(dc,b,RGB(50,50,52));
+  box(dc,{0,0,split,b.bottom},RGB(44,44,46));
+  box(dc,{edge,edge,b.right-edge,b.bottom-edge},body,11);
+  box(dc,{edge,edge,split,b.bottom-edge},side,11);
+  box(dc,{split-px(14),edge,split,b.bottom-edge},side);
   int closeId=hit(rc(7,7,26,26),L"close");fill(14,14,12,12,RGB(255,95,87),6);
   if(hot==closeId)txt(11,10,18,19,L"×",12,RGB(96,12,12),600,DT_CENTER);
   static const W names[][2]={{L"General",L"Chung"},{L"Display",L"Màn hình"},{L"Pages",L"Các trang"},{L"Appearance",L"Giao diện"},{L"Music and lyrics",L"Nhạc và lời"},{L"Widgets",L"Tiện ích"},{L"Ask JunkiNotch",L"Hỏi JunkiNotch"},{L"To-do",L"Việc cần làm"},{L"Pomodoro",L"Pomodoro"},{L"Water",L"Nước"},{L"Prayer",L"Cầu nguyện"},{L"Shelf",L"Kệ tệp"},{L"HUD & popups",L"HUD và thông báo"},{L"About",L"Giới thiệu"},{L"Notifications",L"Thông báo"}};
@@ -34296,7 +34303,7 @@ struct View : SettingsUI::SettingsBase {
   fill(25,66,8,8,accent,4);fill(27,68,4,4,RGB(16,21,32),2);
   for(int j=0;j<3;++j)fill(36+4*j,67-(j%2)*2,2,6+(j%2)*4,white,1);
   txt(62,51,114,20,L"JunkiNotch",13,white,500);
-  fill(63,78,6,6,accent,3);txt(74,72,102,18,L"Pro.175",11,accent);
+  fill(63,78,6,6,accent,3);txt(74,72,102,18,L"Pro.176",11,accent);
   fill(18,103,156,1,RGB(42,42,44));
   fill(10,int(std::lround(selectionY(now))),172,30,RGB(42,42,44),8);
   for(int i:{0,1,2,3,4,14,5,6,7,8,9,10,11,12,13}){
@@ -35050,7 +35057,7 @@ struct View : SettingsUI::SettingsBase {
    fill(405,77,11,11,accent,6);fill(408,80,5,5,RGB(10,11,17),3);
    for(int j=0;j<4;j++)fill(420+j*6,79-j%2*2,3,7+j%2*4,white,2);
    txt(214,117,418,26,L"JunkiNotch",18,white,600,DT_CENTER);
-   txt(214,144,418,23,L"Pro.175  ·  JunkiCraft",12,gray,400,DT_CENTER);
+   txt(214,144,418,23,L"Pro.176  ·  JunkiCraft",12,gray,400,DT_CENTER);
    y=183;section(L"Windhawk");
    link(tr(L"Keyboard shortcuts",L"Phím tắt"),1);
    options(L"general.language",tr(L"Language",L"Ngôn ngữ"),tr(L"JunkiNotch and settings",L"JunkiNotch và cài đặt"),{{L"auto",tr(L"System",L"Hệ thống")},{L"vi",L"Tiếng Việt"},{L"en",L"English"}});
@@ -35148,6 +35155,16 @@ struct View : SettingsUI::SettingsBase {
 };
 static std::unique_ptr<View> view;
 static constexpr wchar_t kClass[]=L"JunkiNotchGearSettings67";
+static HRGN SettingsOutline(int width,int height,int radius){
+ // GDI excludes the last coordinate of a rounded rectangle region.
+ return CreateRoundRectRgn(0,0,width+1,height+1,2*radius,2*radius);
+}
+static void FitOutline(HWND h,const View& p){
+ RECT b{};
+ if(!GetClientRect(h,&b)||b.right<=0||b.bottom<=0)return;
+ HRGN outline=SettingsOutline(b.right,b.bottom,p.px(12));
+ if(outline&&!SetWindowRgn(h,outline,TRUE))DeleteObject(outline);
+}
 static LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM w,LPARAM l){
  if(!view)return DefWindowProcW(h,msg,w,l);
  auto& p=*view;
@@ -35157,8 +35174,8 @@ static LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM w,LPARAM l){
   p.dpi=GetDpiForWindow(h)/96.f;
   D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,p.vectorFactory.Put());
   DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED,__uuidof(IDWriteFactory),reinterpret_cast<IUnknown**>(p.writer.Put()));
-  BOOL rounded=DWMWCP_ROUND;
-  DwmSetWindowAttribute(h,DWMWA_WINDOW_CORNER_PREFERENCE,&rounded,sizeof(rounded));
+  const DWORD noBorder=0xfffffffeu; // DWMWA_COLOR_NONE
+  DwmSetWindowAttribute(h,DWMWA_BORDER_COLOR,&noBorder,sizeof(noBorder));
   return 0;}
  case WM_NCCALCSIZE:if(w)return 0;break;
  case WM_NCHITTEST:{
@@ -35173,6 +35190,7 @@ static LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM w,LPARAM l){
   p.dpi=HIWORD(w)/96.f;
   auto r=reinterpret_cast<RECT*>(l);
   SetWindowPos(h,nullptr,r->left,r->top,p.px(654),p.px(584),SWP_NOZORDER|SWP_NOACTIVATE);
+  FitOutline(h,p);
   if(p.input)MoveWindow(p.input,p.px(234),p.px(151),p.px(378),p.px(24),TRUE);
   p.frameCanvas.reset();p.frame.reset();p.repaint();return 0;}
  case WM_ERASEBKGND:return TRUE;
@@ -35279,6 +35297,7 @@ static void Open(JunkiNotchUiController& ui){
  int y=mi.rcWork.top+((mi.rcWork.bottom-mi.rcWork.top)-height)/2;
  HWND created=CreateWindowExW(WS_EX_APPWINDOW,kClass,L"JunkiNotch",WS_POPUP|WS_SYSMENU|WS_CLIPCHILDREN,x,y,width,height,nullptr,nullptr,c.hInstance,nullptr);
  if(!created){view.reset();window=nullptr;return;}
+ FitOutline(created,p);
  ShowWindow(created,SW_SHOW);
  UpdateWindow(created);
  SetForegroundWindow(created);

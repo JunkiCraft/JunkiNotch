@@ -2,7 +2,7 @@
 // @id              mac-dynamic-island
 // @name            MacBook Dynamic Island
 // @description     MacBook-style Dynamic Island for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.154
+// @version         3.9.0-rc.3-pro.155
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -13,13 +13,14 @@
 
 // ==WindhawkModReadme==
 /*
-# MacBook Dynamic Island 3.9.0-rc.3-pro.154
+# MacBook Dynamic Island 3.9.0-rc.3-pro.155
 
 Mod C++23 cho Explorer trên Windows 11 x64. Nhấn Ctrl+Alt+S để mở Settings. Tìm phím tắt trong Giới thiệu, Gemini trong Trợ lý và Google Calendar trong Việc cần làm → Lịch và công việc. Settings lưu tùy chỉnh trong kho dữ liệu của mod. Khi giá trị gốc trong Windhawk thay đổi, thiết lập mới được ưu tiên.
 
 - Rê vào dãy chấm ở đáy bảng để hiện Music, Pomodoro, Water, Shelf, To-do, Prayer, Today và Widgets. Lăn trên dock hoặc vùng trống để chuyển trang. Bánh răng mở Settings. Ask và Translate nằm trong Widgets khi bật Assistant. Prayer dùng ước tính MWL theo giờ máy với Weather hoặc WIB cho Jakarta và Bandung. Dùng ‹ › dưới mỗi thẻ để chọn một trong chín widget. Bấm thẻ để mở trang. Today chỉ tổng hợp hoạt động Island trong ngày.
 - Pomodoro hiển thị tiến trình và tổng thời gian một vòng. Bấm tên pha khi dừng để đổi giữa tập trung và nghỉ ngắn.
 - Music dùng phiên phát SMTC. Lời bài hát và khả năng tua phụ thuộc nguồn phát, dữ liệu lời và thiết lập. LRCLIB có thể nhận thông tin bài hát khi cho phép tra cứu trực tuyến.
+- Pro.155 đồng bộ màu Start và Resume với pha nghỉ, giảm sáng mép vòng, cho phép kéo ra ngoài để hủy nhấn nút. Reset giữ pha và số phiên đã hoàn thành.
 - Pro.154 giảm quầng sáng ngoài, căn nhịp nghỉ ngắn và tách màu cam–hồng cho nghỉ dài. Bấm Long khi đồng hồ dừng để chọn nghỉ dài.
 - Pro.153 dùng vòng màu chuyển theo chiều kim đồng hồ khi Pomodoro chạy. Mở Pomodoro để xem thời gian còn lại.
 - Pro.152 hiển thị pin, giờ hệ thống và vòng Pomodoro. Ảnh bìa không tách riêng trong trạng thái này.
@@ -5934,8 +5935,8 @@ static HttpFetchResult HttpGetHttpsUtf8Ex(
 
     HttpFetchResult res = HttpFetchResult::NetworkUnavailable;
     if (pOpen && pConn && pReq && pSend && pRecv && pQryHdr && pRead && pClose) {
-        HINTERNET_WH hSess = pOpen(L"MacDynamicIsland/3.9.0-rc.3-pro.154 (Windhawk)", 4, nullptr, nullptr, 0);
-        if (!hSess) hSess = pOpen(L"MacDynamicIsland/3.9.0-rc.3-pro.154 (Windhawk)", 0, nullptr, nullptr, 0);
+        HINTERNET_WH hSess = pOpen(L"MacDynamicIsland/3.9.0-rc.3-pro.155 (Windhawk)", 4, nullptr, nullptr, 0);
+        if (!hSess) hSess = pOpen(L"MacDynamicIsland/3.9.0-rc.3-pro.155 (Windhawk)", 0, nullptr, nullptr, 0);
         if (hSess) {
             if(pTimeouts){
                 const int t=options.lookupTimeout;
@@ -9808,7 +9809,7 @@ struct MaterialResourceCache {
     ComPtr<ID2D1LinearGradientBrush> brHostRimGrad;
     ComPtr<ID2D1RadialGradientBrush> liquidReflection;
     ComPtr<ID2D1LinearGradientBrush> mediaArtworkGlow,compactArtworkGlow,lyricFade;
-    ComPtr<ID2D1LinearGradientBrush> dockReflection,dockRim,pomodoroStart,utilityRim,taskFace,actionFace;
+    ComPtr<ID2D1LinearGradientBrush> dockReflection,dockRim,pomodoroStart[3],utilityRim,taskFace,actionFace;
     // One entry per primary render surface. Offscreen effects use another target.
     ComPtr<ID2D1LinearGradientBrush> glassVeil;
     D2D1_GRADIENT_STOP glassStops[7]{};
@@ -11391,6 +11392,8 @@ struct IslandUiController {
     int waterStats=0;
     std::array<int,24> waterHours{};
     std::vector<std::pair<int,int>> waterLog;
+    float pomoScale=1,pomoFrom=1,pomoTarget=1;
+    ULONGLONG pomoTick=0;
     float waterScale=1,waterFrom=1,waterTarget=1;
     ULONGLONG waterTick=0,drinkTick=0,bellTick=0;
     float drinkScale=1,drinkFrom=1,drinkTarget=1,bellFrom=0,bellPos=0,bellStretch=0;
@@ -11763,7 +11766,7 @@ static void ResetMaterialBrushes(MaterialResourceCache& mc) {
     mc.idleGlow.Reset();
     mc.brHostRimGrad.Reset();
     mc.liquidReflection.Reset();
-    mc.dockReflection.Reset();mc.dockRim.Reset();mc.pomodoroStart.Reset();mc.utilityRim.Reset();mc.taskFace.Reset();mc.actionFace.Reset();mc.glassVeil.Reset();
+    mc.dockReflection.Reset();mc.dockRim.Reset();for(auto& brush:mc.pomodoroStart)brush.Reset();mc.utilityRim.Reset();mc.taskFace.Reset();mc.actionFace.Reset();mc.glassVeil.Reset();
     mc.mediaArtworkGlow.Reset();mc.compactArtworkGlow.Reset();mc.lyricFade.Reset();mc.lyricLayer.Reset();mc.musicLaneLayer.Reset();
     mc.hostRimHeightDip = -1.0f;
     mc.dropDashStyle.Reset();
@@ -27244,8 +27247,8 @@ static void DrawCompactMusicClock(UiDrawCtx& c,float cx,float y,const HwState& h
             const UINT32 outer=tint.edge;
             D2D1_GRADIENT_STOP stops[]={{0,D2D1::ColorF(tint.core,.225f)},
                 {.22f,D2D1::ColorF(tint.inner,.205f)},
-                {.45f,D2D1::ColorF(outer,.132f)},{.63f,D2D1::ColorF(outer,.082f)},
-                {.84f,D2D1::ColorF(outer,.032f)},{1,D2D1::ColorF(outer,0.f)}};
+                {.45f,D2D1::ColorF(outer,.123f)},{.63f,D2D1::ColorF(outer,.068f)},
+                {.84f,D2D1::ColorF(outer,.025f)},{1,D2D1::ColorF(outer,0.f)}};
             ComPtr<ID2D1GradientStopCollection> palette;
             if(SUCCEEDED(c.rt->CreateGradientStopCollection(stops,6,palette.Put())))
                 c.rt->CreateRadialGradientBrush(D2D1::RadialGradientBrushProperties(center,{0,0},15.f,15.f),palette.Get(),halo.Put());
@@ -27870,6 +27873,7 @@ static void CompositePageBody(UiDrawCtx& c, bool moving, float left,float top,
     if(page<0 || page>=kDockCount){if(!prepare)paint(c);return;}
     if(!moving || !u.flow.suppressHits ||
        u.highContrastActive || u.activeDragId!=HitId::None || u.keyboardModeActive ||
+       (page==1 && (u.pomoTick || u.pomoScale!=1.f)) ||
        (page==2 && (u.waterTick || u.drinkTick || u.bellTick)) ||
        (page==3 && u.shelfClips) || (page==4 && u.taskForm) ||
        scale<=0 || width<1 || height<1){
@@ -28254,7 +28258,7 @@ static void DrawUtility(UiDrawCtx& c,float l,float t,const HwState& hw,float sli
         const int round=std::max(0,u.timerCompletedCycles-(u.timerPhase?1:0))%total+1;
         const int seconds=regular?std::max(1,u.timerPresetSec):GetPomodoroPhaseDurationSec(u.pomodoroMode?u.timerPhase:0,c.cfg);
         const int remain=regular||u.pomodoroMode?u.timerRemainingSec:seconds;
-        const int phaseId=u.pomodoroMode?u.timerPhase:0;
+        const int phaseId=u.pomodoroMode?ClampVal(u.timerPhase,0,2):0;
         const float progress=ClampVal(float(remain)/std::max(1,seconds),0.f,1.f);
         auto accent=c.mc.brAccent.Get();
         auto scratch=c.mc.brScratch.Get();
@@ -28301,18 +28305,27 @@ static void DrawUtility(UiDrawCtx& c,float l,float t,const HwState& hw,float sli
         const bool light=c.pal.isLight;
         const auto muted=light?RGB(73,73,78):RGB(151,151,156);
         const auto primary=light?RGB(26,26,30):RGB(248,248,250);
-        const auto violet=light?RGB(95,51,194):RGB(166,102,255);
+        const auto violet=phaseId==2?(light?RGB(170,39,98):RGB(245,114,180)):
+            phaseId==1?(light?RGB(0,112,98):RGB(35,211,187)):
+            light?RGB(95,51,194):RGB(166,102,255);
         const bool paused=!u.timerRunning&&remain<seconds&&remain>0;
         const auto phase=phaseId==2?(vi?L"Nghỉ dài":L"Long break"):phaseId?(vi?L"Nghỉ ngắn":L"Short break"):(vi?L"Tập trung":L"Focus");
         const bool switchHover=!u.timerRunning&&c.IsHovered(HitId::PanelAction,phaseId?13:12);
         const auto nextPhase=phaseId?(vi?L"→ Tập trung":L"→ Focus"):(vi?L"→ Nghỉ ngắn":L"→ Short break");
         textAt(34,47,142,switchHover?std::wstring(nextPhase):std::wstring(phase)+L" · "+num(round)+(vi?L" / ":L" of ")+num(total),0,false,switchHover?violet:muted);
         label(32,68,143,FormatDurationMMSS(remain),2);
-        const auto duration=num(seconds/60)+(vi?L" phút":L" min");
-        textAt(34,108,67,duration,2,false,primary);
-        const float statusX=42+MeasureTextDip(u.dwriteFactory.Get(),u.tfUtilityStrong.Get(),duration.c_str(),70);
-        const auto status=u.timerRunning?(vi?L"Đang chạy":L"Running"):paused?(vi?L"Tạm dừng":L"Paused"):(vi?L"Sẵn sàng":L"Ready");
-        textAt(statusX,108,178-statusX,status,2,false,violet);
+        std::wstring duration=num((paused?(remain+59)/60:seconds/60))+(vi?L" phút":L" min");
+        if(u.timerRunning){
+            SYSTEMTIME now{};GetLocalTime(&now);
+            const int finish=(now.wHour*3600+now.wMinute*60+now.wSecond+remain)/60;
+            wchar_t buf[16]{};
+            swprintf_s(buf,L"%02d:%02d",(finish/60)%24,finish%60);
+            duration=buf;
+        }else if(paused)duration+=vi?L" còn":L" left";
+        textAt(34,108,100,duration,2,false,primary);
+        const float statusX=40+MeasureTextDip(u.dwriteFactory.Get(),u.tfUtilityStrong.Get(),duration.c_str(),100);
+        const auto status=u.timerRunning?(vi?L"kết thúc":L"until done"):paused?(vi?L"Tạm dừng":L"Paused"):(vi?L"Sẵn sàng":L"Ready");
+        textAt(statusX,108,178-statusX,status,2,false,paused?muted:violet);
         auto bar=[&](float x,float y,float w,float h,float fill){
             const auto rr=D2D1::RoundedRect(rect(x,y,w,h),h/2,h/2);
             auto color=c.pal.textPrimary;color.a*=u.highContrastActive?.35f:.115f;
@@ -28323,32 +28336,45 @@ static void DrawUtility(UiDrawCtx& c,float l,float t,const HwState& hw,float sli
                 c.rt->FillRoundedRectangle(D2D1::RoundedRect(rect(x,y,fw,h),std::min(fw,h)/2,h/2),accent);
             }
         };
-        bar(34,133,128,4,1.f-progress);
+        auto phaseBrush=c.mc.brScratch.Get();
+        // Use the current phase for elapsed time, independent of the action button.
+        bar(34,133,128,4,0.f);
+        if(progress<1.f){
+            phaseBrush->SetColor(LiquidDesign::Color(violet,1.f));
+            const float doneWidth=std::max(1.f,128.f*(1.f-progress));
+            c.rt->FillRoundedRectangle(D2D1::RoundedRect(rect(34,133,doneWidth,4),std::min(2.f,doneWidth/2),2),
+                u.highContrastActive?accent:phaseBrush);
+        }
         scratch->SetColor(light?D2D1::ColorF(0.f,0.f,0.f,.15f):D2D1::ColorF(1.f,1.f,1.f,.09f));
         c.rt->FillRectangle(rect(180,53,1,91),scratch);
         textAt(194,51,84,vi?L"Vòng này":L"This round",0,false,muted);
         auto start=rect(280,54,60,20);
-        auto& grad=u.matCache.pomodoroStart;
-        if(!grad&&!u.highContrastActive){
-            D2D1_GRADIENT_STOP stops[]={{0.f,D2D1::ColorF(0x596affu,1.f)},{1.f,D2D1::ColorF(0xb044f5u,1.f)}};
-            ComPtr<ID2D1GradientStopCollection> colors;
-            if(SUCCEEDED(c.rt->CreateGradientStopCollection(stops,2,colors.Put()))&&colors)
-                c.rt->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties({start.left,start.top},{start.right,start.bottom}),colors.Get(),grad.Put());
-        }
-        ID2D1Brush* paint=accent;
-        if(grad&&!u.highContrastActive){
-            grad->SetStartPoint({start.left,start.top});grad->SetEndPoint({start.right,start.bottom});
-            paint=grad.Get();
-        }
+        D2D1::Matrix3x2F before;
+        c.rt->GetTransform(&before);
+        c.rt->SetTransform(D2D1::Matrix3x2F::Scale(u.pomoScale,u.pomoScale,
+            D2D1::Point2F(start.left+30,start.top+10))*before);
+        constexpr UINT32 from[]={0x606BFF,0x22D3EE,0xFDB975};
+        constexpr UINT32 to[]={0xA855F7,0x34D399,0xF572B5};
         auto pill=D2D1::RoundedRect(start,10,10);
-        c.rt->FillRoundedRectangle(pill,paint);
-        if(c.IsHovered(HitId::PanelAction,10))c.rt->FillRoundedRectangle(pill,c.mc.brSurfaceHover.Get());
-        auto face=u.tfPanelSmall.Get();
+        if(u.highContrastActive)c.rt->FillRoundedRectangle(pill,accent);
+        else if(u.timerRunning){
+            scratch->SetColor(D2D1::ColorF(0x262728));
+            c.rt->FillRoundedRectangle(pill,scratch);
+            scratch->SetColor(D2D1::ColorF(1.f,1.f,1.f,.10f));
+            c.rt->DrawRoundedRectangle(pill,scratch,.75f);
+        }else{
+            D2D1_GRADIENT_STOP stops[]={{0,D2D1::ColorF(from[phaseId])},{1,D2D1::ColorF(to[phaseId])}};
+            auto grad=utilityGradient(u.matCache.pomodoroStart[phaseId],stops,2,
+                {start.left,start.top+10},{start.right,start.top+10});
+            c.rt->FillRoundedRectangle(pill,grad?static_cast<ID2D1Brush*>(grad):accent);
+        }
+        auto face=u.tfReminderButton?u.tfReminderButton.Get():u.tfPanelSmall.Get();
         const auto action=u.timerRunning?(vi?L"Tạm dừng":L"Pause"):paused?(vi?L"Tiếp tục":L"Resume"):(vi?L"Bắt đầu":L"Start");
         face->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
-        scratch->SetColor(D2D1::ColorF(1.f,1.f,1.f,1.f));
+        scratch->SetColor(D2D1::ColorF(u.timerRunning||!phaseId?0xffffff:phaseId==1?0x10585A:0x803441));
         c.rt->DrawTextW(action,UINT32(wcslen(action)),face,start,u.highContrastActive?c.mc.brOnAccent.Get():scratch,D2D1_DRAW_TEXT_OPTIONS_CLIP);
         face->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+        c.rt->SetTransform(before);
         RegisterHit(u,HitId::PanelAction,10,rect(278,50,63,28));
         UiIconButton(c,rect(345,55,18,18),IconGlyph::Refresh,HitId::PanelAction,11,false,true,true,13.5f);
         const int minutes=total*c.cfg.pomodoroFocusMin+(total-1)*c.cfg.pomodoroShortBreakMin+c.cfg.pomodoroLongBreakMin;
@@ -28363,7 +28389,22 @@ static void DrawUtility(UiDrawCtx& c,float l,float t,const HwState& hw,float sli
             textAt(x,105,slot-gap-3,num(i+1),1,true,done>0||i==0?primary:muted);
         }
         bar(346,95,18,6,phaseId==2?1.f-progress:0.f);
-        textAt(341,105,29,vi?L"Dài":L"Long",1,true,phaseId==2?violet:muted);
+        textAt(341,105,29,vi?L"Dài":L"Long",1,true,phaseId==2?primary:muted);
+        if(u.timerRunning||paused){
+            const float base=194.f+(round-1)*slot;
+            const float marker=phaseId==2?346.f+18.f*(1.f-progress):
+                phaseId==1?base+slot-gap-1+(gap-2)*(1.f-progress):
+                base+(slot-gap-3)*(1.f-progress);
+            const D2D1_POINT_2F pt={l+marker,t+98.f};
+            if(!u.highContrastActive){
+                for(int i=0;i<5;i++){
+                    phaseBrush->SetColor(LiquidDesign::Color(violet,.055f+.024f*i));
+                    c.rt->FillEllipse(D2D1::Ellipse(pt,9.f-i,9.f-i),phaseBrush);
+                }
+            }
+            phaseBrush->SetColor(light?D2D1::ColorF(0x27272A):D2D1::ColorF(0xffffff));
+            c.rt->FillEllipse(D2D1::Ellipse(pt,3.f,3.f),u.highContrastActive?c.mc.brTextPrimary.Get():phaseBrush);
+        }
         const auto span=(minutes>=60?num(minutes/60)+L" h ":L"")+num(minutes%60)+L" min";
         textAt(194,122,175,span+L" · "+num(total)+(vi?L" phiên":L" sessions"),1,false,muted);
         // The phase caption remains a shortcut while paused.
@@ -33376,7 +33417,7 @@ struct View : SettingsUI::SettingsBase {
   fill(25,66,8,8,accent,4);fill(27,68,4,4,RGB(16,21,32),2);
   for(int j=0;j<3;++j)fill(36+4*j,67-(j%2)*2,2,6+(j%2)*4,white,1);
   txt(62,51,114,20,L"Dynamic Island",13,white,500);
-  fill(63,78,6,6,accent,3);txt(74,72,102,18,L"Pro.154",11,accent);
+  fill(63,78,6,6,accent,3);txt(74,72,102,18,L"Pro.155",11,accent);
   fill(18,103,156,1,RGB(42,42,44));
   fill(10,nav(page),172,30,RGB(42,42,45),8);
   for(int i:{0,1,2,3,4,14,5,6,7,8,9,10,11,12,13}){
@@ -33985,7 +34026,7 @@ struct View : SettingsUI::SettingsBase {
    toggle(L"notifications.enableBrightnessOsd",tr(L"Brightness",L"Độ sáng"));toggle(L"notifications.enableCapsLockOsd",L"Caps Lock");toggle(L"microphone.enableMuteOsd",tr(L"Microphone",L"Micrô"));
    section(tr(L"Popups",L"Thông báo"));toggle(L"notifications.enablePowerOsd",tr(L"Battery",L"Pin"));toggle(L"network.showStatusOsd",L"Wi-Fi");toggle(L"bluetooth.showConnectionOsd",L"Bluetooth");break;
   case 13:
-   section(L"Windhawk");row(L"MacBook Dynamic Island",L"Pro.154");
+   section(L"Windhawk");row(L"MacBook Dynamic Island",L"Pro.155");
    link(tr(L"Keyboard shortcuts",L"Phím tắt"),1);
    options(L"general.language",tr(L"Language",L"Ngôn ngữ"),tr(L"Island and settings",L"Island và cài đặt"),{{L"auto",tr(L"System",L"Hệ thống")},{L"vi",L"Tiếng Việt"},{L"en",L"English"}});
    break;
@@ -34605,7 +34646,7 @@ static void HandleClickAction(IslandUiController& ui, const HitRegion& hit, floa
                 const int phase=n==14?2:n==12?1:0;
                 if(ui.timerPhase!=phase){ui.timerPhase=phase;act(HitId::TimerReset);}
             }else if(n==10)act(HitId::TimerToggle);
-            else if(ui.pomodoroMode){ui.timerPhase=0;ui.timerCompletedCycles=0;act(HitId::TimerReset);}
+            else if(ui.pomodoroMode)act(HitId::TimerReset);
             return;
         }
         if(n==34){ui.waterStats=(ui.waterStats+1)%3;return;}
@@ -36571,6 +36612,21 @@ static void StepAllAnimations(IslandUiController& ui, bool forceRender = false) 
         }
         ui.renderDirty=true;
     }
+    const bool pomoMain=ui.panelPage==1 && ui.mode==IslandVisualMode::Expanded &&
+        !ui.flow.suppressHits && (ui.pomodoroMode||!ui.timerRunning);
+    const float pomoDest=!pomoMain||reduceIcons?1.f:
+        ui.pressedId==HitId::PanelAction&&ui.pressedParam==10?.90f:
+        ui.hoveredId==HitId::PanelAction&&ui.hoveredParam==10?1.066667f:1.f;
+    if(ui.pomoTarget!=pomoDest){
+        ui.pomoFrom=ui.pomoScale;ui.pomoTarget=pomoDest;ui.pomoTick=nowTick;
+    }
+    if(ui.pomoTick){
+        const float ms=pomoDest<1.f?235.f:ui.pomoFrom<1.f?235.f:185.f;
+        const float q=!pomoMain||reduceIcons?1.f:ClampVal(float(nowTick-ui.pomoTick)/ms,0.f,1.f);
+        ui.pomoScale=ui.pomoFrom+(pomoDest-ui.pomoFrom)*q*q*(3.f-2.f*q);
+        if(q>=1.f){ui.pomoScale=pomoDest;ui.pomoTick=0;}
+        ui.renderDirty=true;
+    }
     const bool waterMain=ui.panelPage==2&&!ui.waterSettings&&ui.mode==IslandVisualMode::Expanded;
     const float waterDest=!waterMain||reduceIcons?1.f:
         ui.pressedId==HitId::PanelAction&&ui.pressedParam==21?.92857f:
@@ -36622,7 +36678,7 @@ static void StepAllAnimations(IslandUiController& ui, bool forceRender = false) 
         ui.renderDirty=true;
     }
     const bool dockMoving=ui.AdvanceDockHeat(menuAvailable&&menuTarget>0.f,reduceIcons,dt);
-    bool selectionMoving=dockMoving||arrowsMoving||ui.bellTick!=0||ui.drinkTick!=0||ui.waterTick!=0||ui.panelMenuProgress!=menuTarget||ui.PageNeedsFrame();
+    bool selectionMoving=dockMoving||arrowsMoving||ui.bellTick!=0||ui.drinkTick!=0||ui.waterTick!=0||ui.pomoTick!=0||ui.panelMenuProgress!=menuTarget||ui.PageNeedsFrame();
     for(auto& lens:ui.segmentLenses){
         ui.renderDirty|=LiquidDesign::Approach(lens,lens.t,dt,24.f,reduceIcons);
         selectionMoving|=!lens.IsSettled(.012f);
@@ -37664,7 +37720,9 @@ static LRESULT CALLBACK IslandWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam, LP
                 SetCapture(hwnd);
                 RenderIsland(*ui, false);
             } else if (hr.id != HitId::None) {
-                if(hr.id==HitId::PanelAction&&ui->panelPage==2&&!ui->waterSettings&&(hr.param==20||hr.param==21||hr.param==24))
+                if(hr.id==HitId::PanelAction&&
+                   ((ui->panelPage==1&&hr.param==10&&(ui->pomodoroMode||!ui->timerRunning))||
+                    (ui->panelPage==2&&!ui->waterSettings&&(hr.param==20||hr.param==21||hr.param==24))))
                     SetCapture(hwnd);
                 else HandleClickAction(*ui, hr, dipX);
                 StepAllAnimations(*ui, true);
@@ -37680,8 +37738,9 @@ static LRESULT CALLBACK IslandWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam, LP
                 HitRegion hr{HitId::ShelfCardBase, ui->dragShelfIdx, {}};
                 HandleClickAction(*ui, hr, 0.0f);
             }
-            if(GetCapture()==hwnd&&ui->pressedId==HitId::PanelAction&&ui->panelPage==2&&!ui->waterSettings&&
-               (ui->pressedParam==20||ui->pressedParam==21||ui->pressedParam==24)){
+            if(GetCapture()==hwnd&&ui->pressedId==HitId::PanelAction&&
+               ((ui->panelPage==1&&ui->pressedParam==10&&ui->mode==IslandVisualMode::Expanded)||
+                (ui->panelPage==2&&!ui->waterSettings&&(ui->pressedParam==20||ui->pressedParam==21||ui->pressedParam==24)))){
                 auto release=HitTestDip(*ui,GET_X_LPARAM(lParam)/ui->frameScale,GET_Y_LPARAM(lParam)/ui->frameScale);
                 if(release.id==HitId::PanelAction&&release.param==ui->pressedParam)HandleClickAction(*ui,release,0.f);
             }

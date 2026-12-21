@@ -2,7 +2,7 @@
 
 Mod Windhawk cho Windows 11 x64. Island nằm ở cạnh trên màn hình để bạn điều khiển nhạc, theo dõi lời bài hát, quản lý công việc và mở nhanh các tiện ích.
 
-**Phiên bản thử nghiệm** · 3.9.0-rc.3-pro.154 · JunkiCraft
+**Phiên bản thử nghiệm** · 3.9.0-rc.3-pro.155 · JunkiCraft
 
 ## Cài đặt
 
@@ -15,7 +15,7 @@ Mod Windhawk cho Windows 11 x64. Island nằm ở cạnh trên màn hình để 
 | Trang | Thao tác |
 | --- | --- |
 | Music | Phát nhạc trong ứng dụng hỗ trợ điều khiển đa phương tiện Windows. Bấm ảnh bìa để đổi nguồn phát khi có nhiều nguồn. |
-| Pomodoro | Bấm tên pha khi đồng hồ đang dừng để đổi giữa tập trung và nghỉ. Khi Pomodoro chạy, thanh thu gọn hiển thị pin, giờ hệ thống và vòng màu chuyển theo chiều kim đồng hồ. Vòng tím báo tập trung, xanh báo nghỉ ngắn, cam–hồng báo nghỉ dài. Bấm Long (Dài) khi đồng hồ dừng để chọn nghỉ dài mà không tăng số phiên đã hoàn thành. Bấm thanh để xem thời gian còn lại. Chế độ giảm chuyển động giữ vòng đứng yên. |
+| Pomodoro | Bấm tên pha khi đồng hồ đang dừng để đổi giữa tập trung và nghỉ. Khi Pomodoro chạy, thanh thu gọn hiển thị pin, giờ hệ thống và vòng màu chuyển theo chiều kim đồng hồ. Vòng tím báo tập trung, xanh báo nghỉ ngắn, cam–hồng báo nghỉ dài. Bấm Long (Dài) khi đồng hồ dừng để chọn nghỉ dài mà không tăng số phiên đã hoàn thành. Bấm thanh để xem thời gian còn lại và giờ dự kiến kết thúc. Start và Resume đổi màu theo pha. Pause dùng nền xám. Kéo ra ngoài nút rồi thả để hủy thao tác. Reset đặt lại thời gian của pha hiện tại và giữ số phiên đã hoàn thành. Chế độ giảm chuyển động giữ vòng đứng yên. |
 | Shelf | Dùng **Ctrl + Alt + T** để chọn vùng OCR. Xem phím thực tế trong Shelf nếu có xung đột. |
 | Widgets | Dùng mũi tên dưới mỗi thẻ để đổi tiện ích. Bấm vào thẻ để mở trang tương ứng. |
 

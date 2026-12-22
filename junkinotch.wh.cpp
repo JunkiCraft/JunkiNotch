@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.183
+// @version         3.9.0-rc.3-pro.184
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -13,12 +13,12 @@
 
 // ==WindhawkModReadme==
 /*
-# JunkiNotch 3.9.0-rc.3-pro.183
+# JunkiNotch 3.9.0-rc.3-pro.184
 
 Mod C++23 cho Explorer trên Windows 11 x64. Nhấn Ctrl+Alt+S để mở Settings. Tìm phím tắt trong Giới thiệu, Gemini trong Trợ lý và Google Calendar trong Việc cần làm → Lịch và công việc. Settings lưu tùy chỉnh trong kho dữ liệu của mod. Khi giá trị gốc trong Windhawk thay đổi, thiết lập mới được ưu tiên.
 
 - Rê vào dãy chấm ở đáy bảng để hiện Music, Pomodoro, Water, Shelf, To-do, Prayer, Today và Widgets. Lăn trên dock hoặc vùng trống để chuyển trang. Bánh răng mở Settings. Ask và Translate nằm trong Widgets khi bật Assistant. Prayer dùng giờ máy với Weather hoặc múi giờ của thành phố Indonesia. Chọn phương pháp tính và chỉnh riêng từng giờ trong Settings → Prayer. Mặc định là MWL. Giờ hiển thị là ước tính. Dùng ‹ › dưới mỗi thẻ để chọn một trong chín widget. Bấm thẻ để mở trang. Today hiển thị thông báo trong ngày, lịch tuần và việc chưa hoàn tất.
-- Khi mở rộng, Glass giảm phản sáng ở đáy và cho màu nền hiện rõ hơn dọc hai cạnh. Thanh thu gọn giữ nguyên lớp kính.
+- Glass làm mờ liên tục từ đầu đến đáy vùng nội dung. Settings và About hiển thị phiên bản do Windhawk cung cấp. Thanh thu gọn giữ nguyên lớp kính.
 - Trên Windows hỗ trợ làm mờ trực tiếp cửa sổ, Glass dùng lớp mờ của DWM để tránh nền đen khi HostBackdrop không trả màu. Độ mờ của lớp này do Windows điều khiển. Thanh thu gọn và bảng mở rộng vẫn dùng chung sắc độ kính.
 - Khi bật Glass, thanh thu gọn dùng cùng độ mờ và sắc độ kính với bảng mở rộng. Mắt linh vật vẫn chuyển động trên nền kính. Tắt Glass để dùng lại nền xanh tím khi nghỉ.
 - Pro.176 tách hiển thị ngày giờ khỏi định dạng 24 giờ. Xem Màn hình → Đồng hồ, pin và linh vật để đổi định dạng. Mục Nước → Đặt lại cần xác nhận lần hai. Bạn có thể cuộn từng thẻ trong danh sách Today bằng con lăn hoặc bàn di chuột. Thông báo có dải kính chuyển từ xanh lá sang xanh dương dưới thông báo ứng dụng khi thanh thu gọn dùng giao diện tối. Khi bật xem trước, thanh gom thông báo ứng dụng trong 1,6 giây cho thẻ đơn hoặc 1,15 giây sau thẻ cuối của chuỗi, tối đa 2,2 giây từ thẻ đầu. Today hiển thị biểu tượng 22 px và tên ứng dụng khi kết nối Bridge 1.0.169.0 và bật xem trước. Bấm thông báo ứng dụng giữ nguyên danh sách. Lời nhắc nội bộ mở chi tiết. Chọn **+N khác** để xem tiếp hoặc **Xóa** để gỡ lịch sử hôm nay trong JunkiNotch. Lịch tuần chỉ hiển thị ngày. Bấm thẻ công việc để mở To-do. Trong Settings → Notifications có thể bật Today, lịch sử, xem trước và chọn ngày đầu tuần riêng cho Today (mặc định thứ Hai). Tiêu đề, tên và logo ứng dụng chỉ giữ trong bộ nhớ khi bật xem trước.
@@ -6039,8 +6039,8 @@ static HttpFetchResult HttpGetHttpsUtf8Ex(
 
     HttpFetchResult res = HttpFetchResult::NetworkUnavailable;
     if (pOpen && pConn && pReq && pSend && pRecv && pQryHdr && pRead && pClose) {
-        HINTERNET_WH hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.183 (Windhawk)", 4, nullptr, nullptr, 0);
-        if (!hSess) hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.183 (Windhawk)", 0, nullptr, nullptr, 0);
+        HINTERNET_WH hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.184 (Windhawk)", 4, nullptr, nullptr, 0);
+        if (!hSess) hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.184 (Windhawk)", 0, nullptr, nullptr, 0);
         if (hSess) {
             if(pTimeouts){
                 const int t=options.lookupTimeout;
@@ -10215,8 +10215,17 @@ struct JunkiNotchSaturationEffectDef : winrt::implements<
     }
 };
 
+static const std::wstring& SettingsVersionLabel() {
+    static const std::wstring label = [] {
+        const std::wstring version = WH_MOD_VERSION;
+        const auto pos = version.rfind(L"-pro.");
+        return pos == std::wstring::npos ? version : L"Pro." + version.substr(pos + 5);
+    }();
+    return label;
+}
+
 struct HostCompositionUnderlay {
-    static constexpr size_t maxBands = 12;
+    static constexpr size_t maxBands = 24;
     std::array<HWND, maxBands> bands{};
     size_t shownBands = 0;
     float lastRadius = -1.f;
@@ -16232,7 +16241,13 @@ static void MirrorInputRegionToUnderlay(JunkiNotchUiController& ui) {
         return;
     }
     if (ui.hostComp.windowBlur) {
-        OffsetRgn(src, ui.lastWinX - ui.hostComp.lastX, ui.lastWinY - ui.hostComp.lastY);
+        // The central blur window is inset from the shell on both sides.
+        RECT actual{};
+        if (!GetWindowRect(under, &actual)) {
+            DeleteObject(src);
+            return;
+        }
+        OffsetRgn(src, ui.lastWinX - actual.left, ui.lastWinY - actual.top);
     }
     // DirectComposition underlays ignore WS_EX_TRANSPARENT, so the Win32 region is the click boundary.
     if (SetWindowRgn(under, src, ui.hostComp.windowBlur ? TRUE : FALSE) == 0) DeleteObject(src);
@@ -18937,8 +18952,8 @@ static bool TryWindowBlur(HWND hwnd) {
     return hwnd && set && set(hwnd, &attr);
 }
 
-// DWM accent blur ignores the window region. Approximate just the two
-// bottom arcs with disjoint rectangles, leaving the flat body in one HWND.
+// DWM blurs each HWND independently. Keep a single full-height surface
+// behind the content. Only the narrow shoulders need separate rectangles.
 struct GlassBands {
     std::array<RECT, 1 + HostCompositionUnderlay::maxBands> rects{};
     size_t count = 0;
@@ -18952,30 +18967,42 @@ static GlassBands BottomGlassBands(const MaterialGeometry& g) {
     const float cy = g.bottom * scale - radius;
     const LONG first = std::clamp(LONG(std::floor(cy)), box.top + 1, box.bottom);
     GlassBands bands;
-    bands.rects[0] = {box.left, box.top, box.right, first};
+    bands.rects[0] = box;
     bands.count = 1;
-    // Quantize the inset at high DPI to bound the number of compositor
-    // surfaces. Use the narrowest row in a group so blur never protrudes.
-    const LONG quantum = std::max(1L, LONG(std::ceil(radius / HostCompositionUnderlay::maxBands)));
-    LONG group = 0;
+    // Preserve the existing inset quantization. For each group of rows,
+    // stop the two outer columns at its first row and extend the center.
+    constexpr size_t steps = HostCompositionUnderlay::maxBands / 2;
+    const LONG quantum = std::max(1L, LONG(std::ceil(radius / steps)));
+    LONG group = 0, start = first, inset = 0;
+    auto closeGroup = [&](LONG dx) {
+        if (dx <= inset) return;
+        bands.rects[bands.count++] = {box.left + inset, box.top, box.left + dx, start};
+        bands.rects[bands.count++] = {box.right - dx, box.top, box.right - inset, start};
+        inset = dx;
+        bands.rects[0].left = box.left + dx;
+        bands.rects[0].right = box.right - dx;
+    };
+    LONG last = 0;
     for (LONG y = first; y < box.bottom; ++y) {
         const float dy = std::max(0.f, y + .5f - cy);
-        const float inset = radius - std::sqrt(std::max(0.f, radius * radius - dy * dy));
-        const LONG dx = std::max(0L, LONG(std::lround(inset)));
-        const LONG next = (dx + quantum - 1) / quantum;
-        if (dx * 2 >= box.right - box.left) break;
-        if (next != group && bands.count < bands.rects.size()) {
-            group = next;
-            ++bands.count;
+        const float offset = radius - std::sqrt(std::max(0.f, radius * radius - dy * dy));
+        const LONG dx = std::max(0L, LONG(std::lround(offset)));
+        if (dx * 2 >= box.right - box.left) {
+            bands.rects[0].bottom = y;
+            break;
         }
-        auto& band = bands.rects[bands.count - 1];
-        if (!band.bottom) band.top = y;
-        band.left = box.left + dx;
-        band.right = box.right - dx;
-        band.bottom = y + 1;
+        const LONG next = std::min(LONG(steps), (dx + quantum - 1) / quantum);
+        if (next != group) {
+            closeGroup(last);
+            group = next;
+            start = y;
+        }
+        last = dx;
     }
+    closeGroup(last);
     return bands;
 }
+
 
 static bool PositionGlassBands(HostCompositionUnderlay& hc, HWND overlay,
                                const GlassBands& bands, int x, int y) {
@@ -34516,7 +34543,7 @@ struct View : SettingsUI::SettingsBase {
   fill(25,66,8,8,accent,4);fill(27,68,4,4,RGB(16,21,32),2);
   for(int j=0;j<3;++j)fill(36+4*j,67-(j%2)*2,2,6+(j%2)*4,white,1);
   txt(62,51,114,20,L"JunkiNotch",13,white,500);
-  fill(63,78,6,6,accent,3);txt(74,72,102,18,L"Pro.176",11,accent);
+  fill(63,78,6,6,accent,3);txt(74,72,102,18,SettingsVersionLabel(),11,accent);
   fill(18,103,156,1,RGB(42,42,44));
   fill(10,int(std::lround(selectionY(now))),172,30,RGB(42,42,44),8);
   for(int i:{0,1,2,3,4,14,5,6,7,8,9,10,11,12,13}){
@@ -35270,7 +35297,7 @@ struct View : SettingsUI::SettingsBase {
    fill(405,77,11,11,accent,6);fill(408,80,5,5,RGB(10,11,17),3);
    for(int j=0;j<4;j++)fill(420+j*6,79-j%2*2,3,7+j%2*4,white,2);
    txt(214,117,418,26,L"JunkiNotch",18,white,600,DT_CENTER);
-   txt(214,144,418,23,L"Pro.176  ·  JunkiCraft",12,gray,400,DT_CENTER);
+   txt(214,144,418,23,SettingsVersionLabel()+L"  ·  JunkiCraft",12,gray,400,DT_CENTER);
    y=183;section(L"Windhawk");
    link(tr(L"Keyboard shortcuts",L"Phím tắt"),1);
    options(L"general.language",tr(L"Language",L"Ngôn ngữ"),tr(L"JunkiNotch and settings",L"JunkiNotch và cài đặt"),{{L"auto",tr(L"System",L"Hệ thống")},{L"vi",L"Tiếng Việt"},{L"en",L"English"}});

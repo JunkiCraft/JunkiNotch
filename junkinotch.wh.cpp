@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.185
+// @version         3.9.0-rc.3-pro.186
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -13,13 +13,13 @@
 
 // ==WindhawkModReadme==
 /*
-# JunkiNotch 3.9.0-rc.3-pro.185
+# JunkiNotch 3.9.0-rc.3-pro.186
 
 Mod C++23 cho Explorer trên Windows 11 x64. Nhấn Ctrl+Alt+S để mở Settings. Tìm phím tắt trong Giới thiệu, Gemini trong Trợ lý và Google Calendar trong Việc cần làm → Lịch và công việc. Settings lưu tùy chỉnh trong kho dữ liệu của mod. Khi giá trị gốc trong Windhawk thay đổi, thiết lập mới được ưu tiên.
 
 - Rê vào dãy chấm ở đáy bảng để hiện Music, Pomodoro, Water, Shelf, To-do, Prayer, Today và Widgets. Lăn trên dock hoặc vùng trống để chuyển trang. Bánh răng mở Settings. Ask và Translate nằm trong Widgets khi bật Assistant. Prayer dùng giờ máy với Weather hoặc múi giờ của thành phố Indonesia. Chọn phương pháp tính và chỉnh riêng từng giờ trong Settings → Prayer. Mặc định là MWL. Giờ hiển thị là ước tính. Dùng ‹ › dưới mỗi thẻ để chọn một trong chín widget. Bấm thẻ để mở trang. Today hiển thị thông báo trong ngày, lịch tuần và việc chưa hoàn tất.
 - Lớp mờ Glass phủ cả hai góc dưới để chữ phía sau không lọt qua mép cong. Settings và About hiển thị phiên bản do Windhawk cung cấp. Thanh thu gọn giữ nguyên lớp kính.
-- Trên Windows hỗ trợ làm mờ trực tiếp cửa sổ, Glass dùng lớp mờ của DWM để tránh nền đen khi HostBackdrop không trả màu. Độ mờ của lớp này do Windows điều khiển. Thanh thu gọn và bảng mở rộng vẫn dùng chung sắc độ kính.
+- Glass dùng một lớp nền liên tục của Windows và cắt theo đường bo của thanh. Độ mờ của lớp này do Windows điều khiển. Thanh thu gọn và bảng mở rộng vẫn dùng chung sắc độ kính.
 - Khi bật Glass, thanh thu gọn dùng cùng độ mờ và sắc độ kính với bảng mở rộng. Mắt linh vật vẫn chuyển động trên nền kính. Tắt Glass để dùng lại nền xanh tím khi nghỉ.
 - Pro.176 tách hiển thị ngày giờ khỏi định dạng 24 giờ. Xem Màn hình → Đồng hồ, pin và linh vật để đổi định dạng. Mục Nước → Đặt lại cần xác nhận lần hai. Bạn có thể cuộn từng thẻ trong danh sách Today bằng con lăn hoặc bàn di chuột. Thông báo có dải kính chuyển từ xanh lá sang xanh dương dưới thông báo ứng dụng khi thanh thu gọn dùng giao diện tối. Khi bật xem trước, thanh gom thông báo ứng dụng trong 1,6 giây cho thẻ đơn hoặc 1,15 giây sau thẻ cuối của chuỗi, tối đa 2,2 giây từ thẻ đầu. Today hiển thị biểu tượng 22 px và tên ứng dụng khi kết nối Bridge 1.0.169.0 và bật xem trước. Bấm thông báo ứng dụng giữ nguyên danh sách. Lời nhắc nội bộ mở chi tiết. Chọn **+N khác** để xem tiếp hoặc **Xóa** để gỡ lịch sử hôm nay trong JunkiNotch. Lịch tuần chỉ hiển thị ngày. Bấm thẻ công việc để mở To-do. Trong Settings → Notifications có thể bật Today, lịch sử, xem trước và chọn ngày đầu tuần riêng cho Today (mặc định thứ Hai). Tiêu đề, tên và logo ứng dụng chỉ giữ trong bộ nhớ khi bật xem trước.
 - Pomodoro hiển thị tiến trình và tổng thời gian một vòng. Bấm tên pha khi dừng để đổi giữa tập trung và nghỉ ngắn.
@@ -6039,8 +6039,8 @@ static HttpFetchResult HttpGetHttpsUtf8Ex(
 
     HttpFetchResult res = HttpFetchResult::NetworkUnavailable;
     if (pOpen && pConn && pReq && pSend && pRecv && pQryHdr && pRead && pClose) {
-        HINTERNET_WH hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.185 (Windhawk)", 4, nullptr, nullptr, 0);
-        if (!hSess) hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.185 (Windhawk)", 0, nullptr, nullptr, 0);
+        HINTERNET_WH hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.186 (Windhawk)", 4, nullptr, nullptr, 0);
+        if (!hSess) hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.186 (Windhawk)", 0, nullptr, nullptr, 0);
         if (hSess) {
             if(pTimeouts){
                 const int t=options.lookupTimeout;
@@ -10225,12 +10225,6 @@ static const std::wstring& SettingsVersionLabel() {
 }
 
 struct HostCompositionUnderlay {
-    static constexpr size_t maxBands = 24;
-    std::array<HWND, maxBands> bands{};
-    size_t shownBands = 0;
-    float lastRadius = -1.f;
-    float lastBottom = -1.f;
-    bool windowBlur = false;
     bool glassRequested = false;
     HWND underlayHwnd = nullptr;
     PDISPATCHERQUEUECONTROLLER dqc = nullptr;
@@ -13110,8 +13104,6 @@ static void RefreshOpenWindows(JunkiNotchUiController& ui, const ModSettings& cf
         auto* c = reinterpret_cast<EnumCtx*>(lParam);
         if (!c || c->list->size() >= 36) return FALSE;
         if (hwnd == c->ui->hwnd || hwnd == c->ui->hostComp.underlayHwnd) return TRUE;
-    const auto& bands = c->ui->hostComp.bands;
-    if (std::find(bands.begin(), bands.end(), hwnd) != bands.end()) return TRUE;
         if (!IsWindowVisible(hwnd)) return TRUE;
 
         LONG_PTR exStyle = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
@@ -16240,17 +16232,8 @@ static void MirrorInputRegionToUnderlay(JunkiNotchUiController& ui) {
         DeleteObject(src);
         return;
     }
-    if (ui.hostComp.windowBlur) {
-        // The central blur window is inset from the shell on both sides.
-        RECT actual{};
-        if (!GetWindowRect(under, &actual)) {
-            DeleteObject(src);
-            return;
-        }
-        OffsetRgn(src, ui.lastWinX - actual.left, ui.lastWinY - actual.top);
-    }
     // DirectComposition underlays ignore WS_EX_TRANSPARENT, so the Win32 region is the click boundary.
-    if (SetWindowRgn(under, src, ui.hostComp.windowBlur ? TRUE : FALSE) == 0) DeleteObject(src);
+    if (SetWindowRgn(under, src, FALSE) == 0) DeleteObject(src);
     else {
         ui.hostComp.mirroredHwnd = under;
         ui.hostComp.mirroredRgnSerial = ui.inputRgnSerial;
@@ -18849,9 +18832,6 @@ static LRESULT CALLBACK HostUnderlayWndProc(HWND hwnd, UINT msg, WPARAM wParam, 
 
 static void HideHostCompositionUnderlay(JunkiNotchUiController& ui) {
     HostCompositionUnderlay& hc = ui.hostComp;
-    for (size_t i = 0; i < hc.shownBands; ++i)
-        ShowWindow(hc.bands[i], SW_HIDE);
-    hc.shownBands = 0;
     if (hc.underlayHwnd && IsWindow(hc.underlayHwnd) && hc.visible) {
         ShowWindow(hc.underlayHwnd, SW_HIDE);
         hc.visible = false;
@@ -18886,11 +18866,7 @@ static void DestroyHostCompositionUnderlay(JunkiNotchUiController& ui) {
     hc.clipGeoKey = 0;
     hc.appliedSigma = -1.0f;
     hc.appliedSaturation = -1.0f;
-    for (auto& part : hc.bands) {
-        if (part) DestroyWindow(part);
-        part = nullptr;
-    }
-    hc.windowBlur = hc.glassRequested = false;
+    hc.glassRequested = false;
     hc.mirroredHwnd = nullptr;
     hc.mirroredRgnSerial = 0;
     hc.hasSaturationEffect = false;
@@ -18930,108 +18906,6 @@ static void DestroyHostCompositionUnderlay(JunkiNotchUiController& ui) {
     }
     hc.dqcAttempted = false;
 }
-
-static RECT GlassWindowBounds(const MaterialGeometry& g) {
-    const float s = std::max(.5f, g.dpiScale);
-    const LONG x = LONG(std::floor(g.left * s)), y = LONG(std::floor(g.topY * s));
-    return {x, y, std::max(x + 1, LONG(std::ceil(g.right * s))),
-            std::max(y + 1, LONG(std::ceil(g.bottom * s)))};
-}
-
-// A valid HostBackdrop brush can still output black inside Explorer.
-// Blur the desktop behind the clipped underlay directly when supported.
-// The window compositor owns the blur radius. No desktop pixels are read.
-static bool TryWindowBlur(HWND hwnd) {
-    struct Accent { int state, flags, color, animation; };
-    struct Attribute { int id; void* data; SIZE_T size; };
-    using SetAttribute = BOOL(WINAPI*)(HWND, Attribute*);
-    auto set = reinterpret_cast<SetAttribute>(
-        GetProcAddress(GetModuleHandleW(L"user32.dll"), "SetWindowCompositionAttribute"));
-    Accent blur{3, 0, 0, 0}; // ACCENT_ENABLE_BLURBEHIND
-    Attribute attr{19, &blur, sizeof(blur)}; // WCA_ACCENT_POLICY
-    return hwnd && set && set(hwnd, &attr);
-}
-
-// DWM blurs each HWND independently. Keep a single full-height surface
-// behind the content. Only the narrow shoulders need separate rectangles.
-struct GlassBands {
-    std::array<RECT, 1 + HostCompositionUnderlay::maxBands> rects{};
-    size_t count = 0;
-};
-
-static GlassBands BottomGlassBands(const MaterialGeometry& g) {
-    const RECT box = GlassWindowBounds(g);
-    const float scale = std::max(.5f, g.dpiScale);
-    const float radius = std::min({g.botR * scale, (box.right - box.left) * .5f,
-                                   (box.bottom - box.top) * .5f});
-    const float cy = g.bottom * scale - radius;
-    const LONG first = std::clamp(LONG(std::floor(cy)), box.top + 1, box.bottom);
-    GlassBands bands;
-    bands.rects[0] = box;
-    bands.count = 1;
-    // A pixel intersecting the antialiased arc needs blur even when its
-    // center lies outside. Use the top of each row (the widest part) and
-    // round the inset down. Never apply a later row's inset retroactively.
-    const float leftPad = g.left * scale - box.left;
-    const float rightPad = box.right - g.right * scale;
-    const float pad = std::max(0.f, std::min(leftPad, rightPad));
-    const auto rowInset = [&](LONG y) {
-        const float dy = std::max(0.f, float(y) - cy);
-        const float offset = radius - std::sqrt(std::max(0.f, radius * radius - dy * dy));
-        return std::min((box.right - box.left - 1) / 2,
-                        std::max(0L, LONG(std::floor(offset + pad))));
-    };
-    // Limit the number of paired side surfaces at high DPI. A shared
-    // column always extends to the deepest row that needs its blur.
-    constexpr LONG steps = HostCompositionUnderlay::maxBands / 2;
-    const LONG quantum = std::max(1L, (rowInset(box.bottom - 1) + steps - 1) / steps);
-    LONG inset = 0;
-    for (LONG y = first; y < box.bottom; ++y) {
-        const LONG dx = rowInset(y);
-        if (dx - inset < quantum) continue;
-        bands.rects[bands.count++] = {box.left + inset, box.top, box.left + dx, y};
-        bands.rects[bands.count++] = {box.right - dx, box.top, box.right - inset, y};
-        inset = dx;
-    }
-    bands.rects[0].left += inset;
-    bands.rects[0].right -= inset;
-    return bands;
-}
-
-
-static bool PositionGlassBands(HostCompositionUnderlay& hc, HWND overlay,
-                               const GlassBands& bands, int x, int y) {
-    for (size_t i = 1; i < bands.count; ++i) {
-        HWND& part = hc.bands[i - 1];
-        if (part) continue;
-        part = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST | WS_EX_TOOLWINDOW |
-                               WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
-                               kHostUnderlayClassName, L"", WS_POPUP, 0, 0, 1, 1,
-                               nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
-        if (!part || !TryWindowBlur(part)) {
-            if (part) DestroyWindow(part);
-            part = nullptr;
-            return false;
-        }
-    }
-    const size_t total = std::max(hc.shownBands + 1, bands.count);
-    HDWP batch = BeginDeferWindowPos(int(total));
-    HWND after = overlay;
-    for (size_t i = 0; batch && i < total; ++i) {
-        const HWND window = i ? hc.bands[i - 1] : hc.underlayHwnd;
-        const RECT& r = bands.rects[i];
-        const UINT show = i < bands.count ? SWP_SHOWWINDOW :
-            SWP_HIDEWINDOW | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER;
-        batch = DeferWindowPos(batch, window, after, x + r.left, y + r.top,
-                               r.right - r.left, r.bottom - r.top,
-                               SWP_NOACTIVATE | SWP_NOOWNERZORDER | show);
-        after = window;
-    }
-    if (!batch || !EndDeferWindowPos(batch)) return false;
-    hc.shownBands = bands.count - 1;
-    return true;
-}
-
 
 static bool EnsureHostCompositionUnderlay(
     JunkiNotchUiController& ui, const MaterialGeometry& geom, ID2D1Geometry* bodyGeo,
@@ -19082,8 +18956,7 @@ static bool EnsureHostCompositionUnderlay(
             if (SetWindowDisplayAffinity(hc.underlayHwnd, WDA_NONE)) {
                 hc.appliedAffinity = WDA_NONE;
             }
-            hc.windowBlur = glass && TryWindowBlur(hc.underlayHwnd);
-            if (!hc.windowBlur) {
+            {
                 if (!winrt::Windows::System::DispatcherQueue::GetForCurrentThread() && !hc.dqcAttempted) {
                     hc.dqcAttempted = true;
                     hc.coreMsgDll = LoadLibraryW(L"CoreMessaging.dll");
@@ -19120,39 +18993,45 @@ static bool EnsureHostCompositionUnderlay(
                 hc.root.Children().InsertAtTop(hc.bgVisual);
 
                 hc.hostBrush = hc.compositor.CreateHostBackdropBrush();
-                auto blurEff = winrt::make_self<JunkiNotchBlurEffectDef>();
-                blurEff->stdDev = 3.0f;
-                blurEff->source = wuc::CompositionEffectSourceParameter(L"backdrop");
+                if (glass) {
+                    // One compositor-owned backdrop for the entire silhouette.
+                    // Keep the edge antialiasing in the geometric clip, not in HWND tiles.
+                    hc.bgVisual.Brush(hc.hostBrush);
+                } else {
+                    auto blurEff = winrt::make_self<JunkiNotchBlurEffectDef>();
+                    blurEff->stdDev = 3.0f;
+                    blurEff->source = wuc::CompositionEffectSourceParameter(L"backdrop");
 
-                bool chainBuilt = false;
-                try {
-                    auto satEff = winrt::make_self<JunkiNotchSaturationEffectDef>();
-                    satEff->saturation = 0.84f;
-                    satEff->source = blurEff.as<wge::IGraphicsEffectSource>();
-                    std::vector<winrt::hstring> animProps{L"Blur.BlurAmount", L"Sat.Saturation"};
-                    hc.blurFactory = hc.compositor.CreateEffectFactory(
-                        satEff.as<wge::IGraphicsEffect>(), animProps);
-                    if (hc.blurFactory) {
+                    bool chainBuilt = false;
+                    try {
+                        auto satEff = winrt::make_self<JunkiNotchSaturationEffectDef>();
+                        satEff->saturation = 0.84f;
+                        satEff->source = blurEff.as<wge::IGraphicsEffectSource>();
+                        std::vector<winrt::hstring> animProps{L"Blur.BlurAmount", L"Sat.Saturation"};
+                        hc.blurFactory = hc.compositor.CreateEffectFactory(
+                            satEff.as<wge::IGraphicsEffect>(), animProps);
+                        if (hc.blurFactory) {
+                            hc.blurBrush = hc.blurFactory.CreateBrush();
+                            hc.blurBrush.SetSourceParameter(L"backdrop", hc.hostBrush);
+                            hc.hasSaturationEffect = true;
+                            chainBuilt = true;
+                        }
+                    } catch (...) {
+                        hc.blurFactory = nullptr;
+                        hc.blurBrush = nullptr;
+                        hc.hasSaturationEffect = false;
+                    }
+                    if (!chainBuilt) {
+                        std::vector<winrt::hstring> animProps{L"Blur.BlurAmount"};
+                        hc.blurFactory = hc.compositor.CreateEffectFactory(
+                            blurEff.as<wge::IGraphicsEffect>(), animProps);
                         hc.blurBrush = hc.blurFactory.CreateBrush();
                         hc.blurBrush.SetSourceParameter(L"backdrop", hc.hostBrush);
-                        hc.hasSaturationEffect = true;
-                        chainBuilt = true;
+                        hc.hasSaturationEffect = false;
                     }
-                } catch (...) {
-                    hc.blurFactory = nullptr;
-                    hc.blurBrush = nullptr;
-                    hc.hasSaturationEffect = false;
-                }
-                if (!chainBuilt) {
-                    std::vector<winrt::hstring> animProps{L"Blur.BlurAmount"};
-                    hc.blurFactory = hc.compositor.CreateEffectFactory(
-                        blurEff.as<wge::IGraphicsEffect>(), animProps);
-                    hc.blurBrush = hc.blurFactory.CreateBrush();
-                    hc.blurBrush.SetSourceParameter(L"backdrop", hc.hostBrush);
-                    hc.hasSaturationEffect = false;
-                }
 
-                hc.bgVisual.Brush(hc.blurBrush);
+                    hc.bgVisual.Brush(hc.blurBrush);
+                }
             }
             if (!IsActiveRuntime(ui.runtimeState) || !hc.underlayHwnd || !IsWindow(hc.underlayHwnd)) {
                 return false;
@@ -19168,62 +19047,56 @@ static bool EnsureHostCompositionUnderlay(
     }
 
     if (!IsActiveRuntime(ui.runtimeState) || !hc.ready || hc.unavailable ||
-        !hc.underlayHwnd || (!hc.windowBlur && (!hc.compositor || !hc.blurBrush))) {
+        !hc.underlayHwnd || !hc.compositor || !hc.hostBrush || (!glass && !hc.blurBrush)) {
         return false;
     }
 
     try {
-        if (!hc.windowBlur) {
-            // HostBackdrop already diffuses the scene (75 px 10-90 edge at 96 DPI
-            // on the reference desktop). Only apply this correction on the host path.
-            // Keep the user strength multiplier.
-            const float open=mp.glassProfile(geom.h);
-            const float spread=open*open*(3.f-2.f*open);
-            const float hostGain=1.f+spread*(11.f/14.75f-1.f);
-            float sigmaPx = (mp.theme == JunkiNotchTheme::LiquidGlass)
-                ? ClampVal(mp.blurRadiusDip * geom.dpiScale * hostGain, 5.f, 36.f)
-                : ClampVal(mp.blurRadiusDip * 1.45f * geom.dpiScale, 30.0f, 54.0f);
+        if (!glass) {
+            const float sigmaPx = ClampVal(mp.blurRadiusDip * 1.45f * geom.dpiScale, 30.0f, 54.0f);
             if (std::abs(hc.appliedSigma - sigmaPx) > 0.08f) {
                 hc.blurBrush.Properties().InsertScalar(L"Blur.BlurAmount", sigmaPx);
                 hc.appliedSigma = sigmaPx;
             }
             if (hc.hasSaturationEffect) {
-                float wantSat = (mp.theme == JunkiNotchTheme::LiquidGlass) ? 0.86f+.145f*spread : 0.88f;
+                constexpr float wantSat = 0.88f;
                 if (std::abs(hc.appliedSaturation - wantSat) > 0.02f) {
                     hc.blurBrush.Properties().InsertScalar(L"Sat.Saturation", wantSat);
                     hc.appliedSaturation = wantSat;
                 }
             }
 
-            uint64_t gKey = ComputeGeometryCacheKey(geom) ^
-                            (static_cast<uint64_t>(std::lround(geom.dpiScale * 100.0f)) << 48);
-            if (hc.clipGeoKey != gKey || !hc.clip) {
-                ComPtr<ID2D1TransformedGeometry> pxGeo;
-                D2D1_MATRIX_3X2_F scaleMat = D2D1::Matrix3x2F::Scale(geom.dpiScale, geom.dpiScale);
-                if (SUCCEEDED(ui.d2dFactory->CreateTransformedGeometry(bodyGeo, &scaleMat, pxGeo.Put())) && pxGeo) {
-                    ComPtr<ID2D1Geometry> baseG;
-                    pxGeo->QueryInterface(__uuidof(ID2D1Geometry), reinterpret_cast<void**>(baseG.Put()));
-                    auto wrap = winrt::make<JunkiNotchCompGeomWrapper>(baseG);
-                    wuc::CompositionPath cpath(wrap.as<winrt::Windows::Graphics::IGeometrySource2D>());
-                    auto cgeom = hc.compositor.CreatePathGeometry(cpath);
-                    if (!hc.clip) {
-                        hc.clip = hc.compositor.CreateGeometricClip(cgeom);
-                        hc.root.Clip(hc.clip);
-                    } else {
-                        hc.clip.Geometry(cgeom);
-                    }
-                    if (hc.clipGeom && hc.clipGeom != cgeom) {
-                        try { hc.clipGeom.Close(); } catch (...) {}
-                    }
-                    hc.clipGeom = cgeom;
-                    hc.clipGeoKey = gKey;
-                }
+        }
+        const uint64_t key = ComputeGeometryCacheKey(geom) ^
+            (static_cast<uint64_t>(std::lround(geom.dpiScale * 100.0f)) << 48);
+        if (hc.clipGeoKey != key || !hc.clip) {
+            ComPtr<ID2D1TransformedGeometry> pxGeo;
+            // Cover the partially transparent fringe of the antialiased shell.
+            // Only the backing clip grows, by less than a physical pixel.
+            const float fringe = glass ? .72f : 0.f;
+            const auto scale = D2D1::Matrix3x2F::Scale(geom.dpiScale, geom.dpiScale) *
+                D2D1::Matrix3x2F::Scale(
+                1.f + 2.f * fringe / std::max(1.f, geom.w * geom.dpiScale),
+                1.f + 2.f * fringe / std::max(1.f, geom.h * geom.dpiScale),
+                D2D1::Point2F(geom.cx * geom.dpiScale, (geom.topY + geom.h * .5f) * geom.dpiScale));
+            winrt::check_hresult(ui.d2dFactory->CreateTransformedGeometry(bodyGeo, &scale, pxGeo.Put()));
+            ComPtr<ID2D1Geometry> base;
+            winrt::check_hresult(pxGeo->QueryInterface(__uuidof(ID2D1Geometry), reinterpret_cast<void**>(base.Put())));
+            auto wrap = winrt::make<JunkiNotchCompGeomWrapper>(base);
+            wuc::CompositionPath path(wrap.as<winrt::Windows::Graphics::IGeometrySource2D>());
+            auto next = hc.compositor.CreatePathGeometry(path);
+            if (!hc.clip) {
+                hc.clip = hc.compositor.CreateGeometricClip(next);
+                hc.root.Clip(hc.clip);
+            } else {
+                hc.clip.Geometry(next);
             }
-
-            if (hc.lastW != ui.canvasPxW || hc.lastH != ui.canvasPxH) {
-                hc.root.Size({static_cast<float>(ui.canvasPxW), static_cast<float>(ui.canvasPxH)});
-                hc.bgVisual.Size({static_cast<float>(ui.canvasPxW), static_cast<float>(ui.canvasPxH)});
-            }
+            hc.clipGeom = next;
+            hc.clipGeoKey = key;
+        }
+        if (hc.lastW != ui.canvasPxW || hc.lastH != ui.canvasPxH) {
+            hc.root.Size({float(ui.canvasPxW), float(ui.canvasPxH)});
+            hc.bgVisual.Size(hc.root.Size());
         }
         if (!IsActiveRuntime(ui.runtimeState) || !hc.underlayHwnd || !IsWindow(hc.underlayHwnd)) {
             return false;
@@ -19233,31 +19106,16 @@ static bool EnsureHostCompositionUnderlay(
                 hc.appliedAffinity = WDA_NONE;
             }
         }
-        // DWM blurs the HWND rectangle even where SetWindowRgn cuts out
-        // hit testing. Keep the blur window tight to the animated body.
-        RECT area{0, 0, ui.canvasPxW, ui.canvasPxH};
-        if (hc.windowBlur) area = GlassWindowBounds(geom);
-        const int x = ui.lastWinX + area.left, y = ui.lastWinY + area.top;
-        const int width = area.right - area.left, height = area.bottom - area.top;
+        const int x = ui.lastWinX, y = ui.lastWinY;
+        const int width = ui.canvasPxW, height = ui.canvasPxH;
         if (!hc.visible || hc.lastX != x || hc.lastY != y ||
             hc.lastW != width || hc.lastH != height ||
-            (hc.windowBlur && (hc.lastRadius != geom.botR * geom.dpiScale ||
-                               hc.lastBottom != geom.bottom * geom.dpiScale)) ||
-            GetWindow(ui.hwnd, GW_HWNDNEXT) != hc.underlayHwnd ||
-            (hc.shownBands && GetWindow(hc.underlayHwnd, GW_HWNDNEXT) != hc.bands[0])) {
-            bool placed = false;
-            if (hc.windowBlur) {
-                placed = PositionGlassBands(hc, ui.hwnd, BottomGlassBands(geom),
-                                            ui.lastWinX, ui.lastWinY);
+            GetWindow(ui.hwnd, GW_HWNDNEXT) != hc.underlayHwnd) {
+            if (!SetWindowPos(hc.underlayHwnd, ui.hwnd, x, y, width, height,
+                              SWP_NOACTIVATE | SWP_SHOWWINDOW)) {
+                HideHostCompositionUnderlay(ui);
+                return false;
             }
-            if (!placed) {
-                // A failed allocation must not leave a partial stack on screen.
-                if (hc.windowBlur) HideHostCompositionUnderlay(ui);
-                if (!SetWindowPos(hc.underlayHwnd, ui.hwnd, x, y, width, height,
-                                  SWP_NOACTIVATE | SWP_SHOWWINDOW)) return false;
-            }
-            hc.lastRadius = geom.botR * geom.dpiScale;
-            hc.lastBottom = geom.bottom * geom.dpiScale;
             hc.lastX = x;
             hc.lastY = y;
             hc.lastW = width;

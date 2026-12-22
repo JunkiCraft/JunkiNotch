@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.187
+// @version         3.9.0-rc.3-pro.188
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -13,7 +13,7 @@
 
 // ==WindhawkModReadme==
 /*
-# JunkiNotch 3.9.0-rc.3-pro.187
+# JunkiNotch 3.9.0-rc.3-pro.188
 
 Mod C++23 cho Explorer trên Windows 11 x64. Nhấn Ctrl+Alt+S để mở Settings. Tìm phím tắt trong Giới thiệu, Gemini trong Trợ lý và Google Calendar trong Việc cần làm → Lịch và công việc. Settings lưu tùy chỉnh trong kho dữ liệu của mod. Khi giá trị gốc trong Windhawk thay đổi, thiết lập mới được ưu tiên.
 
@@ -1455,7 +1455,7 @@ struct ModSettings {
     // materials
     JunkiNotchTheme theme = JunkiNotchTheme::LiquidGlass;
     int appearanceTint = -1;
-    bool appearanceGlass = true, appearancePageIcons = true, appearanceMotionBlur = false;
+    bool appearanceGlass = true, appearancePageIcons = true, appearanceMotionBlur = true;
     int blurStrength = 100;
     bool liveBackdrop = true;
     int islandOpacity = 100;
@@ -4098,7 +4098,7 @@ StudioData::begin();
         s.appearanceTint = ClampVal(ReadIntMig(hKey,L"appearance.glassTint",nullptr,-1),-1,100);
         s.appearanceGlass = ReadBoolMig(hKey,L"appearance.glass",nullptr,true);
         s.appearancePageIcons = ReadBoolMig(hKey,L"appearance.pageIcons",nullptr,true);
-        s.appearanceMotionBlur = ReadBoolMig(hKey,L"appearance.motionBlur",nullptr,false);
+        s.appearanceMotionBlur = ReadBoolMig(hKey,L"appearance.motionBlur",nullptr,true);
         s.liveBackdrop = ReadBoolMig(hKey, L"materials.liveBackdrop", L"liveBackdrop", true);
         s.islandOpacity = ClampVal(ReadIntMig(hKey, L"materials.islandOpacity", L"islandOpacity", 100), 75, 100);
 
@@ -6035,8 +6035,8 @@ static HttpFetchResult HttpGetHttpsUtf8Ex(
 
     HttpFetchResult res = HttpFetchResult::NetworkUnavailable;
     if (pOpen && pConn && pReq && pSend && pRecv && pQryHdr && pRead && pClose) {
-        HINTERNET_WH hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.187 (Windhawk)", 4, nullptr, nullptr, 0);
-        if (!hSess) hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.187 (Windhawk)", 0, nullptr, nullptr, 0);
+        HINTERNET_WH hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.188 (Windhawk)", 4, nullptr, nullptr, 0);
+        if (!hSess) hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.188 (Windhawk)", 0, nullptr, nullptr, 0);
         if (hSess) {
             if(pTimeouts){
                 const int t=options.lookupTimeout;
@@ -9206,7 +9206,9 @@ static void StepSpring(Spring& s, float dt, float k, float c) {
     // The current position and velocity are the initial conditions on every retarget.
     const double decay = c * 0.5;
     const double discriminant = double(k) - decay * decay;
-    const double offset = s.x - s.t;
+    // Subtract in double so retargeting across a large distance does not
+    // round the current pose before integrating even the first time step.
+    const double offset = double(s.x) - double(s.t);
     const double velocity = s.v;
     const double envelope = std::exp(-decay * dt);
     double a = envelope;
@@ -11026,7 +11028,127 @@ struct PageLayers {
     }
 };
 
+#include <emmintrin.h>
+
+// A single short-lived sample of our own presented island. Never read the
+// desktop, store a hit map, or chain snapshots across interruptions.
+struct IslandMorph {
+    struct State {
+        JunkiNotchVisualMode mode;
+        ActivityId activity;
+        int page;
+        bool lyrics, settings, agenda;
+        bool operator==(const State&) const = default;
+    };
+    State shown{};
+    bool valid=false, sliding=false;
+    MaterialGeometry source{};
+    Spring incoming{1.f,0.f,1.f};
+    std::vector<uint32_t> sample;
+    int x0=0,y0=0,w=0,h=0;
+    float rate=42.f;
+
+    bool active() const { return !sample.empty(); }
+    void clear(){
+        if(active()){
+            SecureZeroMemory(sample.data(),sample.size()*sizeof(uint32_t));
+            sample.clear();
+        }
+        incoming.Snap(1.f);
+    }
+    void reset(){clear();valid=sliding=false;}
+    void advance(float dt){
+        if(!active())return;
+        StepSpring(incoming,dt,rate*rate,2.f*rate);
+        if(incoming.x>=.997f)clear();
+    }
+    void begin(const uint32_t* bits,int stride,int rows,const MaterialGeometry& g,bool interrupt,bool fast){
+        clear();
+        if(!bits || g.h<12 || stride<=0 || rows<=0)return;
+        source=g;
+        x0=std::clamp(int(g.left*g.dpiScale),0,stride);
+        y0=std::clamp(int(g.topY*g.dpiScale),0,rows);
+        w=std::min(int(std::ceil(g.right*g.dpiScale)),stride)-x0;
+        h=std::min(int(std::ceil(g.bottom*g.dpiScale)),rows)-y0;
+        if(w<4 || h<4 || size_t(w)*h>2048u*1024u)return;
+        try {sample.resize(size_t(w)*h);} catch(...){return;}
+        for(int y=0;y<h;++y)
+            std::copy_n(bits+(y0+y)*stride+x0,w,sample.data()+y*w);
+        rate=(interrupt?70.f:42.f)*(fast?1.32f:1.f);
+        incoming.Snap(0.f);
+        incoming.t=1.f;
+    }
+    // Clip to both rounded interiors. Leave the current perimeter, ears,
+    // desktop backdrop and shadow entirely under the live renderer.
+    static float inset(const MaterialGeometry& g,float y){
+        const float r=g.botR;
+        const float dy=std::max(0.f,r-std::min(g.bottom-y,g.isNotch?r:y-g.topY));
+        return r-std::sqrt(std::max(0.f,r*r-dy*dy));
+    }
+    static uint32_t mix(uint32_t a,uint32_t b,unsigned weight){
+        constexpr uint32_t m=0x00ff00ffu;
+        auto pair=[&](uint32_t l,uint32_t r){
+            return (((l&m)*(256-weight)+(r&m)*weight+0x00800080u)>>8)&m;
+        };
+        return pair(a,b)|(pair(a>>8,b>>8)<<8);
+    }
+    void blend(uint32_t* bits,int stride,int rows,const MaterialGeometry& g,bool blur) const {
+        if(!active()||!bits||stride<x0+w||rows<y0+h||source.dpiScale!=g.dpiScale)return;
+        const float scale=g.dpiScale;
+        const float t=ClampVal(incoming.x,0.f,1.f);
+        const unsigned soften=blur?unsigned(400.f*t*(1.f-t)):0u;
+        const float top=std::max(source.topY,g.topY),bottom=std::min(source.bottom,g.bottom);
+        for(int y=1;y<h-1;++y){
+            const float py=(y0+y+.5f)/scale;
+            const float edge=std::min(py-top,bottom-py);
+            if(edge<=1.f)continue;
+            const float l=std::max(source.left+inset(source,py),g.left+inset(g,py));
+            const float r=std::min(source.right-inset(source,py),g.right-inset(g,py));
+            const int first=std::max(1,int(std::ceil((l+1.f)*scale))-x0);
+            const int last=std::min(w-1,int((r-1.f)*scale)-x0);
+            auto* dst=bits+(y0+y)*stride+x0;
+            const auto* src=sample.data()+y*w;
+            const float opacity=256.f*(1.f-t)*std::min(1.f,(edge-1.f)*.25f);
+            // Four premultiplied pixels at a time in the constant-opacity
+            // interior. Keep the short tapered ends on the scalar path.
+            for(int x=first;x<last;){
+                if(x==first+4 && x+4<=last-4){
+                    const auto zero=_mm_setzero_si128();
+                    const auto alpha=_mm_set1_epi16(short(opacity));
+                    const auto softness=_mm_set1_epi16(short(soften));
+                    auto load=[](const uint32_t* p){return _mm_loadu_si128(reinterpret_cast<const __m128i*>(p));};
+                    auto lerp=[&](__m128i a,__m128i b,__m128i amount){
+                        auto half=[&](__m128i lo,__m128i hi){
+                            auto delta=_mm_mullo_epi16(_mm_sub_epi16(hi,lo),amount);
+                            auto sum=_mm_add_epi16(_mm_slli_epi16(lo,8),delta);
+                            return _mm_srli_epi16(_mm_add_epi16(sum,_mm_set1_epi16(128)),8);
+                        };
+                        return _mm_packus_epi16(half(_mm_unpacklo_epi8(a,zero),_mm_unpacklo_epi8(b,zero)),
+                                                half(_mm_unpackhi_epi8(a,zero),_mm_unpackhi_epi8(b,zero)));
+                    };
+                    for(;x+4<=last-4;x+=4){
+                        auto pixel=load(src+x);
+                        if(soften){
+                            auto lr=_mm_avg_epu8(load(src+x-1),load(src+x+1));
+                            auto ud=_mm_avg_epu8(load(src+x-w),load(src+x+w));
+                            pixel=lerp(pixel,_mm_avg_epu8(lr,ud),softness);
+                        }
+                        _mm_storeu_si128(reinterpret_cast<__m128i*>(dst+x),lerp(load(dst+x),pixel,alpha));
+                    }
+                    continue;
+                }
+                const unsigned weight=unsigned(opacity*std::min(1.f,std::min(x-first,last-1-x)/4.f));
+                auto pixel=src[x];
+                if(soften)pixel=mix(pixel,mix(mix(src[x-1],src[x+1],128),mix(src[x-w],src[x+w],128),128),soften);
+                dst[x]=mix(dst[x],pixel,weight);
+                ++x;
+            }
+        }
+    }
+};
+
 struct JunkiNotchUiController {
+    IslandMorph morph;
     PageLayers pageLayers;
     // A render-target-local transparent mask, independent of the live backdrop.
     ComPtr<ID2D1Bitmap> pageShadow;
@@ -12079,6 +12201,7 @@ static void ResetMaterialBrushes(MaterialResourceCache& mc) {
 }
 
 static void DestroyRenderSurface(JunkiNotchUiController& ui) {
+    ui.morph.reset();
     ui.pageLayers.reset();
     ui.pageShadow.Reset();ui.pageShadowFailed=false;
     ui.pageInsetPx=ui.pageBottomTrimPx=0;
@@ -15087,7 +15210,6 @@ static void ExpandToActivity(JunkiNotchUiController& ui, ActivityId id, bool pin
             }
         }
         ui.expandedActivity = id;
-        if(!ui.flow.transitioning && ui.mode!=JunkiNotchVisualMode::Expanded && ui.spAlpha.x<.01f)ui.spContentFade.x=std::min(ui.spContentFade.x,.42f);
         ui.spContentFade.t = 1.0f;
     }
     // Only FlowSelect commits an explicit navigation choice.
@@ -30015,6 +30137,24 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
         ui.pageShadow.Reset();
         ui.pageShadowFailed=false;
     }
+    const bool expanded=ui.mode==JunkiNotchVisualMode::Expanded;
+    const bool panel=expanded && ui.expandedActivity==ActivityId::Media;
+    const IslandMorph::State destination{ui.mode,expanded?ui.expandedActivity:ui.compactPrimary,
+        panel?ui.panelPage:-1,panel&&ui.mediaShowLyrics,panel&&ui.waterSettings,panel&&ui.taskAgenda};
+    auto& morph=ui.morph;
+    const bool allowMorph=!preview && !IsReducedMotionActive(cfg) && !ui.highContrastActive &&
+        !ui.workstationLocked && !ui.screenshotHiding && !ui.hiddenByFullscreen &&
+        ui.mode!=JunkiNotchVisualMode::OsdToast && !ui.tooltipVisible;
+    if(!allowMorph || !ui.inputFrame || ui.frameScale!=geom.dpiScale) morph.reset();
+    else if(morph.valid && destination!=morph.shown){
+        // A normal page slide already has both layers. Only bridge a replacement
+        // of an in-flight slide or a change of layout, never restart the shell.
+        const bool slide=panel && ui.PageNeedsFrame() && morph.shown.mode==ui.mode &&
+            morph.shown.activity==destination.activity && morph.shown.page!=destination.page;
+        if(!slide || morph.sliding || morph.active())
+            morph.begin(static_cast<const uint32_t*>(ui.dibBits),ui.canvasPxW,ui.canvasPxH,
+                        ui.lastGeom,slide,cfg.motionStyle==1);
+    }
     // Begin frame drawing
     ui.rt->BeginDraw();
     ui.rt->SetTransform(canvasTransform);
@@ -33039,7 +33179,7 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
     const bool hMoving=std::abs(ui.spW.v)>28.f&&ui.mode==JunkiNotchVisualMode::Expanded;
     const bool closing=ui.spH.v<-28.f;
     const float pageBlur=pageDual?ui.DockReveal(std::abs(ui.PageVelocity())/177.f):0.f;
-    if(cfg.appearanceMotionBlur&&!IsReducedMotionActive(cfg)&&(vMoving||hMoving||pageBlur>.01f)&&h>48.f&&
+    if(!morph.active()&&cfg.appearanceMotionBlur&&!IsReducedMotionActive(cfg)&&(vMoving||hMoving||pageBlur>.01f)&&h>48.f&&
        ui.dibBits&&ui.canvasPxW>=3&&ui.canvasPxH>=3){
         const float vSpeed=vMoving?ClampVal((std::abs(ui.spH.v)-28.f)/420.f,0.f,1.f):0.f;
         const float hSpeed=hMoving?ClampVal((std::abs(ui.spW.v)-28.f)/420.f,0.f,1.f):0.f;
@@ -33100,6 +33240,8 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
         }
     }
 
+    morph.blend(static_cast<uint32_t*>(ui.dibBits),ui.canvasPxW,ui.canvasPxH,
+                geom,cfg.appearanceMotionBlur);
     auto prepareDockPage=[&](){
     // The visible frame has already been submitted. Speculate only for a
     // selected dock destination, once per hover, with no extra timer.
@@ -33152,7 +33294,10 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
     }
     ui.pageTiming.Mark(8);
     if(ulwOk)prepareDockPage();
-    if (!ulwOk) { ui.renderDirty=true; return; }
+    if (!ulwOk) { morph.reset();ui.renderDirty=true; return; }
+    morph.shown=destination;
+    morph.sliding=pageDual;
+    morph.valid=allowMorph;
     if(ui.shownTrack!=media.trackGeneration && ui.activeDragId==HitId::MediaSeekBar) {
         ui.previewUntil=0;
         if(GetCapture()==ui.inputHwnd && ui.inputHwnd)ReleaseCapture();
@@ -33777,6 +33922,7 @@ static void StartScreenshotWorkflow(JunkiNotchUiController& ui) {
     HideHostCompositionUnderlay(ui);
     DestroyWindowCaptureProvider(ui);
     HideInteractiveInputWindow(ui);
+    ui.morph.reset();
     ShowWindow(ui.hwnd, SW_HIDE);
     SetTimer(ui.hwnd, kTimerScreenshotStepId, 150, nullptr);
 }
@@ -37419,9 +37565,11 @@ static void AdvanceJunkiNotchShape(JunkiNotchUiController& ui,const ModSettings&
         else if(closing)advance(ui.spW,22.f,.94f);
         else advance(ui.spW,musicMotion?(folding?29.f:resizing?18.f:26.f):27.f,
                      floating?.94f:musicMotion?(folding?.93f:.86f):.90f);
-        // Keep the expansion spring through the crest. The dock displacement
-        // is already added to both height and target while revealing the icons.
-        if(opening)advance(ui.spH,16.f,floating?.82f:.76f);
+        // A short, near-critical response follows the moving dock target.
+        if(opening && !ui.PageNeedsFrame() && ui.spH.x>=169.f &&
+           ui.panelMenuProgress>0.f && ui.panelMenuProgress<1.f)
+            advance(ui.spH,54.f,.98f);
+        else if(opening)advance(ui.spH,16.f,floating?.82f:.76f);
         else if(closing)advance(ui.spH,24.f,.95f);
         else advance(ui.spH,musicMotion?(folding?34.f:23.f):25.f,
                      floating?.93f:musicMotion?(folding?.96f:.87f):(ui.spH.t<ui.spH.x?.96f:.87f));
@@ -37545,6 +37693,7 @@ static void StepAllAnimations(JunkiNotchUiController& ui, bool forceRender = fal
                 HideHostCompositionUnderlay(ui);
                 DestroyWindowCaptureProvider(ui);
                 HideInteractiveInputWindow(ui);
+                ui.morph.reset();
                 ShowWindow(ui.hwnd, SW_HIDE);
                 SyncCameraActivation(ui, cfg);
                 ArmFrameTimer(ui, 0);
@@ -37639,13 +37788,11 @@ static void StepAllAnimations(JunkiNotchUiController& ui, bool forceRender = fal
     auto surface=ResolveSurface(ui,cfg);
     ui.spBubble.t=surface.detached && ui.spH.x<cfg.compactHeight+16?1.f:0.f;
     ui.spBodyY.t=(ui.mode==JunkiNotchVisualMode::Expanded||ui.mode==JunkiNotchVisualMode::DropTarget)?0.f:9.f;
+    // Retarget all shape channels together. Never write a dock delta to
+    // the visible height, even when its direction changes mid-reveal.
+    const bool retargeted=targetW!=ui.spW.t || targetH!=ui.spH.t ||
+        targetBotR!=ui.spBotR.t || targetAlpha!=ui.spAlpha.t;
     ui.spW.t = targetW;
-    // Carry the menu displacement directly. The spring handles only independent
-    // height changes, such as folding lyrics or switching pages mid-reveal.
-    if(menuAvailable && menuPrev!=ui.panelMenuProgress && ui.spH.x>=169.f){
-        const float delta=30.f*(ui.DockReveal(ui.panelMenuProgress)-ui.DockReveal(menuPrev));
-        if(std::abs(targetH-ui.spH.t-delta)<.1f)ui.spH.x+=delta;
-    }
     ui.spH.t = targetH;
     ui.spBotR.t = targetBotR;
     ui.spAlpha.t = targetAlpha;
@@ -37668,6 +37815,15 @@ static void StepAllAnimations(JunkiNotchUiController& ui, bool forceRender = fal
     }
     ui.lastFrameQpc = nowQpc;
     dt = ClampVal(dt, 0.001f, 0.033f);
+    // Time spent asleep precedes the new target. Do not integrate it as
+    // though the new request had arrived at the previous idle tick.
+    if(retargeted && !ui.animTimerHighFps)
+        dt=std::min(dt,1.f/std::max(1.f,float(ui.monitorHz)));
+    if(ui.morph.active()){
+        if(IsReducedMotionActive(cfg))ui.morph.reset();
+        else ui.morph.advance(dt);
+        ui.renderDirty=true;
+    }
     auto& clock=ui.living;
     const bool pausedClock=media.paused&&!media.playing&&UseCompactMusicClock(ui,cfg,media);
     const bool ambient=ui.mode==JunkiNotchVisualMode::Compact && (ui.compactPrimary==ActivityId::None||pausedClock) && !ui.focusActive;
@@ -37936,7 +38092,7 @@ static void StepAllAnimations(JunkiNotchUiController& ui, bool forceRender = fal
         ui.renderDirty|=LiquidDesign::Approach(lens,lens.t,dt,24.f,reduceIcons);
         selectionMoving|=!lens.IsSettled(.012f);
     }
-    auto extrasMoving=[&]{return selectionMoving||!ui.pressedDepth.IsSettled(.012f)||!ui.sliderDepth.IsSettled(.012f)||
+    auto extrasMoving=[&]{return ui.morph.active()||selectionMoving||!ui.pressedDepth.IsSettled(.012f)||!ui.sliderDepth.IsSettled(.012f)||
         !ui.popupReveal.IsSettled(.012f)||!ui.mediaPaneReveal.IsSettled(.012f)||clock.moving() || !ui.spBodyY.IsSettled(.05f)||!ui.spBubble.IsSettled(.005f);};
     bool wasMoving = extrasMoving() || !ui.spW.IsSettled(0.12f) || !ui.spH.IsSettled(0.12f) || !ui.spBotR.IsSettled(0.12f) ||
                      !ui.spAlpha.IsSettled(0.01f) || !ui.spContentFade.IsSettled(0.01f) || !ui.spOsdVal.IsSettled(0.008f);
@@ -38108,7 +38264,7 @@ static void StepAllAnimations(JunkiNotchUiController& ui, bool forceRender = fal
     const bool pendingSelection=std::any_of(ui.segmentLenses.begin(),ui.segmentLenses.end(),
         [](const Spring& lens){return !lens.IsSettled(.012f);});
     // Visible lyric transitions and active sweeps use the animation timer, not the backdrop timer.
-    if (ui.PageNeedsFrame() || lyricsAnimating || pendingSelection || clock.moving() || !controls.play.state.IsSettled(.002f) || !controls.timer.state.IsSettled(.002f) || !controls.mute.state.IsSettled(.002f) || !controls.mic.state.IsSettled(.002f) || !controls.pin.state.IsSettled(.002f) || !controls.focus.state.IsSettled(.002f) || ui.previewUntil || ui.bubbleGraceUntil || ui.rollingTitle || stillMoving || ui.flow.transitioning || ui.flow.quickOpen ||
+    if (ui.morph.active() || ui.PageNeedsFrame() || lyricsAnimating || pendingSelection || clock.moving() || !controls.play.state.IsSettled(.002f) || !controls.timer.state.IsSettled(.002f) || !controls.mute.state.IsSettled(.002f) || !controls.mic.state.IsSettled(.002f) || !controls.pin.state.IsSettled(.002f) || !controls.focus.state.IsSettled(.002f) || ui.previewUntil || ui.bubbleGraceUntil || ui.rollingTitle || stillMoving || ui.flow.transitioning || ui.flow.quickOpen ||
         foregroundTween || captionFrame || ui.caption.changed || ui.coverSwitch || (ui.artFadeBegan&&GetTickCount64()-ui.artFadeBegan<200)) cadence = 2;
     else if(restingMotion&&ui.idleGreeting&&sinceHello<IdleGreeting::smileEnd+800)cadence=2;
     else if(waitingForEyes)cadence=1;
@@ -39411,7 +39567,7 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
                 if(ui->ws.target==3)LeaveKeyboardMode(*ui,true);
                 if (ui->keyboardModeActive) LeaveKeyboardMode(*ui, false);
                 ForgetTodayPreviews(*ui);
-                ui->appBurst.clear();ui->workstationLocked = true;
+                ui->morph.reset();ui->appBurst.clear();ui->workstationLocked = true;
                 g_osdManager.Clear();
                 ui->noticeSwap.clear();
                 if(ui->activeOsd.appAlert()){ui->activeOsd={};ui->noticeBitmap.Reset();ui->noticePixels.reset();}

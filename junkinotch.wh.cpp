@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.184
+// @version         3.9.0-rc.3-pro.185
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -13,12 +13,12 @@
 
 // ==WindhawkModReadme==
 /*
-# JunkiNotch 3.9.0-rc.3-pro.184
+# JunkiNotch 3.9.0-rc.3-pro.185
 
 Mod C++23 cho Explorer trên Windows 11 x64. Nhấn Ctrl+Alt+S để mở Settings. Tìm phím tắt trong Giới thiệu, Gemini trong Trợ lý và Google Calendar trong Việc cần làm → Lịch và công việc. Settings lưu tùy chỉnh trong kho dữ liệu của mod. Khi giá trị gốc trong Windhawk thay đổi, thiết lập mới được ưu tiên.
 
 - Rê vào dãy chấm ở đáy bảng để hiện Music, Pomodoro, Water, Shelf, To-do, Prayer, Today và Widgets. Lăn trên dock hoặc vùng trống để chuyển trang. Bánh răng mở Settings. Ask và Translate nằm trong Widgets khi bật Assistant. Prayer dùng giờ máy với Weather hoặc múi giờ của thành phố Indonesia. Chọn phương pháp tính và chỉnh riêng từng giờ trong Settings → Prayer. Mặc định là MWL. Giờ hiển thị là ước tính. Dùng ‹ › dưới mỗi thẻ để chọn một trong chín widget. Bấm thẻ để mở trang. Today hiển thị thông báo trong ngày, lịch tuần và việc chưa hoàn tất.
-- Glass làm mờ liên tục từ đầu đến đáy vùng nội dung. Settings và About hiển thị phiên bản do Windhawk cung cấp. Thanh thu gọn giữ nguyên lớp kính.
+- Lớp mờ Glass phủ cả hai góc dưới để chữ phía sau không lọt qua mép cong. Settings và About hiển thị phiên bản do Windhawk cung cấp. Thanh thu gọn giữ nguyên lớp kính.
 - Trên Windows hỗ trợ làm mờ trực tiếp cửa sổ, Glass dùng lớp mờ của DWM để tránh nền đen khi HostBackdrop không trả màu. Độ mờ của lớp này do Windows điều khiển. Thanh thu gọn và bảng mở rộng vẫn dùng chung sắc độ kính.
 - Khi bật Glass, thanh thu gọn dùng cùng độ mờ và sắc độ kính với bảng mở rộng. Mắt linh vật vẫn chuyển động trên nền kính. Tắt Glass để dùng lại nền xanh tím khi nghỉ.
 - Pro.176 tách hiển thị ngày giờ khỏi định dạng 24 giờ. Xem Màn hình → Đồng hồ, pin và linh vật để đổi định dạng. Mục Nước → Đặt lại cần xác nhận lần hai. Bạn có thể cuộn từng thẻ trong danh sách Today bằng con lăn hoặc bàn di chuột. Thông báo có dải kính chuyển từ xanh lá sang xanh dương dưới thông báo ứng dụng khi thanh thu gọn dùng giao diện tối. Khi bật xem trước, thanh gom thông báo ứng dụng trong 1,6 giây cho thẻ đơn hoặc 1,15 giây sau thẻ cuối của chuỗi, tối đa 2,2 giây từ thẻ đầu. Today hiển thị biểu tượng 22 px và tên ứng dụng khi kết nối Bridge 1.0.169.0 và bật xem trước. Bấm thông báo ứng dụng giữ nguyên danh sách. Lời nhắc nội bộ mở chi tiết. Chọn **+N khác** để xem tiếp hoặc **Xóa** để gỡ lịch sử hôm nay trong JunkiNotch. Lịch tuần chỉ hiển thị ngày. Bấm thẻ công việc để mở To-do. Trong Settings → Notifications có thể bật Today, lịch sử, xem trước và chọn ngày đầu tuần riêng cho Today (mặc định thứ Hai). Tiêu đề, tên và logo ứng dụng chỉ giữ trong bộ nhớ khi bật xem trước.
@@ -6039,8 +6039,8 @@ static HttpFetchResult HttpGetHttpsUtf8Ex(
 
     HttpFetchResult res = HttpFetchResult::NetworkUnavailable;
     if (pOpen && pConn && pReq && pSend && pRecv && pQryHdr && pRead && pClose) {
-        HINTERNET_WH hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.184 (Windhawk)", 4, nullptr, nullptr, 0);
-        if (!hSess) hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.184 (Windhawk)", 0, nullptr, nullptr, 0);
+        HINTERNET_WH hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.185 (Windhawk)", 4, nullptr, nullptr, 0);
+        if (!hSess) hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.185 (Windhawk)", 0, nullptr, nullptr, 0);
         if (hSess) {
             if(pTimeouts){
                 const int t=options.lookupTimeout;
@@ -18969,37 +18969,32 @@ static GlassBands BottomGlassBands(const MaterialGeometry& g) {
     GlassBands bands;
     bands.rects[0] = box;
     bands.count = 1;
-    // Preserve the existing inset quantization. For each group of rows,
-    // stop the two outer columns at its first row and extend the center.
-    constexpr size_t steps = HostCompositionUnderlay::maxBands / 2;
-    const LONG quantum = std::max(1L, LONG(std::ceil(radius / steps)));
-    LONG group = 0, start = first, inset = 0;
-    auto closeGroup = [&](LONG dx) {
-        if (dx <= inset) return;
-        bands.rects[bands.count++] = {box.left + inset, box.top, box.left + dx, start};
-        bands.rects[bands.count++] = {box.right - dx, box.top, box.right - inset, start};
-        inset = dx;
-        bands.rects[0].left = box.left + dx;
-        bands.rects[0].right = box.right - dx;
-    };
-    LONG last = 0;
-    for (LONG y = first; y < box.bottom; ++y) {
-        const float dy = std::max(0.f, y + .5f - cy);
+    // A pixel intersecting the antialiased arc needs blur even when its
+    // center lies outside. Use the top of each row (the widest part) and
+    // round the inset down. Never apply a later row's inset retroactively.
+    const float leftPad = g.left * scale - box.left;
+    const float rightPad = box.right - g.right * scale;
+    const float pad = std::max(0.f, std::min(leftPad, rightPad));
+    const auto rowInset = [&](LONG y) {
+        const float dy = std::max(0.f, float(y) - cy);
         const float offset = radius - std::sqrt(std::max(0.f, radius * radius - dy * dy));
-        const LONG dx = std::max(0L, LONG(std::lround(offset)));
-        if (dx * 2 >= box.right - box.left) {
-            bands.rects[0].bottom = y;
-            break;
-        }
-        const LONG next = std::min(LONG(steps), (dx + quantum - 1) / quantum);
-        if (next != group) {
-            closeGroup(last);
-            group = next;
-            start = y;
-        }
-        last = dx;
+        return std::min((box.right - box.left - 1) / 2,
+                        std::max(0L, LONG(std::floor(offset + pad))));
+    };
+    // Limit the number of paired side surfaces at high DPI. A shared
+    // column always extends to the deepest row that needs its blur.
+    constexpr LONG steps = HostCompositionUnderlay::maxBands / 2;
+    const LONG quantum = std::max(1L, (rowInset(box.bottom - 1) + steps - 1) / steps);
+    LONG inset = 0;
+    for (LONG y = first; y < box.bottom; ++y) {
+        const LONG dx = rowInset(y);
+        if (dx - inset < quantum) continue;
+        bands.rects[bands.count++] = {box.left + inset, box.top, box.left + dx, y};
+        bands.rects[bands.count++] = {box.right - dx, box.top, box.right - inset, y};
+        inset = dx;
     }
-    closeGroup(last);
+    bands.rects[0].left += inset;
+    bands.rects[0].right -= inset;
     return bands;
 }
 

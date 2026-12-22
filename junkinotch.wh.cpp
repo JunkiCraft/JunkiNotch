@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.188
+// @version         3.9.0-rc.3-pro.189
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -13,7 +13,7 @@
 
 // ==WindhawkModReadme==
 /*
-# JunkiNotch 3.9.0-rc.3-pro.188
+# JunkiNotch 3.9.0-rc.3-pro.189
 
 Mod C++23 cho Explorer trên Windows 11 x64. Nhấn Ctrl+Alt+S để mở Settings. Tìm phím tắt trong Giới thiệu, Gemini trong Trợ lý và Google Calendar trong Việc cần làm → Lịch và công việc. Settings lưu tùy chỉnh trong kho dữ liệu của mod. Khi giá trị gốc trong Windhawk thay đổi, thiết lập mới được ưu tiên.
 
@@ -6035,8 +6035,8 @@ static HttpFetchResult HttpGetHttpsUtf8Ex(
 
     HttpFetchResult res = HttpFetchResult::NetworkUnavailable;
     if (pOpen && pConn && pReq && pSend && pRecv && pQryHdr && pRead && pClose) {
-        HINTERNET_WH hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.188 (Windhawk)", 4, nullptr, nullptr, 0);
-        if (!hSess) hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.188 (Windhawk)", 0, nullptr, nullptr, 0);
+        HINTERNET_WH hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.189 (Windhawk)", 4, nullptr, nullptr, 0);
+        if (!hSess) hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.189 (Windhawk)", 0, nullptr, nullptr, 0);
         if (hSess) {
             if(pTimeouts){
                 const int t=options.lookupTimeout;
@@ -11171,7 +11171,7 @@ struct JunkiNotchUiController {
     RECT frameMonitor{};
     float frameScale=1;
     ActivityId framePrimary=ActivityId::None;
-    std::vector<RECT> inputBands;
+    std::vector<RECT> inputBands, appliedInputBands;
     MaterialGeometry regionGeom{};
     int inputLastX = 0;
     int inputLastY = 0;
@@ -11849,6 +11849,10 @@ struct JunkiNotchUiController {
     float reversalTail=0.f,pageRate=1.f,rapidReturn=0.f,midReturn=0.f;
     // Only retime the settling phase. The initial braking impulse is unchanged.
     bool PageNeedsFrame() const { return pageStart!=0; }
+    bool PageFramePending() const {
+        return PageNeedsFrame() && frameTimer && animTimerHighFps &&
+               mode==JunkiNotchVisualMode::Expanded && expandedActivity==ActivityId::Media;
+    }
     float settleTrim=0.f;
     float PagePhase(float elapsedRatio){
         // Shift the entire tail earlier without rescaling it. Blend only in
@@ -16427,16 +16431,23 @@ static void SyncInteractiveWindowRegion(JunkiNotchUiController& ui, const Materi
         };
         if(ui.hasShownBubble)rounded(ui.shownBubble,9);
         if(ui.hasShownQuick)rounded(ui.shownQuick,10);
-        HRGN region=CreateRectRgn(0,0,0,0),row=CreateRectRgn(0,0,0,0);
-        bool ok=region && row && !ui.inputBands.empty();
-        for(const auto& band:ui.inputBands)if(!ok || !SetRectRgn(row,band.left,band.top,band.right,band.bottom) ||
-           CombineRgn(region,region,row,RGN_OR)==ERROR){ok=false;break;}
-        if(row)DeleteObject(row);
-        if(!ok || !SetWindowRgn(ui.inputHwnd,region,TRUE)){
-            if(region)DeleteObject(region);
-            HideInteractiveInputWindow(ui);return;
+        // Subpixel spring motion can yield identical pixel regions.
+        // Compare all scan bands before touching either native window.
+        if(!ui.rgnValid || ui.inputBands.size()!=ui.appliedInputBands.size() ||
+           !std::equal(ui.inputBands.begin(),ui.inputBands.end(),ui.appliedInputBands.begin(),
+                       [](const RECT& a,const RECT& b){return EqualRect(&a,&b)!=FALSE;})){
+            HRGN region=CreateRectRgn(0,0,0,0),row=CreateRectRgn(0,0,0,0);
+            bool ok=region && row && !ui.inputBands.empty();
+            for(const auto& band:ui.inputBands)if(!ok || !SetRectRgn(row,band.left,band.top,band.right,band.bottom) ||
+               CombineRgn(region,region,row,RGN_OR)==ERROR){ok=false;break;}
+            if(row)DeleteObject(row);
+            if(!ok || !SetWindowRgn(ui.inputHwnd,region,TRUE)){
+                if(region)DeleteObject(region);
+                HideInteractiveInputWindow(ui);return;
+            }
+            ui.inputRgnSerial++;
+            ui.appliedInputBands.swap(ui.inputBands);
         }
-        ui.inputRgnSerial++;
         ui.rgnValid=true;
         ui.regionGeom=geom;
         ui.rgnBubble=ui.hasShownBubble;
@@ -37504,7 +37515,9 @@ static bool ArmFrameTimer(JunkiNotchUiController& ui, int cadenceMode) {
         ui.animationOriginQpc = 0;
         due.QuadPart = -(cadenceMode == 1 ? 33LL : 200LL) * 10000LL;
     }
-    return SetWaitableTimer(ui.frameTimer, &due, 0, nullptr, nullptr, FALSE)!=FALSE;
+    if (SetWaitableTimer(ui.frameTimer, &due, 0, nullptr, nullptr, FALSE)) return true;
+    ui.animTimerHighFps = false;
+    return false;
 }
 
 // Three equal real poles. Keep acceleration as well as velocity continuous across frames.
@@ -38840,6 +38853,12 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
                 if (ui->mode == JunkiNotchVisualMode::Expanded && hr.id != HitId::None && hr.id != HitId::JunkiNotchBody) {
                     SetTimer(tHwnd, kTimerTooltipId, 420, nullptr);
                 }
+                // A page timer is already armed. Update hover and tooltip
+                // state now, but paint once at that deadline.
+                if(ui->PageFramePending()){
+                    ui->renderDirty=true;
+                    return 0;
+                }
                 if(ui->panelPage==2&&!ui->waterSettings)StepAllAnimations(*ui,true);
                 if (ui->mode == JunkiNotchVisualMode::Expanded || hadTip) {
                     ui->renderDirty = true;
@@ -39193,6 +39212,7 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
                 auto release=HitTestDip(*ui,GET_X_LPARAM(lParam)/ui->frameScale,GET_Y_LPARAM(lParam)/ui->frameScale);
                 if(release.id==HitId::PanelAction&&release.param==ui->pressedParam)HandleClickAction(*ui,release,0.f);
             }
+            const bool releasedPage = ui->pressedId==HitId::PanelPage;
             bool hadPressed = (ui->pressedId != HitId::None);
             ui->activeDragId = HitId::None;
             ui->pressedId = HitId::None;
@@ -39202,6 +39222,12 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
             if(!ui->mouseInside && !ui->pinned && ui->mode==JunkiNotchVisualMode::Expanded)
                 SetTimer(tHwnd,kTimerCollapseId,ui->LeaveDelay(GetSettingsCopy()),nullptr);
             if (hadPressed) {
+                // Navigation committed on button down. Never submit a second
+                // copy of the same pose on release between two page samples.
+                if(releasedPage && ui->PageFramePending()){
+                    ui->renderDirty=true;
+                    return 0;
+                }
                 if(ui->panelPage==2)StepAllAnimations(*ui,true);
                 ui->renderDirty = true;
                 RenderJunkiNotch(*ui, false);

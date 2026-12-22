@@ -1,5 +1,7 @@
 # JunkiNotch
 
+Khi chuyển trang liên tục, JunkiNotch gộp cập nhật rê và nhả chuột vào khung hình kế tiếp để tránh vẽ trùng.
+
 Morph+ giữ vị trí và vận tốc khi đổi hướng giữa chừng. Nội dung chuyển dần từ khung đang thấy, với hiệu ứng mờ nhẹ khi bật Motion blur (mặc định bật). Reduced Motion bỏ qua hiệu ứng.
 
 Animation của island theo tần số quét của màn hình đang hiển thị, kể cả khi chuyển màn hình. Khi nghỉ, island vẫn giảm nhịp cập nhật.
@@ -10,7 +12,7 @@ Khi bật Glass, thanh thu gọn dùng cùng độ mờ và sắc độ kính v�
 
 Mod Windhawk cho Windows 11 x64. JunkiNotch nằm ở cạnh trên màn hình để bạn điều khiển nhạc, theo dõi lời bài hát, quản lý công việc và mở nhanh các tiện ích.
 
-**Phiên bản thử nghiệm** · 3.9.0-rc.3-pro.188 · JunkiCraft
+**Phiên bản thử nghiệm** · 3.9.0-rc.3-pro.189 · JunkiCraft
 
 **Prayer** dùng giờ máy với vị trí Thời tiết hoặc giờ địa phương cho chín thành phố Indonesia. Mặc định là MWL. Auto dùng Kemenag RI cho danh sách Indonesia và MWL cho Thời tiết. Kết quả là ước tính theo [tham số AlAdhan](https://api.aladhan.com/v1/methods), hãy đối chiếu lịch địa phương. Có thể chỉnh từng giờ ±10 phút trong Settings (giữ các giá trị cũ vượt giới hạn cho đến khi bạn đưa về khoảng này), bật nhắc trước 10 phút, âm thanh và tạm dừng nhạc khi đến giờ. Tạm dừng chỉ áp dụng khi bật nhắc đúng giờ. Pro.176 yêu cầu Windows phát âm báo SystemAsterisk. Trong thử nghiệm trên Explorer, thông báo vẫn hiện và nhạc tạm dừng nhưng chuông có thể không phát.
 

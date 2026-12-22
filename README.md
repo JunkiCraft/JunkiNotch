@@ -1,10 +1,12 @@
 # JunkiNotch
 
+Trên Windows hỗ trợ làm mờ trực tiếp cửa sổ, Glass dùng lớp mờ của DWM để tránh nền đen khi HostBackdrop không trả màu. Độ mờ của lớp này do Windows điều khiển. Thanh thu gọn và bảng mở rộng vẫn dùng chung sắc độ kính.
+
 Khi bật Glass, thanh thu gọn dùng cùng độ mờ và sắc độ kính với bảng mở rộng. Mắt linh vật vẫn chuyển động trên nền kính. Tắt Glass để dùng lại nền xanh tím khi nghỉ.
 
 Mod Windhawk cho Windows 11 x64. JunkiNotch nằm ở cạnh trên màn hình để bạn điều khiển nhạc, theo dõi lời bài hát, quản lý công việc và mở nhanh các tiện ích.
 
-**Phiên bản thử nghiệm** · 3.9.0-rc.3-pro.179 · JunkiCraft
+**Phiên bản thử nghiệm** · 3.9.0-rc.3-pro.180 · JunkiCraft
 
 **Prayer** dùng giờ máy với vị trí Thời tiết hoặc giờ địa phương cho chín thành phố Indonesia. Mặc định là MWL. Auto dùng Kemenag RI cho danh sách Indonesia và MWL cho Thời tiết. Kết quả là ước tính theo [tham số AlAdhan](https://api.aladhan.com/v1/methods), hãy đối chiếu lịch địa phương. Có thể chỉnh từng giờ ±10 phút trong Settings (giữ các giá trị cũ vượt giới hạn cho đến khi bạn đưa về khoảng này), bật nhắc trước 10 phút, âm thanh và tạm dừng nhạc khi đến giờ. Tạm dừng chỉ áp dụng khi bật nhắc đúng giờ. Pro.176 yêu cầu Windows phát âm báo SystemAsterisk. Trong thử nghiệm trên Explorer, thông báo vẫn hiện và nhạc tạm dừng nhưng chuông có thể không phát.
 

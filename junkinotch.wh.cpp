@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.190
+// @version         3.9.0-rc.3-pro.191
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -13,7 +13,7 @@
 
 // ==WindhawkModReadme==
 /*
-# JunkiNotch 3.9.0-rc.3-pro.190
+# JunkiNotch 3.9.0-rc.3-pro.191
 
 Mod C++23 cho Explorer trên Windows 11 x64. Nhấn Ctrl+Alt+S để mở Settings. Tìm phím tắt trong Giới thiệu, Gemini trong Trợ lý và Google Calendar trong Việc cần làm → Lịch và công việc. Settings lưu tùy chỉnh trong kho dữ liệu của mod. Khi giá trị gốc trong Windhawk thay đổi, thiết lập mới được ưu tiên.
 
@@ -6035,8 +6035,8 @@ static HttpFetchResult HttpGetHttpsUtf8Ex(
 
     HttpFetchResult res = HttpFetchResult::NetworkUnavailable;
     if (pOpen && pConn && pReq && pSend && pRecv && pQryHdr && pRead && pClose) {
-        HINTERNET_WH hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.190 (Windhawk)", 4, nullptr, nullptr, 0);
-        if (!hSess) hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.190 (Windhawk)", 0, nullptr, nullptr, 0);
+        HINTERNET_WH hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.191 (Windhawk)", 4, nullptr, nullptr, 0);
+        if (!hSess) hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.191 (Windhawk)", 0, nullptr, nullptr, 0);
         if (hSess) {
             if(pTimeouts){
                 const int t=options.lookupTimeout;
@@ -16389,6 +16389,28 @@ static void HideInteractiveInputWindow(JunkiNotchUiController& ui) {
     }
 }
 
+// The body scan already emits ordered non-overlapping RECTs. Submit
+// them in one GDI call. SetWindowRgn takes ownership only on success.
+static HRGN CreateBodyRegion(const std::vector<RECT>& bands){
+    struct Packet { RGNDATAHEADER header; RECT rows[256]; };
+    if(bands.empty() || bands.size()>256)return nullptr;
+    Packet packet;
+    auto& h=packet.header;
+    h.dwSize=sizeof(h);
+    h.iType=RDH_RECTANGLES;
+    h.nCount=static_cast<DWORD>(bands.size());
+    h.nRgnSize=h.nCount*sizeof(RECT);
+    h.rcBound=bands.front();
+    h.rcBound.bottom=bands.back().bottom;
+    for(size_t i=0;i<bands.size();++i){
+        const auto& band=bands[i];
+        h.rcBound.left=std::min(h.rcBound.left,band.left);
+        h.rcBound.right=std::max(h.rcBound.right,band.right);
+        packet.rows[i]=band;
+    }
+    return ExtCreateRegion(nullptr,h.dwSize+h.nRgnSize,reinterpret_cast<const RGNDATA*>(&packet));
+}
+
 static void SyncInteractiveWindowRegion(JunkiNotchUiController& ui, const MaterialGeometry& geom) {
     if (!ui.hwnd || !ui.inputHwnd || !IsWindow(ui.inputHwnd)) return;
     const bool isFullBody = (geom.w >= 12.0f && geom.h >= 12.0f);
@@ -16404,11 +16426,20 @@ static void SyncInteractiveWindowRegion(JunkiNotchUiController& ui, const Materi
     const float s=std::max(.5f,ui.frameScale);
     // Each surface is horizontally convex. Find its two edges per scanline,
     // merge equal rows and union only disjoint surfaces, never their bounding box.
-    auto append=[&](auto contains,float cx,float top,float bottom){
+    auto append=[&](auto contains,float cx,float top,float bottom,bool straight=false){
         int mid=ClampVal(int(cx*s),0,ui.canvasPxW-1);
         size_t begin=ui.inputBands.size();
         for(int y=std::max(0,int(std::floor(top*s)));y<std::min(ui.canvasPxH,int(std::ceil(bottom*s)));++y){
-            auto in=[&](int x){return contains((x+.5f)/s,(y+.5f)/s);};
+            // Between the shoulders and bottom arcs every row has exactly
+            // the same hit interval. Keep the pixel-centre tests at both ends.
+            const float py=(y+.5f)/s;
+            if(straight && ui.inputBands.size()>begin &&
+               (y-.5f)/s>=top+geom.earR && py<bottom-geom.botR &&
+               ui.inputBands.back().bottom==y){
+                ++ui.inputBands.back().bottom;
+                continue;
+            }
+            auto in=[&](int x){return contains((x+.5f)/s,py);};
             if(!in(mid))continue;
             int lo=-1,hi=mid;
             while(hi-lo>1){int k=(lo+hi)/2;if(in(k))hi=k;else lo=k;}
@@ -16426,7 +16457,8 @@ static void SyncInteractiveWindowRegion(JunkiNotchUiController& ui, const Materi
        old.botR!=geom.botR || old.earR!=geom.earR || old.dpiScale!=s || old.isFlushNotch!=geom.isFlushNotch ||
        ui.hasShownBubble || ui.hasShownQuick || ui.rgnBubble || ui.rgnHasQuick){
         ui.inputBands.clear();
-        append([&](float x,float y){return OnJunkiNotchBody(geom,x,y);},geom.cx,geom.topY,isFullBody?geom.bottom:geom.topY+4);
+        append([&](float x,float y){return OnJunkiNotchBody(geom,x,y);},geom.cx,geom.topY,
+               isFullBody?geom.bottom:geom.topY+4,isFullBody && geom.isFlushNotch && geom.earR>.5f);
         auto rounded=[&](D2D1_RECT_F r,float rad){
             append([&](float x,float y){return InRoundSurface(r,x,y,rad);},(r.left+r.right)*.5f,r.top,r.bottom);
         };
@@ -16437,12 +16469,21 @@ static void SyncInteractiveWindowRegion(JunkiNotchUiController& ui, const Materi
         if(!ui.rgnValid || ui.inputBands.size()!=ui.appliedInputBands.size() ||
            !std::equal(ui.inputBands.begin(),ui.inputBands.end(),ui.appliedInputBands.begin(),
                        [](const RECT& a,const RECT& b){return EqualRect(&a,&b)!=FALSE;})){
-            HRGN region=CreateRectRgn(0,0,0,0),row=CreateRectRgn(0,0,0,0);
-            bool ok=region && row && !ui.inputBands.empty();
-            for(const auto& band:ui.inputBands)if(!ok || !SetRectRgn(row,band.left,band.top,band.right,band.bottom) ||
-               CombineRgn(region,region,row,RGN_OR)==ERROR){ok=false;break;}
-            if(row)DeleteObject(row);
-            if(!ok || !SetWindowRgn(ui.inputHwnd,region,TRUE)){
+            HRGN region=nullptr;
+            if(!ui.hasShownBubble && !ui.hasShownQuick)
+                region=CreateBodyRegion(ui.inputBands);
+            if(!region){
+                // Disjoint auxiliary surfaces can overlap in Y. Keep the
+                // general union path for those and for allocation failures.
+                region=CreateRectRgn(0,0,0,0);
+                HRGN row=CreateRectRgn(0,0,0,0);
+                bool ok=region && row && !ui.inputBands.empty();
+                for(const auto& band:ui.inputBands)if(!ok || !SetRectRgn(row,band.left,band.top,band.right,band.bottom) ||
+                   CombineRgn(region,region,row,RGN_OR)==ERROR){ok=false;break;}
+                if(row)DeleteObject(row);
+                if(!ok && region){DeleteObject(region);region=nullptr;}
+            }
+            if(!region || !SetWindowRgn(ui.inputHwnd,region,TRUE)){
                 if(region)DeleteObject(region);
                 HideInteractiveInputWindow(ui);return;
             }
@@ -29950,6 +29991,97 @@ static void DrawUtility(UiDrawCtx& c,float l,float t,const HwState& hw,float sli
     }
     c.mc.brAccent->SetColor(original);
 }
+// Both passes operate in place. Keep the original neighbours in registers
+// and apply the same integer weights and truncation to all four BGRA lanes.
+static void BlurMovingContent(uint32_t* pixels,int width,int x0,int x1,int y0,int y1,
+                              float vStrength,float hStrength,bool closing,float scale){
+    if(x1<=x0 || y1<=y0)return;
+    auto one=[](uint32_t prev,uint32_t mid,uint32_t next,unsigned weight){
+        constexpr uint32_t mask=0x00ff00ffu;
+        auto pair=[&](uint32_t a,uint32_t b,uint32_t c){
+            return ((((a&mask)+(c&mask))*weight+(b&mask)*(256-2*weight))>>8)&mask;
+        };
+        return pair(prev,mid,next)|(pair(prev>>8,mid>>8,next>>8)<<8);
+    };
+    auto load=[](const uint32_t* p){return _mm_loadu_si128(reinterpret_cast<const __m128i*>(p));};
+    auto four=[](uint32_t* p,__m128i a,__m128i b,__m128i c,unsigned weight){
+        // The weighted sum is at most 255*256, so 16-bit lanes suffice.
+        const auto zero=_mm_setzero_si128();
+        const auto edge=_mm_set1_epi16(short(weight)),center=_mm_set1_epi16(short(256-2*weight));
+        auto half=[&](__m128i l,__m128i m,__m128i r){
+            return _mm_srli_epi16(_mm_add_epi16(_mm_mullo_epi16(_mm_add_epi16(l,r),edge),
+                                               _mm_mullo_epi16(m,center)),8);
+        };
+        auto lo=half(_mm_unpacklo_epi8(a,zero),_mm_unpacklo_epi8(b,zero),_mm_unpacklo_epi8(c,zero));
+        auto hi=half(_mm_unpackhi_epi8(a,zero),_mm_unpackhi_epi8(b,zero),_mm_unpackhi_epi8(c,zero));
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(p),_mm_packus_epi16(lo,hi));
+    };
+    if(vStrength>.01f){
+        // Beyond the 21-pixel taper, four adjacent columns share weights.
+        unsigned weights[2][22];
+        for(int k=0;k<2;++k)for(int d=0;d<=21;++d){
+            const float rim=1.f-ClampVal((d-3.f)/18.f,0.f,1.f);
+            const float interior=k?.10f:.22f;
+            weights[k][d]=unsigned(vStrength*(interior+(1.f-interior)*rim)*95.f);
+        }
+        auto inner=[&](int x){return closing&&x>x0+32.f*scale&&x<x1-32.f*scale;};
+        for(int x=x0;x<x1;){
+            auto* p=pixels+y0*width+x;
+            const int dx=std::min(x-x0,x1-x);
+            const bool thin=inner(x);
+            if(x-x0>=21 && x+3<=x1-21 && thin==inner(x+3) &&
+               (thin || !closing || x+3<=x0+32.f*scale || x>=x1-32.f*scale)){
+                auto a=load(p-width),b=load(p);
+                for(int y=y0;y<y1;++y,p+=width){
+                    auto c=load(p+width);
+                    const int d=std::min({y-y0,y1-y,21});
+                    const bool k=thin&&y-y0>18.f*scale&&y-y0<94.f*scale;
+                    four(p,a,b,c,weights[k][d]);
+                    a=b;b=c;
+                }
+                x+=4;
+            }else{
+                uint32_t prev=p[-width];
+                for(int y=y0;y<y1;++y,p+=width){
+                    const int d=std::min({dx,y-y0,y1-y,21});
+                    const bool k=thin&&y-y0>18.f*scale&&y-y0<94.f*scale;
+                    const auto mid=*p;
+                    *p=one(prev,mid,p[width],weights[k][d]);prev=mid;
+                }
+                ++x;
+            }
+        }
+    }
+    if(hStrength>.01f){
+        unsigned weights[24];
+        for(int d=0;d<=23;++d){
+            const float rim=1.f-ClampVal((d-3.f)/20.f,0.f,1.f);
+            weights[d]=unsigned(hStrength*(.32f+.68f*rim)*99.f);
+        }
+        for(int y=y0;y<y1;++y){
+            auto* row=pixels+y*width;
+            const int dy=std::min({y-y0,y1-y,23});
+            int x=x0;
+            uint32_t prev=row[x-1];
+            auto scalar=[&]{
+                const uint32_t mid=row[x];
+                row[x]=one(prev,mid,row[x+1],weights[std::min({dy,x-x0,x1-x})]);
+                prev=mid;++x;
+            };
+            while(x<x1 && x-x0<dy)scalar();
+            auto carry=_mm_cvtsi32_si128(int(prev));
+            for(;x+3<x1 && x+3<=x1-dy;x+=4){
+                auto b=load(row+x);
+                const auto a=_mm_or_si128(carry,_mm_slli_si128(b,4));
+                four(row+x,a,b,load(row+x+1),weights[dy]);
+                carry=_mm_srli_si128(b,12);
+            }
+            prev=uint32_t(_mm_cvtsi128_si32(carry));
+            while(x<x1)scalar();
+        }
+    }
+}
+
 static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = true,
                          const JunkiNotchPreviewFrame* preview = nullptr) {
     ModSettings cfg = preview ? preview->settings : ResolveEffectiveSettings(ui, GetSettingsCopy());
@@ -33259,43 +33391,7 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
         const int y0=std::clamp(int((topY+(pageDual?37.f:24.f))*scale),1,height-2);
         const int y1=std::clamp(int((bottom-margin)*scale),1,height-2);
         auto* pixels=static_cast<uint32_t*>(ui.dibBits);
-        if(vStrength>0.01f){
-            for(int x=x0;x<x1;++x){
-                uint32_t previous=pixels[(y0-1)*width+x];
-                for(int y=y0;y<y1;++y){
-                    const float edgeDist=std::min({y-y0,y1-y,x-x0,x1-x});
-                    const float rim=1.f-ClampVal((edgeDist-3.f)/18.f,0.f,1.f);
-                    const float interior=closing&&y-y0>18.f*ui.frameScale&&y-y0<94.f*ui.frameScale&&x>x0+32.f*ui.frameScale&&x<x1-32.f*ui.frameScale?.10f:.22f;
-                    const float blurMask=interior+(1.f-interior)*rim;
-                    const unsigned weight=unsigned(vStrength*blurMask*95.f);
-                    const int index=y*width+x;
-                    const uint32_t center=pixels[index],below=pixels[index+width];
-                    uint32_t result=0;
-                    for(unsigned shift=0;shift<32;shift+=8)
-                        result|=((((center>>shift)&255)*(256-2*weight)+(((previous>>shift)&255)+((below>>shift)&255))*weight)>>8)<<shift;
-                    pixels[index]=result;
-                    previous=center;
-                }
-            }
-        }
-        if(hStrength>0.01f){
-            for(int y=y0;y<y1;++y){
-                uint32_t previous=pixels[y*width+(x0-1)];
-                for(int x=x0;x<x1;++x){
-                    const float edgeDist=std::min({y-y0,y1-y,x-x0,x1-x});
-                    const float rim=1.f-ClampVal((edgeDist-3.f)/20.f,0.f,1.f);
-                    const float blurMask=.32f+.68f*rim;
-                    const unsigned weight=unsigned(hStrength*blurMask*99.f);
-                    const int index=y*width+x;
-                    const uint32_t center=pixels[index],next=pixels[index+1];
-                    uint32_t result=0;
-                    for(unsigned shift=0;shift<32;shift+=8)
-                        result|=((((center>>shift)&255)*(256-2*weight)+(((previous>>shift)&255)+((next>>shift)&255))*weight)>>8)<<shift;
-                    pixels[index]=result;
-                    previous=center;
-                }
-            }
-        }
+        BlurMovingContent(pixels,width,x0,x1,y0,y1,vStrength,hStrength,closing,ui.frameScale);
     }
 
     morph.blend(static_cast<uint32_t*>(ui.dibBits),ui.canvasPxW,ui.canvasPxH,

@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.180
+// @version         3.9.0-rc.3-pro.181
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -13,11 +13,12 @@
 
 // ==WindhawkModReadme==
 /*
-# JunkiNotch 3.9.0-rc.3-pro.180
+# JunkiNotch 3.9.0-rc.3-pro.181
 
 Mod C++23 cho Explorer trên Windows 11 x64. Nhấn Ctrl+Alt+S để mở Settings. Tìm phím tắt trong Giới thiệu, Gemini trong Trợ lý và Google Calendar trong Việc cần làm → Lịch và công việc. Settings lưu tùy chỉnh trong kho dữ liệu của mod. Khi giá trị gốc trong Windhawk thay đổi, thiết lập mới được ưu tiên.
 
 - Rê vào dãy chấm ở đáy bảng để hiện Music, Pomodoro, Water, Shelf, To-do, Prayer, Today và Widgets. Lăn trên dock hoặc vùng trống để chuyển trang. Bánh răng mở Settings. Ask và Translate nằm trong Widgets khi bật Assistant. Prayer dùng giờ máy với Weather hoặc múi giờ của thành phố Indonesia. Chọn phương pháp tính và chỉnh riêng từng giờ trong Settings → Prayer. Mặc định là MWL. Giờ hiển thị là ước tính. Dùng ‹ › dưới mỗi thẻ để chọn một trong chín widget. Bấm thẻ để mở trang. Today hiển thị thông báo trong ngày, lịch tuần và việc chưa hoàn tất.
+- Glass ôm theo hai góc dưới khi thanh thu gọn, mở rộng hoặc đang đổi kích thước.
 - Trên Windows hỗ trợ làm mờ trực tiếp cửa sổ, Glass dùng lớp mờ của DWM để tránh nền đen khi HostBackdrop không trả màu. Độ mờ của lớp này do Windows điều khiển. Thanh thu gọn và bảng mở rộng vẫn dùng chung sắc độ kính.
 - Khi bật Glass, thanh thu gọn dùng cùng độ mờ và sắc độ kính với bảng mở rộng. Mắt linh vật vẫn chuyển động trên nền kính. Tắt Glass để dùng lại nền xanh tím khi nghỉ.
 - Pro.176 tách hiển thị ngày giờ khỏi định dạng 24 giờ. Xem Màn hình → Đồng hồ, pin và linh vật để đổi định dạng. Mục Nước → Đặt lại cần xác nhận lần hai. Bạn có thể cuộn từng thẻ trong danh sách Today bằng con lăn hoặc bàn di chuột. Thông báo có dải kính chuyển từ xanh lá sang xanh dương dưới thông báo ứng dụng khi thanh thu gọn dùng giao diện tối. Khi bật xem trước, thanh gom thông báo ứng dụng trong 1,6 giây cho thẻ đơn hoặc 1,15 giây sau thẻ cuối của chuỗi, tối đa 2,2 giây từ thẻ đầu. Today hiển thị biểu tượng 22 px và tên ứng dụng khi kết nối Bridge 1.0.169.0 và bật xem trước. Bấm thông báo ứng dụng giữ nguyên danh sách. Lời nhắc nội bộ mở chi tiết. Chọn **+N khác** để xem tiếp hoặc **Xóa** để gỡ lịch sử hôm nay trong JunkiNotch. Lịch tuần chỉ hiển thị ngày. Bấm thẻ công việc để mở To-do. Trong Settings → Notifications có thể bật Today, lịch sử, xem trước và chọn ngày đầu tuần riêng cho Today (mặc định thứ Hai). Tiêu đề, tên và logo ứng dụng chỉ giữ trong bộ nhớ khi bật xem trước.
@@ -6038,8 +6039,8 @@ static HttpFetchResult HttpGetHttpsUtf8Ex(
 
     HttpFetchResult res = HttpFetchResult::NetworkUnavailable;
     if (pOpen && pConn && pReq && pSend && pRecv && pQryHdr && pRead && pClose) {
-        HINTERNET_WH hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.180 (Windhawk)", 4, nullptr, nullptr, 0);
-        if (!hSess) hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.180 (Windhawk)", 0, nullptr, nullptr, 0);
+        HINTERNET_WH hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.181 (Windhawk)", 4, nullptr, nullptr, 0);
+        if (!hSess) hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.181 (Windhawk)", 0, nullptr, nullptr, 0);
         if (hSess) {
             if(pTimeouts){
                 const int t=options.lookupTimeout;
@@ -10209,6 +10210,11 @@ struct JunkiNotchSaturationEffectDef : winrt::implements<
 };
 
 struct HostCompositionUnderlay {
+    static constexpr size_t maxBands = 12;
+    std::array<HWND, maxBands> bands{};
+    size_t shownBands = 0;
+    float lastRadius = -1.f;
+    float lastBottom = -1.f;
     bool windowBlur = false;
     bool glassRequested = false;
     HWND underlayHwnd = nullptr;
@@ -13088,6 +13094,8 @@ static void RefreshOpenWindows(JunkiNotchUiController& ui, const ModSettings& cf
         auto* c = reinterpret_cast<EnumCtx*>(lParam);
         if (!c || c->list->size() >= 36) return FALSE;
         if (hwnd == c->ui->hwnd || hwnd == c->ui->hostComp.underlayHwnd) return TRUE;
+    const auto& bands = c->ui->hostComp.bands;
+    if (std::find(bands.begin(), bands.end(), hwnd) != bands.end()) return TRUE;
         if (!IsWindowVisible(hwnd)) return TRUE;
 
         LONG_PTR exStyle = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
@@ -18814,6 +18822,9 @@ static LRESULT CALLBACK HostUnderlayWndProc(HWND hwnd, UINT msg, WPARAM wParam, 
 
 static void HideHostCompositionUnderlay(JunkiNotchUiController& ui) {
     HostCompositionUnderlay& hc = ui.hostComp;
+    for (size_t i = 0; i < hc.shownBands; ++i)
+        ShowWindow(hc.bands[i], SW_HIDE);
+    hc.shownBands = 0;
     if (hc.underlayHwnd && IsWindow(hc.underlayHwnd) && hc.visible) {
         ShowWindow(hc.underlayHwnd, SW_HIDE);
         hc.visible = false;
@@ -18848,6 +18859,10 @@ static void DestroyHostCompositionUnderlay(JunkiNotchUiController& ui) {
     hc.clipGeoKey = 0;
     hc.appliedSigma = -1.0f;
     hc.appliedSaturation = -1.0f;
+    for (auto& part : hc.bands) {
+        if (part) DestroyWindow(part);
+        part = nullptr;
+    }
     hc.windowBlur = hc.glassRequested = false;
     hc.mirroredHwnd = nullptr;
     hc.mirroredRgnSerial = 0;
@@ -18909,6 +18924,80 @@ static bool TryWindowBlur(HWND hwnd) {
     Attribute attr{19, &blur, sizeof(blur)}; // WCA_ACCENT_POLICY
     return hwnd && set && set(hwnd, &attr);
 }
+
+// DWM accent blur ignores the window region. Approximate just the two
+// bottom arcs with disjoint rectangles, leaving the flat body in one HWND.
+struct GlassBands {
+    std::array<RECT, 1 + HostCompositionUnderlay::maxBands> rects{};
+    size_t count = 0;
+};
+
+static GlassBands BottomGlassBands(const MaterialGeometry& g) {
+    const RECT box = GlassWindowBounds(g);
+    const float scale = std::max(.5f, g.dpiScale);
+    const float radius = std::min({g.botR * scale, (box.right - box.left) * .5f,
+                                   (box.bottom - box.top) * .5f});
+    const float cy = g.bottom * scale - radius;
+    const LONG first = std::clamp(LONG(std::floor(cy)), box.top + 1, box.bottom);
+    GlassBands bands;
+    bands.rects[0] = {box.left, box.top, box.right, first};
+    bands.count = 1;
+    // Quantize the inset at high DPI to bound the number of compositor
+    // surfaces. Use the narrowest row in a group so blur never protrudes.
+    const LONG quantum = std::max(1L, LONG(std::ceil(radius / HostCompositionUnderlay::maxBands)));
+    LONG group = 0;
+    for (LONG y = first; y < box.bottom; ++y) {
+        const float dy = std::max(0.f, y + .5f - cy);
+        const float inset = radius - std::sqrt(std::max(0.f, radius * radius - dy * dy));
+        const LONG dx = std::max(0L, LONG(std::lround(inset)));
+        const LONG next = (dx + quantum - 1) / quantum;
+        if (dx * 2 >= box.right - box.left) break;
+        if (next != group && bands.count < bands.rects.size()) {
+            group = next;
+            ++bands.count;
+        }
+        auto& band = bands.rects[bands.count - 1];
+        if (!band.bottom) band.top = y;
+        band.left = box.left + dx;
+        band.right = box.right - dx;
+        band.bottom = y + 1;
+    }
+    return bands;
+}
+
+static bool PositionGlassBands(HostCompositionUnderlay& hc, HWND overlay,
+                               const GlassBands& bands, int x, int y) {
+    for (size_t i = 1; i < bands.count; ++i) {
+        HWND& part = hc.bands[i - 1];
+        if (part) continue;
+        part = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST | WS_EX_TOOLWINDOW |
+                               WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
+                               kHostUnderlayClassName, L"", WS_POPUP, 0, 0, 1, 1,
+                               nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+        if (!part || !TryWindowBlur(part)) {
+            if (part) DestroyWindow(part);
+            part = nullptr;
+            return false;
+        }
+    }
+    const size_t total = std::max(hc.shownBands + 1, bands.count);
+    HDWP batch = BeginDeferWindowPos(int(total));
+    HWND after = overlay;
+    for (size_t i = 0; batch && i < total; ++i) {
+        const HWND window = i ? hc.bands[i - 1] : hc.underlayHwnd;
+        const RECT& r = bands.rects[i];
+        const UINT show = i < bands.count ? SWP_SHOWWINDOW :
+            SWP_HIDEWINDOW | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER;
+        batch = DeferWindowPos(batch, window, after, x + r.left, y + r.top,
+                               r.right - r.left, r.bottom - r.top,
+                               SWP_NOACTIVATE | SWP_NOOWNERZORDER | show);
+        after = window;
+    }
+    if (!batch || !EndDeferWindowPos(batch)) return false;
+    hc.shownBands = bands.count - 1;
+    return true;
+}
+
 
 static bool EnsureHostCompositionUnderlay(
     JunkiNotchUiController& ui, const MaterialGeometry& geom, ID2D1Geometry* bodyGeo,
@@ -19118,12 +19207,23 @@ static bool EnsureHostCompositionUnderlay(
         const int width = area.right - area.left, height = area.bottom - area.top;
         if (!hc.visible || hc.lastX != x || hc.lastY != y ||
             hc.lastW != width || hc.lastH != height ||
-            GetWindow(ui.hwnd, GW_HWNDNEXT) != hc.underlayHwnd) {
-            if (!SetWindowPos(hc.underlayHwnd, ui.hwnd, x, y, width, height,
-                              SWP_NOACTIVATE | SWP_SHOWWINDOW)) {
-                HideHostCompositionUnderlay(ui);
-                return false;
+            (hc.windowBlur && (hc.lastRadius != geom.botR * geom.dpiScale ||
+                               hc.lastBottom != geom.bottom * geom.dpiScale)) ||
+            GetWindow(ui.hwnd, GW_HWNDNEXT) != hc.underlayHwnd ||
+            (hc.shownBands && GetWindow(hc.underlayHwnd, GW_HWNDNEXT) != hc.bands[0])) {
+            bool placed = false;
+            if (hc.windowBlur) {
+                placed = PositionGlassBands(hc, ui.hwnd, BottomGlassBands(geom),
+                                            ui.lastWinX, ui.lastWinY);
             }
+            if (!placed) {
+                // A failed allocation must not leave a partial stack on screen.
+                if (hc.windowBlur) HideHostCompositionUnderlay(ui);
+                if (!SetWindowPos(hc.underlayHwnd, ui.hwnd, x, y, width, height,
+                                  SWP_NOACTIVATE | SWP_SHOWWINDOW)) return false;
+            }
+            hc.lastRadius = geom.botR * geom.dpiScale;
+            hc.lastBottom = geom.bottom * geom.dpiScale;
             hc.lastX = x;
             hc.lastY = y;
             hc.lastW = width;

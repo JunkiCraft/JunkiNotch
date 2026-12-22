@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.186
+// @version         3.9.0-rc.3-pro.187
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -13,7 +13,7 @@
 
 // ==WindhawkModReadme==
 /*
-# JunkiNotch 3.9.0-rc.3-pro.186
+# JunkiNotch 3.9.0-rc.3-pro.187
 
 Mod C++23 cho Explorer trên Windows 11 x64. Nhấn Ctrl+Alt+S để mở Settings. Tìm phím tắt trong Giới thiệu, Gemini trong Trợ lý và Google Calendar trong Việc cần làm → Lịch và công việc. Settings lưu tùy chỉnh trong kho dữ liệu của mod. Khi giá trị gốc trong Windhawk thay đổi, thiết lập mới được ưu tiên.
 
@@ -1432,7 +1432,6 @@ enum class LyricsSourceMode { LocalOnly = 0, LrclibAndLocal = 1 };
 enum class CompactLyricsPriority { YieldCritical = 0, Auto = 1, AlwaysWithMedia = 2 };
 
 struct EffectivePerformance {
-    int targetFrameMs = 8;
     int dxgiActiveMinMs = 32;
     int dxgiIdleMinMs = 70;
     int optScaleDiv = 2;
@@ -4479,7 +4478,7 @@ static ModSettings GetSettingsCopy() {
     return g_settings;
 }
 
-static EffectivePerformance ResolveEffectivePerformance(const ModSettings& cfg, const HwState& hw, int monitorFrameMs) {
+static EffectivePerformance ResolveEffectivePerformance(const ModSettings& cfg, const HwState& hw) {
     (void)hw;
     PerformanceProfile p = cfg.perfProfile;
     // Visual Fidelity First: Auto keeps full Quality rendering without silent battery downgrades.
@@ -4489,14 +4488,12 @@ static EffectivePerformance ResolveEffectivePerformance(const ModSettings& cfg, 
     EffectivePerformance ep;
     switch (p) {
         case PerformanceProfile::Quality:
-            ep.targetFrameMs = ClampVal(monitorFrameMs, 8, 16);
             ep.dxgiActiveMinMs = 32;
             ep.dxgiIdleMinMs = 70;
             ep.optScaleDiv = 1;
             ep.acrylicDownscale = 2;
             break;
         case PerformanceProfile::Balanced:
-            ep.targetFrameMs = std::max(monitorFrameMs, 16); // <= 60Hz animation pacing
             ep.dxgiActiveMinMs = 45;
             ep.dxgiIdleMinMs = 100;
             ep.optScaleDiv = 2;
@@ -4504,7 +4501,6 @@ static EffectivePerformance ResolveEffectivePerformance(const ModSettings& cfg, 
             break;
         case PerformanceProfile::Performance:
         default:
-            ep.targetFrameMs = 16;
             ep.dxgiActiveMinMs = 80;
             ep.dxgiIdleMinMs = 180;
             ep.optScaleDiv = 2;
@@ -6039,8 +6035,8 @@ static HttpFetchResult HttpGetHttpsUtf8Ex(
 
     HttpFetchResult res = HttpFetchResult::NetworkUnavailable;
     if (pOpen && pConn && pReq && pSend && pRecv && pQryHdr && pRead && pClose) {
-        HINTERNET_WH hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.186 (Windhawk)", 4, nullptr, nullptr, 0);
-        if (!hSess) hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.186 (Windhawk)", 0, nullptr, nullptr, 0);
+        HINTERNET_WH hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.187 (Windhawk)", 4, nullptr, nullptr, 0);
+        if (!hSess) hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.187 (Windhawk)", 0, nullptr, nullptr, 0);
         if (hSess) {
             if(pTimeouts){
                 const int t=options.lookupTimeout;
@@ -11228,8 +11224,8 @@ struct JunkiNotchUiController {
     bool hiddenByFullscreen = false;
     bool animTimerHighFps = false;
     ULONGLONG lastFullscreenCheckMs = 0;
-    int monitorFrameMs = 8;
-    int targetFrameMs = 8;
+    DWORD monitorHz = 60;
+    LONGLONG animationOriginQpc = 0;
     HANDLE frameTimer = nullptr;
     LARGE_INTEGER qpcFreq{};
     LARGE_INTEGER lastFrameQpc{};
@@ -12214,6 +12210,10 @@ static bool EnsureRenderSurface(JunkiNotchUiController& ui, const ModSettings& c
         ui.matCache.wallpaperMetaDirty = true;
     }
     ui.hMon = nextMon;
+    // Re-evaluate after monitor, display mode or DPI changes. Do not inherit
+    // the previous display's rate when Windows reports an unknown mode.
+    ui.monitorHz = 60;
+    ui.animationOriginQpc = 0;
     MONITORINFOEXW mi{};
     mi.cbSize = sizeof(mi);
     if (ui.studioSample) {
@@ -12222,9 +12222,8 @@ static bool EnsureRenderSurface(JunkiNotchUiController& ui, const ModSettings& c
         ui.monRect = mi.rcMonitor;
         DEVMODEW dm{};
         dm.dmSize = sizeof(dm);
-        if (EnumDisplaySettingsW(mi.szDevice, ENUM_CURRENT_SETTINGS, &dm) && dm.dmDisplayFrequency >= 30) {
-            ui.monitorFrameMs = ClampVal(static_cast<int>(1000 / dm.dmDisplayFrequency), 8, 16);
-            ui.targetFrameMs = ui.monitorFrameMs;
+        if (EnumDisplaySettingsW(mi.szDevice, ENUM_CURRENT_SETTINGS, &dm) && dm.dmDisplayFrequency > 1) {
+            ui.monitorHz = dm.dmDisplayFrequency;
         }
     } else {
         ui.monRect = RECT{0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)};
@@ -37329,33 +37328,35 @@ static void SyncCameraActivation(JunkiNotchUiController& ui, const ModSettings& 
 // UI Window Procedure & Thread
 // ============================================================================
 
-// The page is sampled at frameStart. Keep its next sample on the same
-// timeline even when composition or an input-driven repaint takes extra time.
-static LONGLONG PageFrameWait100ns(int ms, LONGLONG frequency, LONGLONG origin,
-                                   LONGLONG frameStart, LONGLONG finished) {
-    const LONGLONG period = ms * 10000LL;
-    if (frequency <= 0 || origin <= 0 || frameStart < origin || finished < frameStart)
-        return period;
-    const double ticksPerFrame = frequency * (ms / 1000.0);
-    const double index = std::floor((frameStart - origin) / ticksPerFrame + .5);
-    const double remaining = (index + 1.0) * ticksPerFrame - (finished - origin);
-    // Never spin or replay missed frames. Limit the interval after a forced repaint.
-    return ClampVal(static_cast<LONGLONG>(remaining * 1.0e7 / frequency + .5),
-                    10000LL, period);
+// Schedule samples on the monitor's timeline, independent of draw cost.
+// Only the final relative wait is rounded to the timer's 100 ns units.
+static LONGLONG AnimationWait100ns(DWORD hz, LONGLONG frequency, LONGLONG origin,
+                                    LONGLONG frameStart, LONGLONG now) {
+    const double period = 1.0e7 / (hz > 1 ? hz : 60);
+    double wait = period;
+    if (frequency > 0 && origin > 0 && frameStart >= origin && now >= frameStart) {
+        const double units = 1.0e7 / frequency;
+        const double index = std::floor((frameStart - origin) * units / period + .5);
+        wait = (index + 1.) * period - (now - origin) * units;
+    }
+    // A late frame must not cause a busy loop or a queue of missed frames.
+    return static_cast<LONGLONG>(std::max(10000., std::min(wait, period)) + .5);
 }
 
 static bool ArmFrameTimer(JunkiNotchUiController& ui, int cadenceMode) {
-    // cadenceMode: 0 = idle (200ms), 1 = active backdrop (~33ms), 2 = highFps animation (targetFrameMs)
     if (!ui.frameTimer) return false;
-    int ms = (cadenceMode >= 2) ? ui.targetFrameMs : (cadenceMode == 1 ? 33 : 200);
-    ui.animTimerHighFps = (cadenceMode >= 2);
+    ui.animTimerHighFps = cadenceMode >= 2;
     LARGE_INTEGER due{};
-    due.QuadPart = -static_cast<LONGLONG>(ms) * 10000LL;
-    if (cadenceMode >= 2 && ui.PageNeedsFrame() && !ui.flow.transitioning && !ui.flow.quickOpen) {
-        LARGE_INTEGER finished{};
-        if (QueryPerformanceCounter(&finished))
-            due.QuadPart = -PageFrameWait100ns(ms, ui.qpcFreq.QuadPart, ui.pageStartQpc.QuadPart,
-                                              ui.lastFrameQpc.QuadPart, finished.QuadPart);
+    if (ui.animTimerHighFps) {
+        const auto start = ui.lastFrameQpc.QuadPart;
+        if (!ui.animationOriginQpc) ui.animationOriginQpc = start;
+        LARGE_INTEGER now{};
+        QueryPerformanceCounter(&now);
+        due.QuadPart = -AnimationWait100ns(ui.monitorHz, ui.qpcFreq.QuadPart,
+                                          ui.animationOriginQpc, start, now.QuadPart);
+    } else {
+        ui.animationOriginQpc = 0;
+        due.QuadPart = -(cadenceMode == 1 ? 33LL : 200LL) * 10000LL;
     }
     return SetWaitableTimer(ui.frameTimer, &due, 0, nullptr, nullptr, FALSE)!=FALSE;
 }
@@ -37482,8 +37483,7 @@ static void StepAllAnimations(JunkiNotchUiController& ui, bool forceRender = fal
         hw = g_hwState;
     }
 
-    EffectivePerformance perf = ResolveEffectivePerformance(cfg, hw, ui.monitorFrameMs);
-    ui.targetFrameMs = perf.targetFrameMs;
+    EffectivePerformance perf = ResolveEffectivePerformance(cfg, hw);
     ui.matCache.optScaleDiv = perf.optScaleDiv;
     ui.matCache.acrylicDownscale = perf.acrylicDownscale;
     ui.backdrop.dxgiActiveMinMs = perf.dxgiActiveMinMs;
@@ -38052,8 +38052,8 @@ static void StepAllAnimations(JunkiNotchUiController& ui, bool forceRender = fal
     // Let the one-shot deadline run while D2D works. An over-budget frame
     // leaves one signal pending, never a queue of catch-up frames. The UI
     // loop still drains input before consuming it.
-    const bool pageTimerArmed = needDraw && ui.PageNeedsFrame() &&
-        !ui.flow.transitioning && !ui.flow.quickOpen && ArmFrameTimer(ui,2);
+    const bool animationArmed = needDraw && (stillMoving || ui.PageNeedsFrame() ||
+        ui.flow.transitioning || ui.flow.quickOpen || lyricsAnimating) && ArmFrameTimer(ui, 2);
     if (needDraw) {
         RenderJunkiNotch(ui, false);
     }
@@ -38108,7 +38108,7 @@ static void StepAllAnimations(JunkiNotchUiController& ui, bool forceRender = fal
     const bool pendingSelection=std::any_of(ui.segmentLenses.begin(),ui.segmentLenses.end(),
         [](const Spring& lens){return !lens.IsSettled(.012f);});
     // Visible lyric transitions and active sweeps use the animation timer, not the backdrop timer.
-    if (lyricsAnimating || pendingSelection || clock.moving() || !controls.play.state.IsSettled(.002f) || !controls.timer.state.IsSettled(.002f) || !controls.mute.state.IsSettled(.002f) || !controls.mic.state.IsSettled(.002f) || !controls.pin.state.IsSettled(.002f) || !controls.focus.state.IsSettled(.002f) || ui.previewUntil || ui.bubbleGraceUntil || ui.rollingTitle || stillMoving || ui.flow.transitioning || ui.flow.quickOpen ||
+    if (ui.PageNeedsFrame() || lyricsAnimating || pendingSelection || clock.moving() || !controls.play.state.IsSettled(.002f) || !controls.timer.state.IsSettled(.002f) || !controls.mute.state.IsSettled(.002f) || !controls.mic.state.IsSettled(.002f) || !controls.pin.state.IsSettled(.002f) || !controls.focus.state.IsSettled(.002f) || ui.previewUntil || ui.bubbleGraceUntil || ui.rollingTitle || stillMoving || ui.flow.transitioning || ui.flow.quickOpen ||
         foregroundTween || captionFrame || ui.caption.changed || ui.coverSwitch || (ui.artFadeBegan&&GetTickCount64()-ui.artFadeBegan<200)) cadence = 2;
     else if(restingMotion&&ui.idleGreeting&&sinceHello<IdleGreeting::smileEnd+800)cadence=2;
     else if(waitingForEyes)cadence=1;
@@ -38119,7 +38119,7 @@ static void StepAllAnimations(JunkiNotchUiController& ui, bool forceRender = fal
         if(ui.pageTiming.row.q[9])ui.pageTiming.Commit();
         if(!ui.PageNeedsFrame())ui.pageTiming.Close();
     }
-    if (!pageTimerArmed || cadence!=2 || !ui.PageNeedsFrame())
+    if (!animationArmed || cadence != 2)
         ArmFrameTimer(ui, cadence);
 }
 

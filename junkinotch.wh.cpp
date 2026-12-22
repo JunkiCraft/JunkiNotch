@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.182
+// @version         3.9.0-rc.3-pro.183
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -13,12 +13,12 @@
 
 // ==WindhawkModReadme==
 /*
-# JunkiNotch 3.9.0-rc.3-pro.182
+# JunkiNotch 3.9.0-rc.3-pro.183
 
 Mod C++23 cho Explorer trên Windows 11 x64. Nhấn Ctrl+Alt+S để mở Settings. Tìm phím tắt trong Giới thiệu, Gemini trong Trợ lý và Google Calendar trong Việc cần làm → Lịch và công việc. Settings lưu tùy chỉnh trong kho dữ liệu của mod. Khi giá trị gốc trong Windhawk thay đổi, thiết lập mới được ưu tiên.
 
 - Rê vào dãy chấm ở đáy bảng để hiện Music, Pomodoro, Water, Shelf, To-do, Prayer, Today và Widgets. Lăn trên dock hoặc vùng trống để chuyển trang. Bánh răng mở Settings. Ask và Translate nằm trong Widgets khi bật Assistant. Prayer dùng giờ máy với Weather hoặc múi giờ của thành phố Indonesia. Chọn phương pháp tính và chỉnh riêng từng giờ trong Settings → Prayer. Mặc định là MWL. Giờ hiển thị là ước tính. Dùng ‹ › dưới mỗi thẻ để chọn một trong chín widget. Bấm thẻ để mở trang. Today hiển thị thông báo trong ngày, lịch tuần và việc chưa hoàn tất.
-- Khi mở rộng, Glass có hai góc dưới tròn hơn, viền dịu và đáy trong hơn. Thanh thu gọn giữ nguyên lớp kính.
+- Khi mở rộng, Glass giảm phản sáng ở đáy và cho màu nền hiện rõ hơn dọc hai cạnh. Thanh thu gọn giữ nguyên lớp kính.
 - Trên Windows hỗ trợ làm mờ trực tiếp cửa sổ, Glass dùng lớp mờ của DWM để tránh nền đen khi HostBackdrop không trả màu. Độ mờ của lớp này do Windows điều khiển. Thanh thu gọn và bảng mở rộng vẫn dùng chung sắc độ kính.
 - Khi bật Glass, thanh thu gọn dùng cùng độ mờ và sắc độ kính với bảng mở rộng. Mắt linh vật vẫn chuyển động trên nền kính. Tắt Glass để dùng lại nền xanh tím khi nghỉ.
 - Pro.176 tách hiển thị ngày giờ khỏi định dạng 24 giờ. Xem Màn hình → Đồng hồ, pin và linh vật để đổi định dạng. Mục Nước → Đặt lại cần xác nhận lần hai. Bạn có thể cuộn từng thẻ trong danh sách Today bằng con lăn hoặc bàn di chuột. Thông báo có dải kính chuyển từ xanh lá sang xanh dương dưới thông báo ứng dụng khi thanh thu gọn dùng giao diện tối. Khi bật xem trước, thanh gom thông báo ứng dụng trong 1,6 giây cho thẻ đơn hoặc 1,15 giây sau thẻ cuối của chuỗi, tối đa 2,2 giây từ thẻ đầu. Today hiển thị biểu tượng 22 px và tên ứng dụng khi kết nối Bridge 1.0.169.0 và bật xem trước. Bấm thông báo ứng dụng giữ nguyên danh sách. Lời nhắc nội bộ mở chi tiết. Chọn **+N khác** để xem tiếp hoặc **Xóa** để gỡ lịch sử hôm nay trong JunkiNotch. Lịch tuần chỉ hiển thị ngày. Bấm thẻ công việc để mở To-do. Trong Settings → Notifications có thể bật Today, lịch sử, xem trước và chọn ngày đầu tuần riêng cho Today (mặc định thứ Hai). Tiêu đề, tên và logo ứng dụng chỉ giữ trong bộ nhớ khi bật xem trước.
@@ -6039,8 +6039,8 @@ static HttpFetchResult HttpGetHttpsUtf8Ex(
 
     HttpFetchResult res = HttpFetchResult::NetworkUnavailable;
     if (pOpen && pConn && pReq && pSend && pRecv && pQryHdr && pRead && pClose) {
-        HINTERNET_WH hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.182 (Windhawk)", 4, nullptr, nullptr, 0);
-        if (!hSess) hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.182 (Windhawk)", 0, nullptr, nullptr, 0);
+        HINTERNET_WH hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.183 (Windhawk)", 4, nullptr, nullptr, 0);
+        if (!hSess) hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.183 (Windhawk)", 0, nullptr, nullptr, 0);
         if (hSess) {
             if(pTimeouts){
                 const int t=options.lookupTimeout;
@@ -9961,6 +9961,7 @@ struct MaterialResourceCache {
     ComPtr<ID2D1LinearGradientBrush> mediaArtworkGlow,compactArtworkGlow,lyricFade;
     ComPtr<ID2D1LinearGradientBrush> dockReflection,dockRim,pomodoroStart[3],utilityRim,taskFace,actionFace;
     // One entry per primary render surface. Offscreen effects use another target.
+    ComPtr<ID2D1BitmapBrush> glassSideMask;
     ComPtr<ID2D1LinearGradientBrush> glassVeil;
     D2D1_GRADIENT_STOP glassStops[7]{};
     ComPtr<ID2D1Layer> lyricLayer,musicLaneLayer;
@@ -12070,6 +12071,7 @@ static void ResetMaterialBrushes(MaterialResourceCache& mc) {
     mc.brHostRimGrad.Reset();
     mc.liquidReflection.Reset();
     mc.dockReflection.Reset();mc.dockRim.Reset();for(auto& brush:mc.pomodoroStart)brush.Reset();mc.utilityRim.Reset();mc.taskFace.Reset();mc.actionFace.Reset();mc.glassVeil.Reset();
+    mc.glassSideMask.Reset();
     mc.mediaArtworkGlow.Reset();mc.compactArtworkGlow.Reset();mc.lyricFade.Reset();mc.lyricLayer.Reset();mc.musicLaneLayer.Reset();
     mc.hostRimHeightDip = -1.0f;
     mc.dropDashStyle.Reset();
@@ -18353,7 +18355,7 @@ static void FillVerticalGlassVeil(
         {controlY, D2D1::ColorF(tr, tg, tb, veilAlpha(controlA,.362f))},
         {lowEnd,   D2D1::ColorF(tr, tg, tb, veilAlpha(s3,.430f+.022f*open))},
         {lipStart, D2D1::ColorF(tr, tg, tb, veilAlpha(lipShoulder,.507f+.075f*open))},
-        {1.00f,    D2D1::ColorF(tr, tg, tb, veilAlpha(lipBotA,.617f+.163f*open))}
+        {1.00f,    D2D1::ColorF(tr, tg, tb, veilAlpha(lipBotA,.617f+.186f*open))}
     };
     if(mp.shelfGlass){
         // Keep the target luminous while dragging, then settle behind the file cards.
@@ -19886,6 +19888,37 @@ static bool SyncWindowCaptureProvider(JunkiNotchUiController& ui, const Material
     return true;
 }
 
+// Cache a soft, transparent mask for the veil only. Keeping the header
+// opaque avoids a white fringe there. Never sample desktop pixels.
+static ID2D1BitmapBrush* GlassSideMask(ID2D1RenderTarget* rt, MaterialResourceCache& mc,
+                                       const MaterialGeometry& g, const MaterialParameters& mp) {
+    const float strength = mp.expandedVeil(g.h) * ClampVal((1.f-mp.glassTint)/.8f,0.f,1.f);
+    if (strength<=0.f || mp.glassTint<0.f || !mc.surfaceLayer) return nullptr;
+    constexpr int w=256, h=64;
+    if (!mc.glassSideMask) {
+        std::array<uint32_t,w*h> pixels;
+        for(int y=0;y<h;++y) {
+            const float depth=(y+.5f)/h;
+            const float t=ClampVal((depth-.19f)/.59f,0.f,1.f);
+            const float fade=ClampVal((1.f-depth)/.21f,0.f,1.f);
+            for(int x=0;x<w;++x) {
+                const float distance=float(std::min(x,w-1-x))/w;
+                const float lift=.183f*std::exp(-distance*27.f)*t*t*(3.f-2.f*t)*fade;
+                pixels[y*w+x]=uint32_t(std::lround(255.f*(1.f-lift)))<<24;
+            }
+        }
+        ComPtr<ID2D1Bitmap> bitmap;
+        const auto props=D2D1::BitmapProperties(D2D1::PixelFormat(
+            DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED),96.f,96.f);
+        if(FAILED(rt->CreateBitmap(D2D1::SizeU(w,h),pixels.data(),w*4,props,bitmap.Put())) ||
+           FAILED(rt->CreateBitmapBrush(bitmap.Get(),mc.glassSideMask.Put())))return nullptr;
+    }
+    // Slide the mask's ramp out of the panel during collapse.
+    const float extra=g.w*.20f*(1.f-strength);
+    mc.glassSideMask->SetTransform(D2D1::Matrix3x2F((g.w+2.f*extra)/w,0,0,g.h/h,g.left-extra,g.topY));
+    return mc.glassSideMask.Get();
+}
+
 static void RenderHostCompositionGlassSurface(
     JunkiNotchUiController& ui, const MaterialGeometry& geom, const MaterialParameters& mp, JunkiNotchTheme activeTheme, const D2D1_RECT_F& canvasRc) {
 
@@ -19911,11 +19944,23 @@ static void RenderHostCompositionGlassSurface(
             }
         }
     } else {
+        auto* mask = ui.mode==JunkiNotchVisualMode::Expanded && !ui.highContrastActive
+            ? GlassSideMask(ui.rt.Get(),mc,geom,mp) : nullptr;
+        if(mask) {
+            auto lp=D2D1::LayerParameters(D2D1::RectF(geom.left-geom.earR,geom.topY,geom.right+geom.earR,geom.bottom),
+                nullptr,D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,D2D1::Matrix3x2F::Identity(),1.f,mask);
+            ui.rt->PushLayer(&lp,mc.surfaceLayer.Get());
+        }
         FillVerticalGlassVeil(ui.rt.Get(), mc, geom, mp, canvasRc, mp.materialOpacity, 1.0f, true);
+        if(mask)ui.rt->PopLayer();
 
         float bDip = 10.0f, dDip = 4.0f;
         if (geom.h >= 12.0f && UpdateLiquidOpticalMaps(ui, geom, mp, bDip, dDip) && mc.specularBmp) {
-            ui.rt->DrawBitmap(mc.specularBmp.Get(), canvasRc, 0.85f * mp.materialOpacity, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+            // Prefer transmitted colour over a white highlight on dark backgrounds.
+            const float soften = ui.mode==JunkiNotchVisualMode::Expanded && mp.glassTint>=0.f
+                ? mp.expandedVeil(geom.h) : 0.f;
+            ui.rt->DrawBitmap(mc.specularBmp.Get(), canvasRc, (.85f-.82f*soften)*mp.materialOpacity,
+                              D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
         }
         if(geom.h>=16.f&&!ui.highContrastActive){
             const auto bounds=D2D1::RectF(geom.left-geom.earR,geom.topY,geom.right+geom.earR,geom.bottom);

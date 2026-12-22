@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.189
+// @version         3.9.0-rc.3-pro.190
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -13,7 +13,7 @@
 
 // ==WindhawkModReadme==
 /*
-# JunkiNotch 3.9.0-rc.3-pro.189
+# JunkiNotch 3.9.0-rc.3-pro.190
 
 Mod C++23 cho Explorer trên Windows 11 x64. Nhấn Ctrl+Alt+S để mở Settings. Tìm phím tắt trong Giới thiệu, Gemini trong Trợ lý và Google Calendar trong Việc cần làm → Lịch và công việc. Settings lưu tùy chỉnh trong kho dữ liệu của mod. Khi giá trị gốc trong Windhawk thay đổi, thiết lập mới được ưu tiên.
 
@@ -6035,8 +6035,8 @@ static HttpFetchResult HttpGetHttpsUtf8Ex(
 
     HttpFetchResult res = HttpFetchResult::NetworkUnavailable;
     if (pOpen && pConn && pReq && pSend && pRecv && pQryHdr && pRead && pClose) {
-        HINTERNET_WH hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.189 (Windhawk)", 4, nullptr, nullptr, 0);
-        if (!hSess) hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.189 (Windhawk)", 0, nullptr, nullptr, 0);
+        HINTERNET_WH hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.190 (Windhawk)", 4, nullptr, nullptr, 0);
+        if (!hSess) hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.190 (Windhawk)", 0, nullptr, nullptr, 0);
         if (hSess) {
             if(pTimeouts){
                 const int t=options.lookupTimeout;
@@ -11154,7 +11154,8 @@ struct JunkiNotchUiController {
     ComPtr<ID2D1Bitmap> pageShadow;
     uint64_t pageShadowKey=0;
     float pageShadowIntensity=0, pageShadowScale=0;
-    bool pageShadowFailed=false;
+    bool pageShadowFailed=false, pageShadowStretch=false;
+    MaterialGeometry pageShadowGeometry{};
     PageTimingProbe pageTiming;
     int pageInsetPx=0, pageBottomTrimPx=0;
     bool studioSample=false;
@@ -18143,6 +18144,37 @@ static void DrawShadowIfEnabled(
         drop+=.75f*expansion;
         intensity*=1.f+.16f*expansion;
     }
+    // With the expanded notch at its final radii, only the straight runs
+    // change length. Reuse the original sixteen-ring raster, never the
+    // foreground or glass. Integer destination boundaries prevent seams.
+    const bool stretch = ui.PageNeedsFrame() && darkGlass && g.isFlushNotch &&
+        g.w>=380.f && g.h>=172.f && g.botR==31.f && g.earR==14.f &&
+        ui.mode==JunkiNotchVisualMode::Expanded && ui.expandedActivity==ActivityId::Media &&
+        !ui.flow.transitioning && !ui.flow.quickOpen && !ui.pageShadowFailed;
+    const auto& ref=ui.pageShadowGeometry;
+    if(stretch && ui.pageShadow && ui.pageShadowStretch &&
+       ui.pageShadowScale==g.dpiScale && ui.pageShadowIntensity==intensity &&
+       ref.topY==g.topY && ref.botR==g.botR && ref.earR==g.earR){
+        const float s=g.dpiScale;
+        const float ox=std::floor((ref.left-ref.earR-52.f)*s),oy=std::floor((ref.topY-52.f)*s);
+        const float dx[]={std::floor((g.left-56.f)*s),std::round((g.left+64.f)*s),
+                          std::round((g.right-64.f)*s),std::ceil((g.right+56.f)*s)};
+        const float dy[]={std::floor((g.topY-46.f)*s),std::round((g.topY+48.f)*s),
+                          std::round((g.bottom-64.f)*s),std::ceil((g.bottom+46.f)*s)};
+        const float a=(ref.left-g.left)*s-ox,b=(ref.right-g.right)*s-ox;
+        const float c=(ref.bottom-g.bottom)*s-oy;
+        const float sx[]={dx[0]+a,dx[1]+a,dx[2]+b,dx[3]+b};
+        const float sy[]={dy[0]-oy,dy[1]-oy,dy[2]+c,dy[3]+c};
+        for(int j=0;j<3;++j)for(int i=0;i<3;++i){
+            // The upper and central middle cells are fully transparent.
+            if(i==1 && j<2)continue;
+            ui.rt->DrawBitmap(ui.pageShadow.Get(),
+                D2D1::RectF(dx[i]/s,dy[j]/s,dx[i+1]/s,dy[j+1]/s),1.f,
+                D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
+                D2D1::RectF(sx[i],sy[j],sx[i+1],sy[j+1]));
+        }
+        return;
+    }
     uint64_t sKey=ComputeGeometryCacheKey(g) ^ (darkGlass?0x20000000ULL:0ULL)
         ^ (g.isFlushNotch?0x10000000ULL:0ULL) ^ (kLayers==4?0ULL:0x40000000ULL);
     if (mc.shadowGeoKey != sKey || !mc.cachedShadowGeos[0]) {
@@ -18189,11 +18221,11 @@ static void DrawShadowIfEnabled(
             }
         }
     };
-    // Only reuse the expanded shadow during a page slide. Never reuse a
-    // snapshot for a spring resize, detached bubble or theme transition.
+    // Only reuse the expanded shadow during a page slide.
+    // Only the fixed-radius case above permits a resize during a slide.
     if (!ui.PageNeedsFrame() || ui.flow.transitioning || ui.flow.quickOpen ||
         ui.mode!=JunkiNotchVisualMode::Expanded || ui.expandedActivity!=ActivityId::Media ||
-        ui.pageShadowFailed || std::abs(ui.spW.v)>.01f || std::abs(ui.spH.v)>.01f){
+        ui.pageShadowFailed || (!stretch && (std::abs(ui.spW.v)>.01f || std::abs(ui.spH.v)>.01f))){
         drawRings(ui.rt.Get());return;
     }
     const float scale=g.dpiScale;
@@ -18202,7 +18234,7 @@ static void DrawShadowIfEnabled(
     const auto size=D2D1::SizeU(UINT32(std::ceil((g.right+g.earR+52.f)*scale)-x),
                                 UINT32(std::ceil((g.bottom+52.f)*scale)-y));
     if(uint64_t(size.width)*size.height>2097152){drawRings(ui.rt.Get());return;}
-    if(!ui.pageShadow || ui.pageShadowKey!=sKey || ui.pageShadowIntensity!=intensity ||
+    if(!ui.pageShadow || ui.pageShadowStretch!=stretch || ui.pageShadowKey!=sKey || ui.pageShadowIntensity!=intensity ||
        ui.pageShadowScale!=scale){
         ui.pageShadow.Reset();
         ComPtr<ID2D1BitmapRenderTarget> layer;
@@ -18217,6 +18249,7 @@ static void DrawShadowIfEnabled(
             if(SUCCEEDED(layer->EndDraw()))layer->GetBitmap(ui.pageShadow.Put());
         }
         if(!ui.pageShadow){ui.pageShadowFailed=true;drawRings(ui.rt.Get());return;}
+        ui.pageShadowGeometry=g;ui.pageShadowStretch=stretch;
         ui.pageShadowKey=sKey;ui.pageShadowIntensity=intensity;ui.pageShadowScale=scale;
     }
     ui.rt->DrawBitmap(ui.pageShadow.Get(),D2D1::RectF(x/scale,y/scale,
@@ -28612,7 +28645,7 @@ static void CompositePageBody(UiDrawCtx& c, bool moving, float left,float top,
     if(page<0 || page>=kDockCount){if(!prepare)paint(c);return;}
     if(!moving || !u.flow.suppressHits ||
        u.highContrastActive || u.activeDragId!=HitId::None || u.keyboardModeActive ||
-       (page==1 && (u.pomoTick || u.pomoTrackMoving || u.pomoScale!=1.f)) ||
+       (page==1 && (u.pomoTick || u.pomoTrackMoving || u.pomoFill.until || u.pomoScale!=1.f)) ||
        (page==2 && (u.waterTick || u.drinkTick || u.bellTick)) ||
        (page==3 && (u.shelfClips||u.shelfArrivalUntil)) || (page==4 && u.taskForm) ||
        scale<=0 || width<1 || height<1){
@@ -28626,14 +28659,27 @@ static void CompositePageBody(UiDrawCtx& c, bool moving, float left,float top,
         (unsigned(u.timerRunning)<<2) | (unsigned(u.reminders)<<3) |
         (unsigned(u.taskAgenda)<<4) | (unsigned(u.taskMonthView)<<5) |
         (unsigned(emptyMusic)<<6) | (unsigned(u.pomodoroMode)<<7);
-    PageLayers::Key key{left,top,width,height,scale,float(u.textScaleFactor),
+    // The timer track reaches its final alignment at 396 DIP. Above that
+    // width both utility bodies have fixed local coordinates, even when
+    // the surrounding music panel is still changing size. Keep translation
+    // in the composite, not in the raster key or the allocation size.
+    const bool localBody = !emptyMusic && width>=396.f && height>=172.f &&
+        ((page==1 && u.spW.x>=396.f) ||
+         (page==2 && !u.waterSettings && !u.waterStats &&
+          u.waterScale==1.f && u.drinkScale==1.f));
+    const float rasterWidth=localBody?396.f:width;
+    const float rasterHeight=localBody?172.f:height;
+    PageLayers::Key key{localBody?0.f:left,top,rasterWidth,rasterHeight,scale,float(u.textScaleFactor),
         int(c.cfg.resolvedLang),int(u.timerRemainingSec),int(u.timerPhase),int(u.water),
         int(u.goal),int(u.waterStats),int(u.taskOffset),int(u.shelfOffset),
-        u.tasks.size(),u.shelf.size(),u.trackBegan,flags,c.pal.textPrimary,c.pal.accent};
-    // Keep a pixel-aligned origin so the unshifted image matches the original.
-    const float x=std::floor((left-8.f)*scale), y=std::floor((top-4.f)*scale);
-    const auto size=D2D1::SizeU(UINT32(std::ceil((left+width+8.f)*scale)-x),
-                               UINT32(std::ceil((top+height+4.f)*scale)-y));
+        u.tasks.size(),u.shelf.size(),u.trackBegan,flags | (unsigned(localBody)<<8),c.pal.textPrimary,c.pal.accent};
+    // Anchor the fixed raster to the pixel grid of the settled panel.
+    // Only its destination follows the fractional spring position.
+    const float anchor=localBody?u.canvasDipW*.5f-rasterWidth*.5f:left;
+    const float origin=std::floor((anchor-8.f)*scale);
+    const float x=origin+(left-anchor)*scale, y=std::floor((top-4.f)*scale);
+    const auto size=D2D1::SizeU(UINT32(std::ceil((anchor+rasterWidth+8.f)*scale)-origin),
+                               UINT32(std::ceil((top+rasterHeight+4.f)*scale)-y));
     if(!size.width || !size.height || uint64_t(size.width)*size.height>2097152){
         if(!prepare)paint(c);return;
     }
@@ -31071,7 +31117,8 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
             // disjoint labels and bodies, blend it directly into the clip.
             const float groupOpacity=playerOpacity*fade;
             const bool directFade=pageDual && groupOpacity<.985f && ui.flow.fadeLayer &&
-                (ui.panelPage==2 || ui.panelPage==4) && !ui.waterSettings &&
+                ((ui.panelPage==1 && w>=396.f && h>=172.f) || ui.panelPage==2 || ui.panelPage==4) &&
+                !ui.waterSettings &&
                 !ui.taskForm && !ui.taskAgenda && !ui.utilityError && !ui.waterStats &&
                 !ui.highContrastActive && !ui.keyboardModeActive &&
                 (pageOut || std::abs(slide)>3.f) && std::abs(slide)>.001f &&

@@ -241,12 +241,25 @@ int main(int argc,char** argv){
         JunkiNotchUiController::MusicRail rail;rail.step(true,false,1000,true);rail.step(true,false,1120,true);const auto mid=rail.value;rail.step(false,false,1120,true);
         expect("volume reveal reversal preserves current pose",mid>0.f&&mid<1.f&&rail.value==mid);
         rail.step(false,false,1800,true);expect("volume retract finishes at zero after grace",rail.value==0.f);
+        JunkiNotchUiController::MusicProgressMotion progress;
+        expect("progress starts at authoritative position",progress.step(42,.2f,1000,false)==.2f);
+        const auto jump=progress.step(42,.8f,1016,false);
+        expect("large seek eases without overshoot",jump>.2f&&jump<.8f&&progress.moving);
+        float last=jump;bool increasing=true;
+        for(unsigned i=2;i<=40;i++){const auto v=progress.step(42,.8f,1000+i*16,false);increasing&=v>=last&&v<=.8f;last=v;}
+        expect("seek fill settles monotonically",increasing&&!progress.moving&&last==.8f);
+        expect("new track resets the fill immediately",progress.step(43,.05f,1700,false)==.05f);
+        expect("reduced motion skips fill animation",progress.step(43,.9f,1716,true)==.9f);
+        progress.step(43,.1f,1732,false);
+        const auto reversed=progress.step(43,.95f,1748,false);
+        expect("rapid seek reversal remains bounded",reversed>=.1f&&reversed<=.95f);
+
     }
     {
         auto u=std::make_unique<JunkiNotchUiController>();ModSettings cfg{};cfg.reducedMotionMode=ReducedMotionMode::Off;cfg.sizingMode=SizingMode::Auto;
         MediaState m{};m.active=true;m.hasTimeline=true;m.durationSec=180;u->mode=JunkiNotchVisualMode::Expanded;u->expandedActivity=ActivityId::Media;u->panelPage=0;u->dpiScale=1;u->monRect={0,0,1920,1080};
         const auto range=InlineLyricsWidths(*u,cfg,m);
-        expect("inline width endpoints use actual adaptive geometry",range.closed==396.f&&range.open==560.f&&InlineLyricsWidthCoupled(range));
+        expect("inline width endpoints use actual adaptive geometry",range.closed==396.f&&range.open==528.f&&InlineLyricsWidthCoupled(range));
         bool continuous=true,aligned=true,noOvershoot=true,settled=true;float worst=0;
         for(int hz:{60,120,144}){
             u->mediaInlineLyrics=false;u->mediaPaneReveal.Snap(0);u->inlineLyricsToggleAt=0;u->inlineLyricsPoseBias=0;

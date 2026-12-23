@@ -240,7 +240,7 @@ int main(int argc,char** argv){
         g_mediaState=oldMedia;g_hwState=oldHw;g_pendingMediaCmd=oldCmd;g_pendingSetVolume.store(oldVolume);CloseHandle(g_mediaCmdEvent);CloseHandle(g_hwCmdEvent);g_mediaCmdEvent=oldEvent;g_hwCmdEvent=oldHwEvent;
         JunkiNotchUiController::MusicRail rail;rail.step(true,false,1000,true);rail.step(true,false,1120,true);const auto mid=rail.value;rail.step(false,false,1120,true);
         expect("volume reveal reversal preserves current pose",mid>0.f&&mid<1.f&&rail.value==mid);
-        rail.step(false,false,1800,true);expect("volume retract finishes at zero after grace",rail.value==0.f);
+        rail.step(false,false,2100,true);expect("volume retract finishes at zero after grace",rail.value==0.f);
     }
     {
         auto u=std::make_unique<JunkiNotchUiController>();ModSettings cfg{};cfg.reducedMotionMode=ReducedMotionMode::Off;cfg.sizingMode=SizingMode::Auto;
@@ -388,6 +388,40 @@ int main(int argc,char** argv){
         render->sourceFlipOldBrush.Reset();render->artBrush.Reset();render->artBitmap.Reset();render->rt.Reset();
         if(old&&old!=HGDI_ERROR)SelectObject(dc,old);
         if(dib)DeleteObject(dib);if(dc)DeleteDC(dc);
+    }
+    {
+        auto u=std::make_unique<JunkiNotchUiController>();
+        auto& rail=u->musicVolumeRail;
+        rail.step(true,false,1000,true);
+        rail.step(true,false,1080,true);const auto first=rail.value;
+        rail.step(true,false,1280,true);const auto middle=rail.value;
+        rail.step(true,false,1565,true);
+        expect("volume reveal delays then expands steadily",first>0.f&&first<middle&&middle<1.f&&rail.value==1.f);
+        rail.step(false,false,1600,true);rail.step(false,false,2000,true);
+        expect("leaving speaker retains full width through hover grace",rail.value==1.f);
+        rail.step(false,false,2200,true);const auto close=rail.value;
+        rail.step(true,false,2200,true);
+        expect("reentering volume rail does not jump",close>0.f&&close<1.f&&close==rail.value);
+        rail.step(true,true,2201,true);expect("reduced motion opens immediately",rail.value==1.f);
+        auto& v=u->musicVolumeVisual;
+        v.step(.8f,.016f,true);expect("initial volume accurately painted",v.shown(0)==.8f);
+        v.step(.2f,.016f,false);expect("volume fill follows a changed level smoothly",v.level>.2f&&v.level<.8f);
+        bool mono=true;float last=v.level;
+        for(int i=0;i<40;++i){v.step(.2f,.016f,false);mono&=v.level<=last&&v.level>=.2f;last=v.level;}
+        expect("volume fill converges without overshoot",mono&&v.level==.2f);
+        v.step(.9f,.016f,true);expect("reduced motion snaps displayed volume",v.level==.9f);
+        using Visual=JunkiNotchUiController::MusicVolumeVisual;
+        expect("zero volume has no waves",Visual::wave(0,false)==0&&Visual::wave(0,true)==0);
+        expect("low volume has one wave and high volume has two",Visual::wave(.25f,false)==1&&Visual::wave(.25f,true)==0&&Visual::wave(.8f,true)==1);
+        const auto event=g_hwCmdEvent;const auto oldHw=g_hwState;const int oldMute=g_pendingToggleMute.load();
+        g_hwCmdEvent=CreateEventW(nullptr,FALSE,FALSE,nullptr);g_hwState.audioReady=true;g_pendingToggleMute.store(0);
+        HandleClickAction(*u,{HitId::MediaVolumeReveal,0,{},true},0);
+        expect("speaker click sends system mute toggle",g_pendingToggleMute.load()==1&&WaitForSingleObject(g_hwCmdEvent,0)==WAIT_OBJECT_0);
+        HandleClickAction(*u,{HitId::MediaVolumeReveal,0,{},true},0);
+        expect("rapid double click queues even mute parity",g_pendingToggleMute.load()==0);
+        g_hwState.audioReady=false;HandleClickAction(*u,{HitId::MediaVolumeReveal,0,{},true},0);
+        expect("unavailable audio disables mute action",g_pendingToggleMute.load()==0);
+        g_hwState=oldHw;g_pendingToggleMute.store(oldMute);CloseHandle(g_hwCmdEvent);g_hwCmdEvent=event;
     }
     if(argc==2&&std::string(argv[1])=="--sessions"){
         winrt::init_apartment(winrt::apartment_type::multi_threaded);

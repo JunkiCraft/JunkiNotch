@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.208
+// @version         3.9.0-rc.3-pro.209
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -13,7 +13,7 @@
 
 // ==WindhawkModReadme==
 /*
-# JunkiNotch 3.9.0-rc.3-pro.208
+# JunkiNotch 3.9.0-rc.3-pro.209
 
 Mod C++23 cho Explorer trên Windows 11 x64. Nhấn Ctrl+Alt+S để mở Settings. Tìm phím tắt trong Giới thiệu, Gemini trong Trợ lý và Google Calendar trong Việc cần làm → Lịch và công việc. Settings lưu tùy chỉnh trong kho dữ liệu của mod. Mọi tùy chỉnh của mod nằm trong menu bánh răng. Cấu hình cũ vẫn được đọc khi nâng cấp.
 
@@ -5516,7 +5516,7 @@ static HttpFetchResult HttpGetHttpsUtf8Ex(
 
     HttpFetchResult res = HttpFetchResult::NetworkUnavailable;
     if (pOpen && pConn && pReq && pSend && pRecv && pQryHdr && pRead && pClose) {
-        const wchar_t* agent=options.userAgent?options.userAgent:L"JunkiNotch/3.9.0-rc.3-pro.208 (Windhawk)";
+        const wchar_t* agent=options.userAgent?options.userAgent:L"JunkiNotch/3.9.0-rc.3-pro.209 (Windhawk)";
         HINTERNET_WH hSess = pOpen(agent, 4, nullptr, nullptr, 0);
         if (!hSess) hSess = pOpen(agent, 0, nullptr, nullptr, 0);
         if (hSess) {
@@ -11691,7 +11691,6 @@ struct JunkiNotchUiController {
     bool idleReturnArmed=false,idleWokeFromSleep=false;
     DWORD idleInputStamp=0;
     float idleReveal=0.f,idleGaze=0.f,idleLift=0.f,idleWake=0.f;
-    bool mediaVolumeOpen = false;
     // A captured music rail keeps its actual visible horizontal endpoints.
     HitRegion musicDragHit{};
     bool hasMusicDrag(HitId id)const{return activeDragId==id&&musicDragHit.id==id;}
@@ -11712,15 +11711,36 @@ struct JunkiNotchUiController {
             if(value==end){changed=0;return false;}
             // Delay the first reveal and bridge the gap between the speaker and the rail.
             // Keep an exit grace period for the gap beside the speaker.
-            const int delay=speaker?(open?(from==0?45:0):320):0;
-            const float ms=speaker?(open?240.f:200.f):(open?125.f:180.f);
+            const int delay=speaker?(open?(from==0?45:0):480):0;
+            const float ms=speaker?(open?520.f:300.f):(open?125.f:180.f);
             const float t=ClampVal((float(now-changed)-delay)/ms,0.f,1.f);
-            const float ease=speaker&&open?1.f-(1.f-t)*(1.f-t):t*t*(3.f-2.f*t);
+            // The reference grows from the speaker: slow start, quick extension,
+            // then a damped settling tail. Do not change the seek rail timing.
+            const float ease=speaker&&open?(1.f-(1.f+5.f*t)*std::exp(-5.f*t))/(1.f-6.f*std::exp(-5.f)):
+                t*t*(3.f-2.f*t);
             value=t>=1.f?end:from+(end-from)*ease;
             if(t>=1.f)changed=0;
             return t>0.f&&t<1.f;
         }
     } musicSeekRail,musicVolumeRail,musicVolumeHover;
+    struct MusicVolumeVisual {
+        float level=0.f;
+        bool initialized=false;
+        bool step(float target,float dt,bool snap){
+            target=ClampVal(target,0.f,1.f);
+            const float old=level;
+            if(snap||!initialized||std::abs(target-level)<.002f)level=target;
+            else level+=(target-level)*(1.f-std::exp(-ClampVal(dt,0.f,.05f)/.065f));
+            initialized=true;
+            return std::abs(target-level)>.002f||old!=level;
+        }
+        float shown(float fallback)const{return initialized?level:ClampVal(fallback,0.f,1.f);}
+        static float wave(float value,bool outer){
+            // Near-zero volume has a bare cone; outer wave appears around half volume.
+            const float t=ClampVal((value-(outer?.43f:.005f))/(outer?.12f:.065f),0.f,1.f);
+            return t*t*(3.f-2.f*t);
+        }
+    } musicVolumeVisual;
     Spring pageSlide;
     struct PagePose {float x,alpha;};
     PagePose pageIn{112.f,0.f},pageExit{0.f,1.f};
@@ -26902,13 +26922,56 @@ static void DrawMusicRail(const UiDrawCtx& c,float left,float right,float y,floa
 static void DrawMusicVolumeRail(const UiDrawCtx& c,const HwState& hw,float left,float right,float y){
     auto& ui=c.ui;
     const float reveal=ClampVal(ui.musicVolumeRail.value,0.f,1.f);
+    const bool held=ui.hasMusicDrag(HitId::VolumeSlider);
     float x=right-(right-left)*reveal;
-    if(ui.hasMusicDrag(HitId::VolumeSlider)){x=ui.musicDragHit.rect.left;right=ui.musicDragHit.rect.right;}
-    if(right-x<=0.f)return;
-    DrawMusicRail(c,x,right,y,hw.muted?0.f:hw.volume,ui.musicVolumeHover.value,
-                  MusicRailPressure(c,HitId::VolumeSlider),c.mc.brTextPrimary.Get());
-    // Only the portion that is actually visible can be clicked. Capture freezes its mapping.
-    if(right-x>=8.f)RegisterHit(ui,HitId::VolumeSlider,0,{x,y-11,right,y+11},true);
+    if(held){x=ui.musicDragHit.rect.left;right=ui.musicDragHit.rect.right;}
+    const float width=right-x;
+    if(width<=0.f)return;
+    // The volume capsule grows to 6 DIP on speaker/rail hover; holding
+    // it must not thicken further or change the captured mapping.
+    const float half=2.f+ClampVal(ui.musicVolumeHover.value,0.f,1.f);
+    const float opacity=held||ui.highContrastActive?1.f:ui.DockReveal(ClampVal(reveal*1.35f,0.f,1.f));
+    auto track=ui.highContrastActive?c.pal.sliderTrack:c.pal.textPrimary;
+    if(!ui.highContrastActive)track.a*=c.pal.isLight?.20f:.30f;
+    track.a*=opacity;c.mc.brScratch->SetColor(track);
+    const float radius=std::min(half,width*.5f);
+    c.rt->FillRoundedRectangle(D2D1::RoundedRect({x,y-half,right,y+half},radius,radius),c.mc.brScratch.Get());
+    const float level=ui.musicVolumeVisual.shown(hw.muted?0.f:hw.volume);
+    const float filled=width*level;
+    if(filled>.05f){
+        auto ink=c.pal.textPrimary;ink.a*=opacity;c.mc.brScratch->SetColor(ink);
+        const float r=std::min(half,filled*.5f);
+        c.rt->FillRoundedRectangle(D2D1::RoundedRect({x,y-half,x+filled,y+half},r,r),c.mc.brScratch.Get());
+    }
+    // A hit is allowed only once the capsule is visibly there, and frozen while held.
+    if(width>=8.f&&(opacity>.15f||held))RegisterHit(ui,HitId::VolumeSlider,0,{x,y-11,right,y+11},true);
+}
+static void DrawMusicVolumeIcon(const UiDrawCtx& c,D2D1_RECT_F hit,const HwState& hw,bool interactive=true){
+    const float x=(hit.left+hit.right)*.5f,y=(hit.top+hit.bottom)*.5f;
+    auto color=hw.audioReady?c.pal.textPrimary:c.pal.textDisabled;
+    // No colored hover chip or changing center: a compact solid speaker cone.
+    c.mc.brScratch->SetColor(color);
+    DrawTransformedUnitGeo(c.rt,c.mc.geoSpeaker.Get(),c.mc.brScratch.Get(),x-1.f,y,15.f);
+    if(hw.muted){
+        // Actual mute is distinct from volume=0, as in the reference.
+        c.rt->DrawLine({x+3.f,y-6.0f},{x+8.0f,y+6.0f},c.mc.brScratch.Get(),1.4f,c.mc.iconStrokeStyle.Get());
+    }else{
+        const float level=c.ui.musicVolumeVisual.shown(hw.volume);
+        for(int wave=0;wave<2;++wave){
+            auto ink=color;ink.a*=JunkiNotchUiController::MusicVolumeVisual::wave(level,wave==1);
+            if(ink.a<.005f)continue;
+            c.mc.brScratch->SetColor(ink);
+            const float radius=wave==0?5.6f:9.f;
+            D2D1_POINT_2F last{};
+            for(int j=0;j<=12;++j){
+                const float a=(j-6)*.14f;
+                const D2D1_POINT_2F point{x-1.f+radius*std::cos(a),y+radius*std::sin(a)};
+                if(j)c.rt->DrawLine(last,point,c.mc.brScratch.Get(),1.45f,c.mc.iconStrokeStyle.Get());
+                last=point;
+            }
+        }
+    }
+    if(interactive)RegisterHit(c.ui,HitId::MediaVolumeReveal,0,hit,hw.audioReady);
 }
 
 static void DrawMusicControl(const UiDrawCtx& ctx,D2D1_RECT_F hit,HitId id,IconGlyph glyph,
@@ -26938,18 +27001,6 @@ static void DrawMusicControl(const UiDrawCtx& ctx,D2D1_RECT_F hit,HitId id,IconG
         for(float dx:{-2.4f,2.4f}){
             ctx.rt->FillEllipse(D2D1::Ellipse({x+dx,y-2.f},1.4f,1.4f),quote);
             ctx.rt->DrawLine({x+dx+.7f,y-2.f},{x+dx-.6f,y+1.f},quote,1.25f);
-        }
-    }else if(id==HitId::MediaVolumeReveal&&glyph==IconGlyph::Volume){
-        DrawTransformedUnitGeo(ctx.rt,ctx.mc.geoSpeaker.Get(),ink,x-1.f,y,15.f);
-        // Two circular wavefronts, independent of the system volume slider.
-        for(float radius:{5.6f,9.f}){
-            D2D1_POINT_2F last{};
-            for(int j=0;j<=10;++j){
-                const float a=(j-5)*.155f;
-                const D2D1_POINT_2F point{x-1.f+radius*std::cos(a),y+radius*std::sin(a)};
-                if(j)ctx.rt->DrawLine(last,point,ink,1.4f,ctx.mc.iconStrokeStyle.Get());
-                last=point;
-            }
         }
     }else if(id==HitId::MediaPrev||id==HitId::MediaNext){
         ComPtr<ID2D1PathGeometry> geo;ComPtr<ID2D1GeometrySink> pen;
@@ -27011,11 +27062,8 @@ static void DrawEmptyMusicPlayer(UiDrawCtx& c,float cx,float top,const HwState& 
     button(-47,HitId::MediaPrev,IconGlyph::Prev,16);
     button(0,HitId::MediaPlayPause,IconGlyph::Play,18);
     button(47,HitId::MediaNext,IconGlyph::Next,16);
-    const bool show=hw.audioReady&&(ui.mediaVolumeOpen||c.IsHovered(HitId::MediaVolumeReveal)||
-        c.IsHovered(HitId::VolumeSlider)||ui.activeDragId==HitId::VolumeSlider);
-    DrawMusicControl(c,{cx+146,y-12,cx+170,y+12},HitId::MediaVolumeReveal,
-        hw.muted?IconGlyph::Mute:IconGlyph::Volume,hw.audioReady,16,show,!show&&!ui.highContrastActive);
     mc.brTextDisabled->SetOpacity(saved);
+    DrawMusicVolumeIcon(c,{cx+146,y-12,cx+170,y+12},hw);
     if(hw.audioReady)DrawMusicVolumeRail(c,hw,cx+82,cx+146,y);
 }
 
@@ -31373,15 +31421,9 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
                             DrawMusicControl(ctx,lyricsButton,HitId::MediaInlineLyrics,IconGlyph::None,true,13.f,ui.mediaInlineLyrics);
                             const float speakerX=playerRight-12.f;
                             const auto volume=D2D1::RectF(speakerX-24.f,buttonY-12.f,speakerX,buttonY+12.f);
-                            const bool showVolume=requestedPane<.05f&&hw.audioReady&&
-                                (ui.mediaVolumeOpen||ctx.IsHovered(HitId::MediaVolumeReveal)||ctx.IsHovered(HitId::VolumeSlider)||
-                                 ui.activeDragId==HitId::VolumeSlider);
                             if(requestedPane<.53f&&hw.audioReady){
                                 const bool faded=fadeLane(1.f-ui.DockReveal(requestedPane/.53f));
-                                const auto icon=hw.muted?IconGlyph::Mute:IconGlyph::Volume;
-                                if(requestedPane<.05f)
-                                    DrawMusicControl(ctx,volume,HitId::MediaVolumeReveal,icon,true,14.f,showVolume);
-                                else DrawVectorIcon(ctx.rt,mc,icon,brText,speakerX-12.f,buttonY,14.f);
+                                DrawMusicVolumeIcon(ctx,volume,hw,requestedPane<.05f);
                                 if(faded)ui.rt->PopLayer();
                             }
                             const float volumeStart=std::max(center+spread+18.f,volume.left-64.f);
@@ -36654,15 +36696,18 @@ static void HandleClickAction(JunkiNotchUiController& ui, const HitRegion& hit, 
             // The left edge can pass the pointer when the lyrics column retracts.
             ui.foldedLyricsUnderPointer=!ui.mediaInlineLyrics&&!ui.keyboardModeActive&&
                 ui.mouseInside&&GetCursorPos(&ui.foldedLyricsCursor);
-            ui.mediaVolumeOpen=false;
             if(ui.mediaInlineLyrics&&wasClosed)NoteLyricsAreaOpened(ui,cfg,current);
             ui.renderDirty=true;
             break;
         }
-        case HitId::MediaVolumeReveal:
-            ui.mediaVolumeOpen=!ui.mediaVolumeOpen;
+        case HitId::MediaVolumeReveal: {
+            bool ready=false;
+            {std::lock_guard<std::mutex> lock(g_hwMutex);ready=g_hwState.audioReady;}
+            // Hover reveals; click toggles system mute, not a persistent pin.
+            if(ready&&g_hwCmdEvent){g_pendingToggleMute.fetch_xor(1);SetEvent(g_hwCmdEvent);}
             ui.renderDirty=true;
             break;
+        }
         case HitId::LyricsRetry: {
             MediaState current;
             {std::lock_guard<std::mutex> lock(g_mediaMutex);current=g_mediaState;}
@@ -37776,7 +37821,8 @@ static void StepAllAnimations(JunkiNotchUiController& ui, bool forceRender = fal
         !ui.panelPage&&!ui.flow.suppressHits;
     const bool seekHot=ui.activeDragId==HitId::MediaSeekBar||ui.hoveredId==HitId::MediaSeekBar;
     const bool volumeTrackHot=ui.activeDragId==HitId::VolumeSlider||ui.hoveredId==HitId::VolumeSlider;
-    const bool volumeHot=ui.mediaVolumeOpen||volumeTrackHot||ui.hoveredId==HitId::MediaVolumeReveal;
+    const bool volumeFocus=ui.keyboardFocusVisible&&(ui.focusedHitId==HitId::MediaVolumeReveal||ui.focusedHitId==HitId::VolumeSlider);
+    const bool volumeHot=hw.audioReady&&(volumeTrackHot||volumeFocus||ui.hoveredId==HitId::MediaVolumeReveal);
     const float oldSeek=ui.musicSeekRail.value,oldVolume=ui.musicVolumeRail.value,oldHover=ui.musicVolumeHover.value;
     const bool seekMoving=ui.musicSeekRail.step(seekSurface&&seekHot,reduceIcons||!seekSurface,nowTick,false);
     bool volumeMoving=false;
@@ -37784,7 +37830,10 @@ static void StepAllAnimations(JunkiNotchUiController& ui, bool forceRender = fal
         // Hold the captured width; resume from the exact pose after release.
         auto& rail=ui.musicVolumeRail;rail.from=rail.value;rail.changed=nowTick;rail.target=true;
     }else volumeMoving=ui.musicVolumeRail.step(inMusic&&volumeHot,reduceIcons||!inMusic,nowTick,true);
-    const bool volumeHoverMoving=ui.musicVolumeHover.step(inMusic&&volumeTrackHot,reduceIcons||!inMusic,nowTick,false);
+    const bool volumeHoverMoving=ui.musicVolumeHover.step(inMusic&&volumeHot,reduceIcons||!inMusic,nowTick,false);
+    const bool volumeLevelMoving=ui.musicVolumeVisual.step(hw.muted?0.f:hw.volume,dt,reduceIcons||!inMusic||!hw.audioReady);
+    ui.renderDirty|=inMusic&&volumeLevelMoving;
+    if(!hw.audioReady)ui.musicVolumeVisual.initialized=false;
     ui.renderDirty|=oldSeek!=ui.musicSeekRail.value||oldVolume!=ui.musicVolumeRail.value||oldHover!=ui.musicVolumeHover.value;
     const bool shelfMotion=ui.mode==JunkiNotchVisualMode::DropTarget&&ui.dragHovering&&!reduceIcons;
     if(ui.mode==JunkiNotchVisualMode::DropTarget){
@@ -37892,7 +37941,7 @@ static void StepAllAnimations(JunkiNotchUiController& ui, bool forceRender = fal
         ui.renderDirty=true;
     }
     const bool dockMoving=ui.AdvanceDockHeat(menuAvailable&&menuTarget>0.f,reduceIcons,dt);
-    bool selectionMoving=ui.todayScroll.x!=ui.todayScroll.t||shelfLanding||seekMoving||volumeMoving||volumeHoverMoving||ui.pomoTrackMoving||dockMoving||arrowsMoving||ui.bellTick!=0||ui.drinkTick!=0||ui.waterTick!=0||ui.pomoTick!=0||ui.panelMenuProgress!=menuTarget||ui.PageNeedsFrame();
+    bool selectionMoving=ui.todayScroll.x!=ui.todayScroll.t||shelfLanding||seekMoving||volumeMoving||volumeHoverMoving||(inMusic&&volumeLevelMoving)||ui.pomoTrackMoving||dockMoving||arrowsMoving||ui.bellTick!=0||ui.drinkTick!=0||ui.waterTick!=0||ui.pomoTick!=0||ui.panelMenuProgress!=menuTarget||ui.PageNeedsFrame();
     for(auto& lens:ui.segmentLenses){
         ui.renderDirty|=LiquidDesign::Approach(lens,lens.t,dt,24.f,reduceIcons);
         selectionMoving|=!lens.IsSettled(.012f);
@@ -38525,7 +38574,6 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
                 const bool activePoint=GetCursorPos(&at)&&ScreenToClient(ActiveInputHwnd(*ui),&at)&&
                     PtInInteractiveShapeDip(*ui,at.x/ui->frameScale,at.y/ui->frameScale);
                 if (!activePoint && !ui->mouseInside && !ui->pinned && !ui->keyboardModeActive && !ui->ws.dragging && ui->activeDragId==HitId::None && !GetCapture() && ui->mode == JunkiNotchVisualMode::Expanded) {
-                    ui->mediaVolumeOpen=false;
                     ui->foldingDock=ui->CoordinatedLeave(GetSettingsCopy())?ui->panelMenuProgress:0.f;
                     ui->mode = JunkiNotchVisualMode::Compact;
                     ui->renderDirty = true;

@@ -5,7 +5,7 @@ int main(){
     auto ui=std::make_unique<JunkiNotchUiController>();ui->studioSample=true;ModSettings cfg{};
     ComPtr<ID2D1Factory> d2d;ComPtr<IWICImagingFactory> wic;ComPtr<IWICBitmap> bitmap;ComPtr<ID2D1RenderTarget> target;
     if(FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,d2d.Put()))||FAILED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(wic.Put()))))return 1;
-    constexpr UINT w=300,h=180;
+    constexpr UINT w=300,h=300;
     if(FAILED(wic->CreateBitmap(w,h,GUID_WICPixelFormat32bppPBGRA,WICBitmapCacheOnLoad,bitmap.Put()))||
        FAILED(d2d->CreateWicBitmapRenderTarget(bitmap.Get(),D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_SOFTWARE,D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96),target.Put())))return 2;
     auto& mc=ui->matCache;MaterialPalette p{};p.textPrimary=D2D1::ColorF(1.f,1.f,1.f,1.f);p.isLight=false;
@@ -20,6 +20,27 @@ int main(){
     for(uint64_t i=1;i<=4;++i){MediaSessionSummary item{};item.identity=i;item.title=L"Track";item.paused=true;media.sessions.push_back(item);}
     DrawMusicSourceDots(ctx,media,150,165);
     media.identity=4;DrawMusicSourceDots(ctx,media,150,175);
+    // Actual volume capsule pixels: idle 4 DIP, hovered 6, held 6.
+    ui->musicVolumeRail.value=1.f;ui->musicVolumeHover.value=0.f;ui->musicVolumeVisual.step(.8f,.016f,true);
+    DrawMusicVolumeRail(ctx,hw,20,120,200);
+    ui->musicVolumeHover.value=1.f;DrawMusicVolumeRail(ctx,hw,20,120,230);
+    ui->activeDragId=HitId::VolumeSlider;ui->musicDragHit={HitId::VolumeSlider,0,{20,249,120,271},true};
+    ui->paintSlider=HitId::VolumeSlider;ui->sliderDepth.Snap(1.f);
+    DrawMusicVolumeRail(ctx,hw,20,120,260);
+    ui->activeDragId=HitId::None;ui->musicDragHit={};
+    // Create the same speaker body geometry as the UI and paint zero, low, high and mute.
+    ComPtr<ID2D1GeometrySink> sink;
+    if(FAILED(d2d->CreatePathGeometry(mc.geoSpeaker.Put()))||FAILED(mc.geoSpeaker->Open(sink.Put())))return 4;
+    const D2D1_POINT_2F points[]={{-.45f,-.22f},{-.20f,-.22f},{.08f,-.46f},{.08f,.46f},{-.20f,.22f},{-.45f,.22f}};
+    sink->BeginFigure(points[0],D2D1_FIGURE_BEGIN_FILLED);
+    for(int i=1;i<6;++i)sink->AddLine(points[i]);
+    sink->EndFigure(D2D1_FIGURE_END_CLOSED);if(FAILED(sink->Close()))return 4;
+    for(int i=0;i<4;++i){
+        hw.muted=i==3;hw.volume=i==0?0.f:i==1?.25f:.8f;
+        ui->musicVolumeVisual.step(hw.muted?0.f:hw.volume,.016f,true);
+        const float x=155.f+i*40.f;
+        DrawMusicVolumeIcon(ctx,{x-12,228,x+12,252},hw,false);
+    }
     if(FAILED(target->EndDraw()))return 4;
     std::vector<BYTE> pixels(w*h*4);if(FAILED(bitmap->CopyPixels(nullptr,w*4,UINT(pixels.size()),pixels.data())))return 5;
     int count[3]{};for(int n=0;n<3;n++)for(int y=20+40*n-10;y<20+40*n+10;y++)if(pixels[(y*w+50)*4]>200)count[n]++;
@@ -36,5 +57,13 @@ int main(){
     const bool changed=pixel(159,175)>220&&pixel(153,175)==dim&&pixel(141,175)==dim&&pixel(147,175)==dim;
     std::printf("%s one selected media-source dot; active=%d inactive=%d\n",one?"PASS":"FAIL",active,dim);
     std::printf("%s only newly selected dot illuminates\n",changed?"PASS":"FAIL");
-    return count[0]==4&&count[1]==6&&count[2]==10&&hit&&one&&changed?0:6;
+    int volumeCount[3]{};
+    for(int n=0;n<3;++n)for(int y=200+30*n-9;y<200+30*n+9;++y)if(pixel(35,y)>200)++volumeCount[n];
+    const bool stableVolume=volumeCount[0]==4&&volumeCount[1]==6&&volumeCount[2]==6;
+    std::printf("%s volume rail thickness stays stable: %d, %d, %d DIP\n",stableVolume?"PASS":"FAIL",volumeCount[0],volumeCount[1],volumeCount[2]);
+    int waves[4]{};
+    for(int n=0;n<4;++n){const int x=155+n*40;for(int y=229;y<252;++y)for(int xx=x+3;xx<x+11;++xx)if(pixel(xx,y)>100)++waves[n];}
+    const bool speakerVariants=waves[0]==0&&waves[1]>0&&waves[2]>waves[1]&&waves[3]>0;
+    std::printf("%s rendered speaker has zero/one/two waves and mute stroke (%d,%d,%d,%d)\n",speakerVariants?"PASS":"FAIL",waves[0],waves[1],waves[2],waves[3]);
+    return count[0]==4&&count[1]==6&&count[2]==10&&hit&&one&&changed&&stableVolume&&speakerVariants?0:6;
 }

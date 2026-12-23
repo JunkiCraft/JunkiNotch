@@ -6,7 +6,7 @@ $engine=Join-Path $WindhawkRoot "Engine\$EngineVersion\64"
 $workspace=Join-Path ([System.IO.Path]::GetTempPath()) ("junkinotch-lyrics-test-"+[guid]::NewGuid())
 New-Item -ItemType Directory -Path $workspace | Out-Null
 $exe=Join-Path $workspace "fixture.exe"
-$flags=@("-std=c++23","-O0","-static","-static-libstdc++","-static-libgcc","-target","x86_64-w64-mingw32","-DUNICODE","-D_UNICODE","-DWINVER=0x0A00","-D_WIN32_WINNT=0x0A00","-DWH_MOD",'-DWH_MOD_ID=L"junkinotch"','-DWH_MOD_VERSION=L"3.9.0-rc.3-pro.196"',"-mcx16","-Wall","-Wextra","-Werror")
+$flags=@("-std=c++23","-O0","-static","-static-libstdc++","-static-libgcc","-target","x86_64-w64-mingw32","-DUNICODE","-D_UNICODE","-DWINVER=0x0A00","-D_WIN32_WINNT=0x0A00","-DWH_MOD",'-DWH_MOD_ID=L"junkinotch"','-DWH_MOD_VERSION=L"3.9.0-rc.3-pro.197"',"-mcx16","-Wall","-Wextra","-Werror")
 $libs="d2d1 dwrite windowscodecs dwmapi ole32 oleaut32 shell32 shcore uuid runtimeobject wbemuuid dxva2 advapi32 gdi32 user32 powrprof mfplat mfreadwrite mf mfuuid d3d11 dxgi iphlpapi pdh wtsapi32 winmm shlwapi imm32 crypt32 msimg32 oleacc comctl32 winhttp ntdll psapi xmllite".Split(" ")|ForEach-Object {"-l$_"}
 # Reuse response file quoting rather than relying on PowerShell native argument escaping.
 $rsp=Join-Path $workspace "test.rsp"

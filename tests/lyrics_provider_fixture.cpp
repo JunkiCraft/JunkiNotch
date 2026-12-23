@@ -40,6 +40,56 @@ int main(int argc,char** argv){
     req.title=L"Test Song";a.taggedTitle=req.title;req.durationSec=160;expect("short timeline refused",!QrcPossibleRecording(a,req));
     req.durationSec=100;a.taggedArtist=req.artist;expect("full credit stays verified path",QrcMatchesRecording(a,req)&&!QrcPossibleRecording(a,req));
     }
+    {
+        using P=LyricProvider;
+        auto make=[](LyricsStatus status,bool word=false){
+            LyricsTrackData d;d.status=status;
+            if(status==LyricsStatus::Synced||status==LyricsStatus::PossibleMatch){LyricLine l;l.text=L"test";l.hasWordTimes=word;if(word)l.words.resize(2);d.lines.push_back(l);}
+            if(status==LyricsStatus::Unsynced)d.plainLines.push_back(L"test");
+            return d;
+        };
+        LyricsRequest autoReq{};autoReq.allowOnline=true;autoReq.better=true;autoReq.lrcRed=true;autoReq.megalobiz=true;
+        std::vector<P> calls;std::vector<P> order{P::Better,P::Lrclib,P::Red,P::QQ,P::Kugou,P::Mega};
+        LyricsTrackData best;
+        bool cool=false,transient=false,alive=true;int publishes=0;
+        auto live=[&]{return alive;};
+        auto pub=[&](const LyricsTrackData&){++publishes;return true;};
+        auto fetch=[&](P p){calls.push_back(p);LyricsProviderResponse r;
+            if(p==P::Better){r.data=make(LyricsStatus::ProviderError);r.transient=true;}
+            if(p==P::Lrclib)r.data=make(LyricsStatus::Unsynced);
+            if(p==P::QQ)r.data=make(LyricsStatus::PossibleMatch);
+            if(p==P::Mega)r.data=make(LyricsStatus::Synced);
+            return r;
+        };
+        expect("automatic continues across all misses and errors",RunAutomaticLyrics(autoReq,best,cool,fetch,live,pub,transient)&&calls==order&&LyricQuality(best)==4&&transient);
+        expect("plain then verified timing published, tentative never published",publishes==2);
+        calls.clear();best={};publishes=0;transient=false;cool=false;
+        auto wordFetch=[&](P p){calls.push_back(p);LyricsProviderResponse r;if(p==P::Red)r.data=make(LyricsStatus::Synced,true);return r;};
+        RunAutomaticLyrics(autoReq,best,cool,wordFetch,live,pub,transient);
+        expect("stops once verified word timing found",calls==std::vector<P>{P::Better,P::Lrclib,P::Red}&&LyricQuality(best)==5);
+        calls.clear();best={};transient=false;cool=false;
+        auto rateFetch=[&](P p){calls.push_back(p);LyricsProviderResponse r;if(p==P::Better){r.backoffBetter=true;r.transient=true;r.data=make(LyricsStatus::RateLimited);}if(p==P::Mega)r.data=make(LyricsStatus::Synced);return r;};
+        RunAutomaticLyrics(autoReq,best,cool,rateFetch,live,pub,transient);
+        expect("rate-limited host skipped; independent sources still tried",calls==std::vector<P>{P::Better,P::Lrclib,P::Red,P::Mega}&&cool&&LyricQuality(best)==4);
+        calls.clear();best={};cool=false;transient=false;autoReq.better=false;autoReq.lrcRed=false;autoReq.megalobiz=false;
+        RunAutomaticLyrics(autoReq,best,cool,fetch,live,pub,transient);
+        expect("disabled sources never contacted",calls==std::vector<P>{P::Lrclib});
+        autoReq.allowOnline=false;calls.clear();best={};RunAutomaticLyrics(autoReq,best,cool,fetch,live,pub,transient);
+        expect("offline automatic sends no requests",calls.empty());
+        autoReq.allowOnline=true;autoReq.better=true;autoReq.lrcRed=true;autoReq.megalobiz=true;calls.clear();best={};cool=false;publishes=0;
+        auto cancelled=[&](P p){calls.push_back(p);alive=false;LyricsProviderResponse r;r.data=make(LyricsStatus::Synced,true);return r;};
+        expect("song change prevents old result publishing",!RunAutomaticLyrics(autoReq,best,cool,cancelled,live,pub,transient)&&calls.size()==1&&publishes==0&&LyricQuality(best)==0);
+        alive=true;calls.clear();best=make(LyricsStatus::Synced);cool=false;publishes=0;
+        RunAutomaticLyrics(autoReq,best,cool,fetch,live,pub,transient);
+        expect("existing synced line never displaced by error or tentative",calls==std::vector<P>{P::Better,P::Red,P::QQ}&&LyricQuality(best)==4&&publishes==0);
+        calls.clear();best={};cool=false;publishes=0;
+        auto tentative=[&](P p){calls.push_back(p);LyricsProviderResponse a;if(p==P::QQ)a.data=make(LyricsStatus::PossibleMatch);return a;};
+        expect("uncertain QQ survives only as manual candidate",!RunAutomaticLyrics(autoReq,best,cool,tentative,live,pub,transient)&&calls==order&&LyricQuality(best)==2&&publishes==0);
+        calls.clear();best={};cool=false;
+        auto instr=[&](P p){calls.push_back(p);LyricsProviderResponse r;r.data=make(LyricsStatus::Instrumental);return r;};
+        expect("confirmed instrumental stops lookup",RunAutomaticLyrics(autoReq,best,cool,instr,live,pub,transient)&&calls.size()==1&&best.status==LyricsStatus::Instrumental);
+    }
+
     if(argc==2&&std::string(argv[1])=="--live"){
     req.title=L"E85";req.artist=L"Don Toliver";req.album=L"OCTANE";req.durationSec=153;
     bool red=TryAdditionalLyrics(req,true,data,nullptr,0);std::printf("LIVE lrc.red %s (lines=%zu, no contents logged)\n",red?"PASS":"UNVERIFIED",red?data.lines.size():0);

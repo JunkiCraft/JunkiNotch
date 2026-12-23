@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.209
+// @version         3.9.0-rc.3-pro.210
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -13,7 +13,7 @@
 
 // ==WindhawkModReadme==
 /*
-# JunkiNotch 3.9.0-rc.3-pro.209
+# JunkiNotch 3.9.0-rc.3-pro.210
 
 Mod C++23 cho Explorer trên Windows 11 x64. Nhấn Ctrl+Alt+S để mở Settings. Tìm phím tắt trong Giới thiệu, Gemini trong Trợ lý và Google Calendar trong Việc cần làm → Lịch và công việc. Settings lưu tùy chỉnh trong kho dữ liệu của mod. Mọi tùy chỉnh của mod nằm trong menu bánh răng. Cấu hình cũ vẫn được đọc khi nâng cấp.
 
@@ -1124,6 +1124,33 @@ struct MusicSourceMotion {
         if(!began)return false;
         if(age(now)>=progressMs){began=0;smoothProgress=false;}
         return true;
+    }
+};
+
+// Presentation-only fill following a user seek. The authoritative timestamp,
+// drag mapping, seek command and lyric cursor are never delayed by this tween.
+struct MusicSeekVisual {
+    uint64_t track=0;
+    ULONGLONG sampled=0;
+    float value=0.f,target=0.f;
+    bool initialized=false,moving=false;
+    void reset(){initialized=moving=false;track=sampled=0;value=target=0.f;}
+    float step(uint64_t generation,float next,ULONGLONG now,bool seeking,bool snap){
+        next=ClampVal(next,0.f,1.f);
+        if(snap||!initialized||track!=generation){
+            initialized=true;moving=false;track=generation;sampled=now;value=target=next;return value;
+        }
+        if(seeking&&std::abs(next-target)>.0015f&&!moving){
+            // The click immediately changes the visible time, but retain the
+            // previous fill for the first frame instead of jumping.
+            moving=true;sampled=now;
+        }
+        target=next;
+        const float elapsed=float(now>=sampled?now-sampled:0);
+        sampled=now;
+        if(!moving||std::abs(target-value)<.0015f){value=target;moving=false;return value;}
+        value+=(target-value)*(1.f-std::exp(-std::min(elapsed,64.f)/165.f));
+        return value;
     }
 };
 
@@ -5516,7 +5543,7 @@ static HttpFetchResult HttpGetHttpsUtf8Ex(
 
     HttpFetchResult res = HttpFetchResult::NetworkUnavailable;
     if (pOpen && pConn && pReq && pSend && pRecv && pQryHdr && pRead && pClose) {
-        const wchar_t* agent=options.userAgent?options.userAgent:L"JunkiNotch/3.9.0-rc.3-pro.209 (Windhawk)";
+        const wchar_t* agent=options.userAgent?options.userAgent:L"JunkiNotch/3.9.0-rc.3-pro.210 (Windhawk)";
         HINTERNET_WH hSess = pOpen(agent, 4, nullptr, nullptr, 0);
         if (!hSess) hSess = pOpen(agent, 0, nullptr, nullptr, 0);
         if (hSess) {
@@ -11176,6 +11203,7 @@ struct JunkiNotchUiController {
     ULONGLONG coverSwitch=0;
     MusicCaption caption;
     MusicSourceMotion sourceMotion;
+    MusicSeekVisual seekVisual;
 
     BackdropProvider backdrop;
     HostCompositionUnderlay hostComp;
@@ -12147,7 +12175,7 @@ static void DestroyRenderSurface(JunkiNotchUiController& ui) {
     ui.surfaceDirty = true;
     ui.renderDirty = true;
     ui.outgoingArtBrush.Reset();
-    ui.sourceFlipOldBrush.Reset();ui.sourceMotion={};
+    ui.sourceFlipOldBrush.Reset();ui.sourceMotion={};ui.seekVisual.reset();
     ui.artBrush.Reset();
     ui.artBitmap.Reset();
     ui.camBrush.Reset();
@@ -26889,8 +26917,10 @@ static void DrawMusicSourceDots(const UiDrawCtx& c,const MediaState& media,float
         c.rt->FillEllipse(D2D1::Ellipse({x+6.f*(i-(n-1)*.5f),y},1.55f,1.55f),c.mc.brScratch.Get());
     }
 }
-static float MusicRailHalfHeight(float hover,float pressure,float base=2.f){
-    return base+ClampVal(hover,0.f,1.f)+2.f*ClampVal(pressure,0.f,1.f);
+static float MusicRailHalfHeight(float hover,float pressure,float base=2.f,bool stable=false){
+    hover=ClampVal(hover,0.f,1.f);pressure=ClampVal(pressure,0.f,1.f);
+    // The Nusa Music seek rail is 4 DIP idle, 6 DIP hover/drag.
+    return base+(stable?std::max(hover,pressure):hover+2.f*pressure);
 }
 static float MusicRailPressure(const UiDrawCtx& c,HitId id){
     const bool held=c.ui.activeDragId==id;
@@ -26902,10 +26932,10 @@ static float RailFraction(float x,const D2D1_RECT_F& rc){
     return ClampVal((x-rc.left)/std::max(1.f,rc.right-rc.left),0.f,1.f);
 }
 static void DrawMusicRail(const UiDrawCtx& c,float left,float right,float y,float fraction,
-                          float hover,float pressure,ID2D1Brush* fill,float base=2.f){
+                          float hover,float pressure,ID2D1Brush* fill,float base=2.f,bool stable=false){
     const float width=right-left;
     if(width<=0.f)return;
-    const float half=MusicRailHalfHeight(hover,pressure,base);
+    const float half=MusicRailHalfHeight(hover,pressure,base,stable);
     auto track=c.pal.textPrimary;
     track.a*=c.pal.isLight?.18f:.255f;
     c.mc.brScratch->SetColor(track);
@@ -31523,13 +31553,19 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
 
                         const float pressure=MusicRailPressure(ctx,HitId::MediaSeekBar);
                         const float base=ui.mediaShowLyrics?LiquidDesign::kTrackHeight*.5f:2.f;
-                        const float halfTrack=MusicRailHalfHeight(ui.musicSeekRail.value,pressure,base);
-                        // Source switch only: timestamps, commands and lyric sync retain the real position.
-                        const bool immediate=ui.mediaShowLyrics||IsReducedMotionActive(cfg)||!media.hasTimeline||
-                            ui.activeDragId==HitId::MediaSeekBar||sourceNow<ui.previewUntil;
-                        const float paintedRatio=ui.sourceMotion.progress(float(ratio),sourceNow,immediate);
+                        const bool stable=!ui.mediaShowLyrics;
+                        const float halfTrack=MusicRailHalfHeight(ui.musicSeekRail.value,pressure,base,stable);
+                        const bool direct=ui.mediaShowLyrics||IsReducedMotionActive(cfg)||!media.hasTimeline;
+                        const bool seeking=ui.hasMusicDrag(HitId::MediaSeekBar)||sourceNow<ui.previewUntil;
+                        // Do not apply two eases at once when changing media sources.
+                        const bool sourceTween=ui.sourceMotion.smoothProgress&&!direct&&!seeking;
+                        const float sourceRatio=ui.sourceMotion.progress(float(ratio),sourceNow,direct||seeking);
+                        const float paintedRatio=ui.seekVisual.step(media.trackGeneration,sourceRatio,sourceNow,seeking,
+                                                                    direct||sourceTween);
+                        // A later media-source flip starts from the fill actually shown.
+                        ui.sourceMotion.lastProgress=paintedRatio;
                         DrawMusicRail(ctx,progL,progR,barY,paintedRatio,ui.musicSeekRail.value,pressure,
-                                      ui.mediaShowLyrics?brFill:brText,base);
+                                      ui.mediaShowLyrics?brFill:brText,base,stable);
                         if (media.hasTimeline && media.canSeek) {
                             const float fillX=progL+(progR-progL)*paintedRatio;
                             if(ui.mediaShowLyrics||ui.highContrastActive){
@@ -37819,7 +37855,10 @@ static void StepAllAnimations(JunkiNotchUiController& ui, bool forceRender = fal
         ui.panelPage==0&&!ui.mediaShowLyrics&&!ui.flow.suppressHits;
     const bool seekSurface=ui.mode==JunkiNotchVisualMode::Expanded&&ui.expandedActivity==ActivityId::Media&&
         !ui.panelPage&&!ui.flow.suppressHits;
-    const bool seekHot=ui.activeDragId==HitId::MediaSeekBar||ui.hoveredId==HitId::MediaSeekBar;
+    if(!seekSurface||ui.mediaShowLyrics||reduceIcons)ui.seekVisual.reset();
+    ui.renderDirty|=seekSurface&&ui.seekVisual.moving;
+    const bool seekHot=ui.activeDragId==HitId::MediaSeekBar||ui.hoveredId==HitId::MediaSeekBar||
+        (ui.keyboardFocusVisible&&ui.focusedHitId==HitId::MediaSeekBar);
     const bool volumeTrackHot=ui.activeDragId==HitId::VolumeSlider||ui.hoveredId==HitId::VolumeSlider;
     const bool volumeFocus=ui.keyboardFocusVisible&&(ui.focusedHitId==HitId::MediaVolumeReveal||ui.focusedHitId==HitId::VolumeSlider);
     const bool volumeHot=hw.audioReady&&(volumeTrackHot||volumeFocus||ui.hoveredId==HitId::MediaVolumeReveal);
@@ -37941,7 +37980,7 @@ static void StepAllAnimations(JunkiNotchUiController& ui, bool forceRender = fal
         ui.renderDirty=true;
     }
     const bool dockMoving=ui.AdvanceDockHeat(menuAvailable&&menuTarget>0.f,reduceIcons,dt);
-    bool selectionMoving=ui.todayScroll.x!=ui.todayScroll.t||shelfLanding||seekMoving||volumeMoving||volumeHoverMoving||(inMusic&&volumeLevelMoving)||ui.pomoTrackMoving||dockMoving||arrowsMoving||ui.bellTick!=0||ui.drinkTick!=0||ui.waterTick!=0||ui.pomoTick!=0||ui.panelMenuProgress!=menuTarget||ui.PageNeedsFrame();
+    bool selectionMoving=ui.todayScroll.x!=ui.todayScroll.t||shelfLanding||seekMoving||ui.seekVisual.moving||volumeMoving||volumeHoverMoving||(inMusic&&volumeLevelMoving)||ui.pomoTrackMoving||dockMoving||arrowsMoving||ui.bellTick!=0||ui.drinkTick!=0||ui.waterTick!=0||ui.pomoTick!=0||ui.panelMenuProgress!=menuTarget||ui.PageNeedsFrame();
     for(auto& lens:ui.segmentLenses){
         ui.renderDirty|=LiquidDesign::Approach(lens,lens.t,dt,24.f,reduceIcons);
         selectionMoving|=!lens.IsSettled(.012f);

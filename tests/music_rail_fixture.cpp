@@ -5,7 +5,7 @@ int main(){
     auto ui=std::make_unique<JunkiNotchUiController>();ui->studioSample=true;ModSettings cfg{};
     ComPtr<ID2D1Factory> d2d;ComPtr<IWICImagingFactory> wic;ComPtr<IWICBitmap> bitmap;ComPtr<ID2D1RenderTarget> target;
     if(FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,d2d.Put()))||FAILED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(wic.Put()))))return 1;
-    constexpr UINT w=300,h=300;
+    constexpr UINT w=300,h=390;
     if(FAILED(wic->CreateBitmap(w,h,GUID_WICPixelFormat32bppPBGRA,WICBitmapCacheOnLoad,bitmap.Put()))||
        FAILED(d2d->CreateWicBitmapRenderTarget(bitmap.Get(),D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_SOFTWARE,D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96),target.Put())))return 2;
     auto& mc=ui->matCache;MaterialPalette p{};p.textPrimary=D2D1::ColorF(1.f,1.f,1.f,1.f);p.isLight=false;
@@ -41,6 +41,10 @@ int main(){
         const float x=155.f+i*40.f;
         DrawMusicVolumeIcon(ctx,{x-12,228,x+12,252},hw,false);
     }
+    // Ordinary seek uses a 222 DIP rail and a stable hover/drag profile.
+    DrawMusicRail(ctx,38,260,310,.8f,0,0,mc.brTextPrimary.Get(),2.f,true);
+    DrawMusicRail(ctx,38,260,340,.8f,1,0,mc.brTextPrimary.Get(),2.f,true);
+    DrawMusicRail(ctx,38,260,370,.8f,1,1,mc.brTextPrimary.Get(),2.f,true);
     if(FAILED(target->EndDraw()))return 4;
     std::vector<BYTE> pixels(w*h*4);if(FAILED(bitmap->CopyPixels(nullptr,w*4,UINT(pixels.size()),pixels.data())))return 5;
     int count[3]{};for(int n=0;n<3;n++)for(int y=20+40*n-10;y<20+40*n+10;y++)if(pixels[(y*w+50)*4]>200)count[n]++;
@@ -65,5 +69,12 @@ int main(){
     for(int n=0;n<4;++n){const int x=155+n*40;for(int y=229;y<252;++y)for(int xx=x+3;xx<x+11;++xx)if(pixel(xx,y)>100)++waves[n];}
     const bool speakerVariants=waves[0]==0&&waves[1]>0&&waves[2]>waves[1]&&waves[3]>0;
     std::printf("%s rendered speaker has zero/one/two waves and mute stroke (%d,%d,%d,%d)\n",speakerVariants?"PASS":"FAIL",waves[0],waves[1],waves[2],waves[3]);
-    return count[0]==4&&count[1]==6&&count[2]==10&&hit&&one&&changed&&stableVolume&&speakerVariants?0:6;
+    int seekCount[3]{};
+    for(int n=0;n<3;++n)for(int y=310+30*n-9;y<310+30*n+9;++y)if(pixel(50,y)>200)++seekCount[n];
+    const bool stableSeek=seekCount[0]==4&&seekCount[1]==6&&seekCount[2]==6;
+    const bool fixedEnds=pixel(37,310)<15&&pixel(37,340)<15&&pixel(37,370)<15&&
+                         pixel(260,310)<15&&pixel(260,340)<15&&pixel(260,370)<15;
+    std::printf("%s rendered compact seek rail: %d/%d/%d DIP, fixed 222 DIP endpoints\n",
+        stableSeek&&fixedEnds?"PASS":"FAIL",seekCount[0],seekCount[1],seekCount[2]);
+    return count[0]==4&&count[1]==6&&count[2]==10&&hit&&one&&changed&&stableVolume&&speakerVariants&&stableSeek&&fixedEnds?0:6;
 }

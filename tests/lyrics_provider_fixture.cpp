@@ -423,6 +423,26 @@ int main(int argc,char** argv){
         expect("unavailable audio disables mute action",g_pendingToggleMute.load()==0);
         g_hwState=oldHw;g_pendingToggleMute.store(oldMute);CloseHandle(g_hwCmdEvent);g_hwCmdEvent=event;
     }
+    {
+        MusicSeekVisual f;
+        expect("regular playback paints directly",f.step(10,.2f,1000,false,false)==.2f&&f.step(10,.205f,1016,false,false)==.205f);
+        expect("click changes target without jumping the initial fill",f.step(10,.8f,1032,true,false)==.205f&&f.moving);
+        const auto a=f.step(10,.8f,1048,true,false);
+        expect("seek fill catches up progressively",a>.205f&&a<.8f);
+        bool monotonic=true;float last=a;
+        for(int i=1;i<=80;i++){float v=f.step(10,.8f,1048+16*i,false,false);monotonic&=v>=last&&v<=.8f;last=v;}
+        expect("released seek continues then settles exactly",monotonic&&last==.8f&&!f.moving);
+        f.step(10,.15f,2400,true,false);f.step(10,.15f,2432,true,false);
+        const float back=f.value;
+        const auto reverse=f.step(10,.95f,2448,true,false);
+        expect("drag reversal retargets smoothly without overshoot",reverse>back&&reverse<.95f);
+        expect("new song cannot inherit the prior seek fill",f.step(11,.05f,2450,false,false)==.05f&&!f.moving);
+        f.step(11,.7f,2466,true,false);
+        expect("reduced or source motion uses the exact supplied fill",f.step(11,.9f,2480,true,true)==.9f&&!f.moving);
+        expect("compact music seek rail holds six DIP while pressed",
+            MusicRailHalfHeight(0,0,2,true)==2.f&&MusicRailHalfHeight(1,0,2,true)==3.f&&
+            MusicRailHalfHeight(1,1,2,true)==3.f&&MusicRailHalfHeight(0,1,2,true)==3.f);
+    }
     if(argc==2&&std::string(argv[1])=="--sessions"){
         winrt::init_apartment(winrt::apartment_type::multi_threaded);
         auto stop=CreateEventW(nullptr,TRUE,FALSE,nullptr);

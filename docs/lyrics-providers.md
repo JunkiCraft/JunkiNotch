@@ -11,3 +11,7 @@ Build Windhawk x64 với Clang, công cụ Windhawk 1.7.3, -Werror: đạt. 17 k
 Chưa thử runtime trong Explorer và chưa cài lên Windhawk đang chạy. PR #9020 giữ nguyên.
 
 Fixture: tests/lyrics_provider_fixture.cpp. Chạy bằng tests/Test-LyricsProviders.ps1 (không gửi dữ liệu ra mạng); chỉ thêm -Live nếu muốn kiểm tra hai bài công khai nêu trong fixture.
+
+## Pro.196: kết quả QQ thiếu thông tin nghệ sĩ
+
+Nếu tên bài khớp chính xác, một tên nghệ sĩ đầy đủ xuất hiện trong danh sách cộng tác viên và mốc thời gian đủ dài, mod có thể đưa ra lựa chọn thủ công “Thử lời QQ (chưa xác minh)” khi không tìm được kết quả tốt hơn. Không tự xác nhận bản thu, không tự áp dụng cho bài khác. Kết quả đã chọn chỉ áp dụng cho phiên đang phát. Nếu không khớp, chuyển bài hoặc tắt tra cứu trực tuyến để loại bỏ ứng viên; có thể chỉnh offset nếu chỉ lệch nhẹ. Bản remix/live hoặc metadata mâu thuẫn bị loại. Build x64 và 10 test hồi quy mới đạt; ca thử API thật cho thấy ứng viên, không tự chọn.

@@ -25,6 +25,21 @@ int main(int argc,char** argv){
     req.allowOnline=false;expect("offline gate",!TryAdditionalLyrics(req,true,data,nullptr,0)&&!TryAdditionalLyrics(req,false,data,nullptr,0));
     req.allowOnline=true;req.lrcRed=false;expect("disabled provider gate",!TryAdditionalLyrics(req,true,data,nullptr,0));
     req.lrcRed=true;std::atomic<uint64_t> seq{2};expect("cancelled request gate",!TryAdditionalLyrics(req,true,data,&seq,1));
+    {
+    LyricsRequest req{};req.title=L"Test Song";req.artist=L"Lead Artist, Collaborator, Guest";req.album=L"Test Song";req.durationSec=100;req.allowOnline=true;req.trackKey=L"synthetic";
+    LyricsTrackData a{};a.status=LyricsStatus::Synced;a.taggedTitle=req.title;a.taggedArtist=L"Collaborator";
+    for(int i=0;i<6;++i){LyricLine line;line.timeSec=i*17;line.endTimeSec=i*17+10;line.text=L"synthetic text";line.hasWordTimes=true;line.words={{line.timeSec,L"synthetic",line.timeSec+4},{line.timeSec+4,L"text",line.endTimeSec}};a.lines.push_back(line);}
+    expect("complete credited collaborator offered",QrcPossibleRecording(a,req)&&!QrcMatchesRecording(a,req));
+    a.taggedArtist=L"Collabora";expect("substring artist refused",!QrcPossibleRecording(a,req));
+    a.taggedArtist=L"Unrelated";expect("unrelated artist refused",!QrcPossibleRecording(a,req));
+    a.taggedArtist=L"Lead Artist";expect("exact lead credit offered",QrcPossibleRecording(a,req));
+    a.taggedTitle=L"Different Song";expect("different title refused",!QrcPossibleRecording(a,req));
+    a.taggedTitle=req.title;a.taggedAlbum=L"Other album";expect("different album refused",!QrcPossibleRecording(a,req));
+    a.taggedAlbum=L"";a.taggedDuration=125;expect("conflicting duration refused",!QrcPossibleRecording(a,req));
+    a.taggedDuration=0;req.title=L"Test Song (Remix)";a.taggedTitle=req.title;expect("different versions never guessed",!QrcPossibleRecording(a,req));
+    req.title=L"Test Song";a.taggedTitle=req.title;req.durationSec=160;expect("short timeline refused",!QrcPossibleRecording(a,req));
+    req.durationSec=100;a.taggedArtist=req.artist;expect("full credit stays verified path",QrcMatchesRecording(a,req)&&!QrcPossibleRecording(a,req));
+    }
     if(argc==2&&std::string(argv[1])=="--live"){
     req.title=L"E85";req.artist=L"Don Toliver";req.album=L"OCTANE";req.durationSec=153;
     bool red=TryAdditionalLyrics(req,true,data,nullptr,0);std::printf("LIVE lrc.red %s (lines=%zu, no contents logged)\n",red?"PASS":"UNVERIFIED",red?data.lines.size():0);

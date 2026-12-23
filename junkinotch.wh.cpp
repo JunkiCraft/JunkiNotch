@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.198
+// @version         3.9.0-rc.3-pro.199
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -13,7 +13,7 @@
 
 // ==WindhawkModReadme==
 /*
-# JunkiNotch 3.9.0-rc.3-pro.198
+# JunkiNotch 3.9.0-rc.3-pro.199
 
 Mod C++23 cho Explorer trên Windows 11 x64. Nhấn Ctrl+Alt+S để mở Settings. Tìm phím tắt trong Giới thiệu, Gemini trong Trợ lý và Google Calendar trong Việc cần làm → Lịch và công việc. Settings lưu tùy chỉnh trong kho dữ liệu của mod. Mọi tùy chỉnh của mod nằm trong menu bánh răng. Cấu hình cũ vẫn được đọc khi nâng cấp.
 
@@ -160,6 +160,7 @@ Dữ liệu thời tiết từ Open-Meteo (CC BY 4.0), địa danh từ GeoNames
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
+#include <thread>
 #include <cstdint>
 #include <ctime>
 #include <cwchar>
@@ -4406,6 +4407,7 @@ struct LyricsRequest {
     bool better = false, lrcRed = false, megalobiz = false;
     bool qq=false,kugou=false,lrclib=true,unison=false;
     bool active = false;
+    bool cacheDelivered=false;
     uint64_t trackGeneration=0,sourceEpoch=0;
 };
 
@@ -5435,7 +5437,7 @@ static HttpFetchResult HttpGetHttpsUtf8Ex(
 
     HttpFetchResult res = HttpFetchResult::NetworkUnavailable;
     if (pOpen && pConn && pReq && pSend && pRecv && pQryHdr && pRead && pClose) {
-        const wchar_t* agent=options.userAgent?options.userAgent:L"JunkiNotch/3.9.0-rc.3-pro.198 (Windhawk)";
+        const wchar_t* agent=options.userAgent?options.userAgent:L"JunkiNotch/3.9.0-rc.3-pro.199 (Windhawk)";
         HINTERNET_WH hSess = pOpen(agent, 4, nullptr, nullptr, 0);
         if (!hSess) hSess = pOpen(agent, 0, nullptr, nullptr, 0);
         if (hSess) {
@@ -6198,6 +6200,88 @@ static bool RunAutomaticLyrics(const LyricsRequest& req,LyricsTrackData& best,bo
     return published;
 }
 
+
+// Bounded, per-track fan-out. Publish early, retain the strongest verified
+// result, and never detach children from the module-owning lyric worker.
+template<class Fetch,class Alive,class Publish>
+static bool RunFastLyrics(const LyricsRequest& req,LyricsTrackData& best,bool betterCooling,
+                          Fetch fetch,Alive alive,Publish publish,bool& transient){
+    if(!req.allowOnline||LyricQuality(best)>=5||!alive())return false;
+    using P=LyricProvider;
+    const std::array<std::vector<P>,5> groups{{{P::Better,P::QQ,P::Kugou},{P::Unison},{P::Red},{P::Lrclib},{P::Mega}}};
+    std::atomic<uint64_t> token{1};
+    std::atomic<int> rank{LyricQuality(best)};
+    std::atomic<bool> workerFailure{false};
+    std::mutex mutex;
+    std::condition_variable ready;
+    std::vector<LyricsProviderResponse> queue;
+    queue.reserve(7);
+    size_t finished=0;
+    std::vector<std::thread> workers;
+    workers.reserve(groups.size());
+    struct JoinAll {
+        std::vector<std::thread>& workers;
+        std::atomic<uint64_t>& token;
+        ~JoinAll(){token.store(2);for(auto& t:workers)if(t.joinable())t.join();}
+    } join{workers,token};
+    for(const auto& group:groups){
+        if(!std::any_of(group.begin(),group.end(),[&](P p){return ProviderEligible(p,req,rank.load(),betterCooling);} ))continue;
+        try{
+            workers.emplace_back([&,group]{
+                const HRESULT apartment=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
+                bool cooling=betterCooling;
+                int localRank=rank.load();
+                try{
+                    for(P p:group){
+                        if(token.load()!=1||!alive())break;
+                        if(!ProviderEligible(p,req,std::max(localRank,rank.load()),cooling))continue;
+                        auto answer=fetch(p,&token,1);
+                        if(token.load()!=1||!alive())break;
+                        cooling|=answer.backoffBetter;
+                        localRank=std::max(localRank,LyricQuality(answer.data));
+                        {
+                            std::lock_guard<std::mutex> g(mutex);
+                            queue.push_back(std::move(answer));
+                        }
+                        ready.notify_one();
+                    }
+                }catch(...){
+                    // Network/parse exceptions are misses, not fatal to Explorer.
+                    workerFailure.store(true);
+                }
+                if(SUCCEEDED(apartment))CoUninitialize();
+                {std::lock_guard<std::mutex> g(mutex);++finished;}
+                ready.notify_one();
+            });
+        }catch(...){transient=true;} // Work already launched still completes safely.
+    }
+    bool published=false;
+    for(;;){
+        if(!alive())token.store(2);
+        std::vector<LyricsProviderResponse> batch;
+        bool allDone=false;
+        {
+            std::unique_lock<std::mutex> g(mutex);
+            ready.wait_for(g,std::chrono::milliseconds(25),[&]{return !queue.empty()||finished==workers.size();});
+            batch.swap(queue);
+            allDone=finished==workers.size();
+        }
+        if(alive()){
+            for(auto& response:batch){
+                transient|=response.transient;
+                if(LyricQuality(response.data)<=LyricQuality(best)||!alive())continue;
+                best=std::move(response.data);
+                rank.store(LyricQuality(best));
+                if(rank.load()>=5)token.store(2);
+                published=rank.load()>=3&&publish(best);
+            }
+        }
+        if(allDone)break;
+    }
+    transient|=workerFailure.load();
+    return alive()&&published;
+}
+
 static int ClampPlainLyricScroll(int scroll, int lineCount, int visibleLines) {
     const int visible = std::max(1, visibleLines);
     return std::clamp(scroll, 0, std::max(0, lineCount - visible));
@@ -6208,7 +6292,8 @@ static HttpFetchResult FetchLrclibPath(const std::wstring& path, std::string& bo
 #ifdef LYRICS_FIXTURE
     if (g_lyricsHttpPreview) return g_lyricsHttpPreview(path, body, status, cancelSeq, mySeq);
 #endif
-    return HttpGetHttpsUtf8Ex(L"lrclib.net", path, body, status, cancelSeq, mySeq);
+    HttpsRequestOptions opts;opts.preventRedirect=true;opts.lookupTimeout=2400;
+    return HttpGetHttpsUtf8Ex(L"lrclib.net", path, body, status, cancelSeq, mySeq,opts);
 }
 
 static bool TryFetchLrclibForTrack(
@@ -6424,6 +6509,7 @@ static DWORD WINAPI LyricsWorkerThreadProc(LPVOID param) {
             continue;
         }
         handledSeq = reqSeq;
+        if(req.cacheDelivered)continue;
 
         if (!req.active || req.trackKey.empty()) {
             std::lock_guard<std::mutex> lock(g_lyricsMutex);
@@ -6474,24 +6560,25 @@ static DWORD WINAPI LyricsWorkerThreadProc(LPVOID param) {
                     LyricsPublishContext ctx{rt,req,reqSeq};
                     return PublishCurrentLyrics(&ctx,data);
                 };
-                auto fetch=[&](LyricProvider provider){
+                bool initialPublished=localHit&&LyricQuality(result)>=3&&publish(result);
+                auto fetch=[&](LyricProvider provider,std::atomic<uint64_t>* cancel,uint64_t lookupId){
                     LyricsProviderResponse answer;
                     DWORD status=0;
                     switch(provider){
                         case LyricProvider::Lrclib:
 #ifdef LYRICS_FIXTURE
                             if(g_lyricsPreviewHooks.online)
-                                g_lyricsPreviewHooks.online(req,answer.data,&g_lyricsReqSeq,reqSeq);
+                                g_lyricsPreviewHooks.online(req,answer.data,cancel,lookupId);
                             else
 #endif
-                                TryFetchLrclibForTrack(req,answer.data,&g_lyricsReqSeq,reqSeq,
+                                TryFetchLrclibForTrack(req,answer.data,cancel,lookupId,
                                                        nullptr,nullptr,&syncedSearchTried);
                             break;
                         case LyricProvider::Better:
                         case LyricProvider::QQ:
                         case LyricProvider::Kugou:
 #ifndef LYRICS_FIXTURE
-                            TryBetterLyrics(req,answer.data,&g_lyricsReqSeq,reqSeq,
+                            TryBetterLyrics(req,answer.data,cancel,lookupId,
                                             provider==LyricProvider::QQ,&status,provider==LyricProvider::Kugou);
                             if(status==429){
                                 // Do not send another request to the same rate-limited host.
@@ -6507,13 +6594,13 @@ static DWORD WINAPI LyricsWorkerThreadProc(LPVOID param) {
                             break;
                         case LyricProvider::Unison:
 #ifndef LYRICS_FIXTURE
-                            TryUnisonLyrics(req,answer.data,&g_lyricsReqSeq,reqSeq,answer.transient);
+                            TryUnisonLyrics(req,answer.data,cancel,lookupId,answer.transient);
 #endif
                             break;
                         case LyricProvider::Red:
                         case LyricProvider::Mega:
 #ifndef LYRICS_FIXTURE
-                            TryAdditionalLyrics(req,provider==LyricProvider::Red,answer.data,&g_lyricsReqSeq,reqSeq);
+                            TryAdditionalLyrics(req,provider==LyricProvider::Red,answer.data,cancel,lookupId);
 #endif
                             break;
                     }
@@ -6523,8 +6610,9 @@ static DWORD WINAPI LyricsWorkerThreadProc(LPVOID param) {
                     return answer;
                 };
                 const auto oldQuality=LyricQuality(result);
-                alreadyPublished=RunAutomaticLyrics(req,result,betterCooling,fetch,alive,publish,providerTransient);
+                alreadyPublished=RunFastLyrics(req,result,betterCooling,fetch,alive,publish,providerTransient);
                 upgraded=LyricQuality(result)>oldQuality;
+                if(!upgraded&&initialPublished)alreadyPublished=true;
             }
             result.trackKey=req.trackKey;
             if(result.status==LyricsStatus::None)result.status=LyricsStatus::NotFound;
@@ -6568,6 +6656,7 @@ static bool RequestLyricsLookupForTrack(
 
     std::wstring key = MakeTrackLyricsKey(media);
     bool allowOnline = (onlineOverride >= 0) ? (onlineOverride != 0) : (cfg.lyricsSource == LyricsSourceMode::LrclibAndLocal);
+    bool delivered=false;
     {
         std::lock_guard<std::mutex> lock(g_lyricsMutex);
         if (!forceClearCache && media.active && !key.empty() && g_lyricsPendingReq.active &&
@@ -6599,10 +6688,19 @@ static bool RequestLyricsLookupForTrack(
             g_lyricsPendingReq.lrcRed=cfg.lyricsLrcRed;
             g_lyricsPendingReq.megalobiz=cfg.lyricsMegalobiz;
             g_lyricsPendingReq.active = true;
+            g_lyricsPendingReq.cacheDelivered=false;
             g_lyricsReqSeq++;
+            LyricsTrackData cached;
+            if(!forceClearCache&&RecallLyrics(key+L"|providers:"+std::to_wstring(LyricsProviderMask(g_lyricsPendingReq)),
+                                              cached,GetTickCount64())&&LyricQuality(cached)>=2){
+                cached.trackGeneration=media.trackGeneration;cached.sourceEpoch=media.sourceEpoch;
+                g_lyricsReady=std::move(cached);
+                g_lyricsPendingReq.cacheDelivered=true;delivered=true;
+            }
         }
     }
     auto rt = GetCurrentRuntimeState();
+    if(delivered&&rt)PostToRuntimeOverlay(rt,WM_APP_LYRICS_READY,0,0);
     HANDLE ev = rt ? rt->lyricsWakeEvent : g_lyricsWakeEvent;
     if (ev) SetEvent(ev);
     return true;
@@ -14711,7 +14809,7 @@ static bool EvaluateActiveLyric(
         }
         const float minWidth=std::max(300.f,float(cfg.compactWidth));
         const float limit=std::min(float(cfg.lyricsCompactMaxWidth),float(std::max(1,ui.canvasDipW-kCanvasPaddingX)));
-        auto fit=[&](float length){return std::min(limit,std::max(minWidth,std::ceil(length)+62.f+(ui.lyricsData.sourceUrl.empty()?0.f:68.f)));};
+        auto fit=[&](float length){return std::min(limit,std::max(minWidth,std::ceil(length)+62.f));};
         // Keep the current layout stable while the contour makes room for the next phrase.
         ui.compactLyricsWidthCur=fit(ui.compactLineWidth);
         ui.compactShapeWidth=ui.compactLyricsWidthCur;
@@ -27008,35 +27106,12 @@ static void DrawMediaLyricStage(const UiDrawCtx& ctx,D2D1_RECT_F stage,const UiS
                                 bool compact,bool online,bool canSeek){
     auto& ui=ctx.ui;
     auto& data=ui.lyricsData;
-    if(!data.sourceUrl.empty()&&(data.status==LyricsStatus::Synced||data.status==LyricsStatus::Unsynced)&&stage.bottom-stage.top>=42.f){
-        const float half=data.sourceCreditUrl.empty()?stage.right:(stage.left+stage.right)*.5f;
-        const auto link=D2D1::RectF(stage.left,stage.bottom-18.f,half,stage.bottom);
-        UiTextButton(ctx,link,data.sourceLabel.c_str(),HitId::LyricsSourceLink,0,IconGlyph::None,false,false,true);
-        if(!data.sourceCreditUrl.empty()){
-            const auto credit=D2D1::RectF(half,stage.bottom-18.f,stage.right,stage.bottom);
-            UiTextButton(ctx,credit,data.sourceCreditName.c_str(),HitId::LyricsContributorLink,0,IconGlyph::None,false,false,true);
-        }
-        stage.bottom-=20.f;
-    }
     const float width=stage.right-stage.left,height=stage.bottom-stage.top;
     if(width<72.f||height<22.f||!ui.dwriteFactory)return;
-    if(compact&&ui.mediaInlineLyrics)RegisterHit(ui,HitId::LyricWheelBody,0,stage,true);
-    if(data.status==LyricsStatus::PossibleMatch&&!data.lines.empty()){
-        const auto middle=(stage.top+stage.bottom)*.5f;
-        const auto rc=D2D1::RectF(stage.left+2.f,middle-13.f,stage.right-2.f,middle+13.f);
-        UiTextButton(ctx,rc,ctx.cfg.resolvedLang==UiLang::Vi?L"Thử lời QQ (chưa xác minh)":L"Try QQ (unverified)",
-                     HitId::LyricsAcceptPossible,0,IconGlyph::None,false,false,true);
-        return;
-    }
+    // A right-click on the lyric area opens the existing context menu.
+    // Keep the full stage for text and leave left-click seek targets above it.
+    RegisterHit(ui,HitId::LyricWheelBody,0,stage,true);
     if(data.status!=LyricsStatus::Synced&&data.status!=LyricsStatus::Unsynced){
-        if(data.status!=LyricsStatus::Loading&&data.status!=LyricsStatus::Instrumental&&
-           LyricsOnlineUiState(ui,ctx.cfg)!=LyricsOnlineUi::Off&&height>=30.f){
-            const auto rc=D2D1::RectF(stage.left+4.f,stage.bottom-24.f,stage.right-4.f,stage.bottom);
-            UiTextButton(ctx,rc,ctx.cfg.resolvedLang==UiLang::Vi?L"Tìm lại từ các nguồn":L"Retry all sources",
-                         HitId::LyricsRetry,0,IconGlyph::None,false,false,true);
-            stage.bottom-=25.f;
-            if(stage.bottom-stage.top<22.f)return;
-        }
         if(compact){
             const auto align=ui.tfMeta->GetTextAlignment();
             const auto para=ui.tfMeta->GetParagraphAlignment();
@@ -30309,11 +30384,10 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
                         const float mix=t*t*(3.f-2.f*t);
                         const float out=std::min(1.f,t*1.45f);
                         const float incoming=std::min(1.f,t*(longer?1.06f:1.16f));
-                        const float credit=ui.lyricsData.sourceUrl.empty()?0.f:68.f;
-                        const float edge=(lyricChip?right-18.f:startX-6.f)-credit;
+                        const float edge=lyricChip?right-18.f:startX-6.f;
                         const float avail=std::max(1.f,edge-curX);
                         // Fit each lyric once against its destination width, independent of playback time.
-                        const float lane=lyricChip&&ui.compactLyricsWidthCur>46.f?ui.compactLyricsWidthCur-46.f-credit:avail;
+                        const float lane=lyricChip&&ui.compactLyricsWidthCur>46.f?ui.compactLyricsWidthCur-46.f:avail;
                         const float delta=std::min(h*.5f,17.f)*ui.lyricStep;
                         ui.rt->PushAxisAlignedClip({curX,topY+1.f,edge,bottom-1.f},D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
                         auto lineAt=[&](int n,float length,float y,float alpha,bool current){
@@ -30355,12 +30429,6 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
                         }else lineAt(ui.compactDisplayLine-ui.lyricStep,ui.compactOldWidth,midY-delta*mix,1.f-out*out*(3.f-2.f*out),false);
                         lineAt(ui.compactDisplayLine,ui.compactLineWidth,midY+delta*(1.f-mix),incoming*incoming*(3.f-2.f*incoming),true);
                         ui.rt->PopAxisAlignedClip();
-                        if(credit>0.f){
-                            UiDrawCtx badge{ui,cfg,mc,fgPal,ui.rt.Get()};
-                            UiTextButton(badge,D2D1::RectF(edge,midY-11.f,edge+credit,midY+11.f),
-                                ui.lyricsData.sourceLabel.c_str(),HitId::LyricsSourceLink,0,IconGlyph::None,false,false,true);
-                            priLeftEnd=std::min(priLeftEnd,edge);
-                        }
                     } else if (cleanChip && w>=150.f && !media.title.empty()) {
                         ui.compactTitleDrawn=ui.mode==JunkiNotchVisualMode::Compact&&media.playing&&ui.compactDisplayLine<0;
                         auto face=ui.tfSmall.Get();
@@ -31351,8 +31419,6 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
                         UiTextButton(ctx, D2D1::RectF(offRight - 90.0f, viewTop + 2.0f, offRight - 66.0f, viewTop + 22.0f),
                                      L"-", HitId::LyricsOffsetMinus, 0, IconGlyph::None, false, false, true);
                         std::wstring subStatus=MediaLyricsStatusLabel(ui.lyricsData.status,L);
-                        if(!ui.lyricsData.sourceLabel.empty()&&ui.lyricsData.status==LyricsStatus::Synced)
-                            subStatus+=L" · "+ui.lyricsData.sourceLabel;
                         if(ui.tfMeta){
                             ui.tfMeta->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
                             ui.tfMeta->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
@@ -34551,7 +34617,7 @@ struct View : SettingsUI::SettingsBase {
    }else if(detail==16){
     section(tr(L"Lookup",L"Tra cứu"));
     toggle(L"lyrics.onlineAuto",tr(L"Automatic",L"Tự động"),tr(L"Tries enabled sources on every song",L"Tự chuyển nguồn cho mỗi bài"));
-    section(tr(L"Enabled sources (in priority order)",L"Nguồn lời nhạc (theo thứ tự ưu tiên)"));
+    section(tr(L"Enabled sources",L"Nguồn lời nhạc đã bật"));
     toggle(L"lyrics.betterLyrics",tr(L"Better Lyrics · syllable / line",L"Better Lyrics · âm tiết / dòng"));
     toggle(L"lyrics.unison",tr(L"Unison · syllable / word / line / plain",L"Unison · âm tiết / từ / dòng / văn bản"));
     toggle(L"lyrics.lrcRed",tr(L"BiniLyrics / lrc.red · syllable / line",L"BiniLyrics / lrc.red · âm tiết / dòng"));
@@ -35362,6 +35428,27 @@ static bool Key(MSG& m){
 }
 }
 
+
+struct LyricMenuItem { UINT command; std::wstring title; bool enabled=true; };
+static std::wstring EscapeLyricMenuLabel(const std::wstring& text){
+    std::wstring safe;
+    for(wchar_t c:text){if(c<32||c==127)continue;if(c==L'&')safe+=L'&';safe+=c;}
+    return safe;
+}
+static std::vector<LyricMenuItem> LyricsContextItems(const LyricsTrackData& d,bool online,bool vi){
+    std::vector<LyricMenuItem> items;
+    if(!d.sourceLabel.empty()&&(d.status==LyricsStatus::Synced||d.status==LyricsStatus::Unsynced)){
+        const auto label=(vi?L"Nguồn lời: ":L"Lyrics from ")+EscapeLyricMenuLabel(d.sourceLabel);
+        items.push_back({407,label,!d.sourceUrl.empty()});
+        if(!d.sourceCreditName.empty()&&!d.sourceCreditUrl.empty())
+            items.push_back({408,(vi?L"Người gửi: ":L"Submitted by ")+EscapeLyricMenuLabel(d.sourceCreditName),true});
+    }
+    if(d.status==LyricsStatus::PossibleMatch&&!d.lines.empty())
+        items.push_back({409,vi?L"Thử lời QQ (chưa xác minh)":L"Try QQ (unverified)",true});
+    if(online&&d.status!=LyricsStatus::Loading)
+        items.push_back({410,vi?L"Tìm lại lời từ các nguồn":L"Retry lyrics from sources",true});
+    return items;
+}
 static void ShowSecondaryContextMenu(
     JunkiNotchUiController& ui, const ModSettings& cfg, const D2D1_RECT_F& anchorRc) {
 
@@ -35419,9 +35506,17 @@ static void ShowSecondaryContextMenu(
     }
 
     AppendMenuW(hRoot,MF_STRING,405,L"Settings...\tCtrl+Alt+S");
-    if(ui.expandedActivity==ActivityId::Media){
-        AppendMenuW(hRoot,MF_STRING,406,cfg.resolvedLang==UiLang::Vi?L"Lời đầy đủ và đồng bộ":L"Full lyrics and sync");
-
+    const bool mediaContext=(ui.mode==JunkiNotchVisualMode::Expanded&&ui.expandedActivity==ActivityId::Media)||
+        (ui.mode==JunkiNotchVisualMode::Compact&&ui.compactPrimary==ActivityId::Media);
+    const auto menuKey=ui.lyricsData.trackKey;
+    const auto menuGeneration=ui.lyricsData.trackGeneration;
+    const auto menuEpoch=ui.lyricsData.sourceEpoch;
+    if(mediaContext){
+        if(ui.mode==JunkiNotchVisualMode::Expanded)
+            AppendMenuW(hRoot,MF_STRING,406,cfg.resolvedLang==UiLang::Vi?L"Lời đầy đủ và đồng bộ":L"Full lyrics and sync");
+        for(const auto& item:LyricsContextItems(ui.lyricsData,LyricsOnlineUiState(ui,cfg)!=LyricsOnlineUi::Off,
+                                                  cfg.resolvedLang==UiLang::Vi))
+            AppendMenuW(hRoot,MF_STRING|(item.enabled?0:MF_GRAYED),item.command,item.title.c_str());
     }
     AppendMenuW(hRoot,MF_SEPARATOR,0,nullptr);
     AppendMenuW(hRoot, MF_POPUP, reinterpret_cast<UINT_PTR>(hMods),  L.modulesLabel);
@@ -35446,6 +35541,15 @@ static void ShowSecondaryContextMenu(
     DestroyMenu(hRoot);
 
     if(cmd==405){GearSettings::Open(ui);return;}
+    if(cmd>=407&&cmd<=410){
+        // A provider/track may change while TrackPopupMenu pumps the UI queue.
+        if(ui.lyricsData.trackKey!=menuKey||ui.lyricsData.trackGeneration!=menuGeneration||
+           ui.lyricsData.sourceEpoch!=menuEpoch)return;
+        const auto hit=cmd==407?HitId::LyricsSourceLink:cmd==408?HitId::LyricsContributorLink:
+            cmd==409?HitId::LyricsAcceptPossible:HitId::LyricsRetry;
+        HandleClickAction(ui,HitRegion{hit,0,{},true},0.f);
+        return;
+    }
     if(cmd==406){
         const bool wasClosed=!LyricsAreaOpen(ui);
         ui.mediaShowLyrics=true;ui.renderDirty=true;
@@ -39034,6 +39138,14 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
             float dipX = GET_X_LPARAM(lParam) / ui->frameScale;
             float dipY = GET_Y_LPARAM(lParam) / ui->frameScale;
             HitRegion hr = HitTestDip(*ui, dipX, dipY);
+            if(hr.id==HitId::LyricWheelBody||hr.id==HitId::MediaLyricSeek||
+               hr.id==HitId::MediaInlineLyrics||
+               (hr.id==HitId::CompactPrimary&&hr.param==int(ActivityId::Media))){
+                const ModSettings cfg=GetSettingsCopy();
+                ShowSecondaryContextMenu(*ui,cfg,D2D1::RectF(dipX,dipY,dipX,dipY));
+                StepAllAnimations(*ui,true);
+                return 0;
+            }
             if ((hr.id == HitId::ShelfCardBase || hr.id == HitId::ShelfCardRemoveBase) &&
                 hr.param >= 0 && hr.param < static_cast<int>(ui->shelf.size())) {
                 ModSettings cfg = GetSettingsCopy();

@@ -29,3 +29,11 @@ Mở Ctrl+Alt+S → Nhạc và lời → Lyrics Source. Các nguồn có công t
 Tài liệu: https://docs.betterlyrics.org/unison ; https://docs.betterlyrics.org/braccato/provider ; https://lrc.red/api ; https://github.com/musixmatch/musixmatch-sdk
 
 Kiểm thử: 48 ca offline, 3 API thực tế với các bài công khai, một ca TTML theo dòng trên bài thử được người dùng yêu cầu, tất cả đạt. Layout Lyrics Source được vẽ và kiểm tra bằng fixture biệt lập ở DPI 100/125/150% (EN/VI); tất cả 6 đạt. Test UI không đọc cấu hình thật.
+
+## Pro.199: giao diện gọn và tải nhanh khi đổi bài
+
+Ẩn nút nguồn, Try QQ, Retry và badge ghi nguồn trong phần phát. Bấm chuột phải vùng lời nhạc để mở liên kết nguồn và người đóng góp, thử ứng viên QQ hoặc tìm lại khi phù hợp. Các công tắc trong Lyrics Source vẫn giữ nguyên.
+
+Các nhóm nguồn độc lập tìm song song; Better Lyrics, Portato và Legato dùng chung máy chủ nên vẫn tìm tuần tự trong nhóm. Kết quả đã xác minh đầu tiên có thể hiển thị ngay và chỉ được nâng cấp bằng kết quả chất lượng cao hơn. Cache hợp lệ được đưa vào giao diện ngay khi đổi bài. Khi đổi bài, kết quả cũ không được áp dụng. Không đọc danh sách phát hoặc bật điều khiển từ xa của trình phát; Windows Media Session chỉ cung cấp thông tin bài hiện tại.
+
+Kiểm thử: build x64 với -Werror, 60 ca offline đạt. Kiểm tra cài đặt xác nhận DLL mới được nạp trong cả hai tiến trình Explorer; chưa kiểm thử phát trực tiếp trên từng trình nghe nhạc.

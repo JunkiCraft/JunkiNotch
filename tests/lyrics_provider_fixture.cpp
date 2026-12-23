@@ -115,6 +115,63 @@ int main(int argc,char** argv){
         expect("no LRCLIB request if disabled",!ProviderEligible(LyricProvider::Lrclib,mask,0,false)&&ProviderEligible(LyricProvider::QQ,mask,0,false));
     }
 
+
+    {
+        LyricsTrackData d;d.status=LyricsStatus::Synced;d.sourceLabel=L"Unison";d.sourceUrl=L"https://unison.betterlyrics.org/song/ABCDEFGHIJK";
+        d.sourceCreditName=L"A&B";d.sourceCreditUrl=L"https://unison.betterlyrics.org/curator/test";
+        auto items=LyricsContextItems(d,true,false);
+        expect("credits in contextual menu only",items.size()==3&&items[0].command==407&&items[0].enabled&&items[1].command==408&&items[1].enabled&&items[2].command==410);
+        expect("menu escapes author accelerator",items[1].title.find(L"A&&B")!=std::wstring::npos);
+        d.status=LyricsStatus::PossibleMatch;d.lines.resize(1);
+        items=LyricsContextItems(d,true,true);
+        expect("manual QQ and retry available on demand",items.size()==2&&items[0].command==409&&items[1].command==410);
+        d.status=LyricsStatus::Loading;items=LyricsContextItems(d,true,false);
+        expect("no retry during active loading",items.empty());
+        d.status=LyricsStatus::NotFound;items=LyricsContextItems(d,false,false);
+        expect("offline no retry",items.empty());
+        d.status=LyricsStatus::Synced;d.sourceUrl.clear();d.sourceCreditUrl.clear();d.sourceCreditName.clear();
+        items=LyricsContextItems(d,false,false);
+        expect("source without homepage is informational",items.size()==1&&!items[0].enabled);
+    }
+
+    {
+        using P=LyricProvider;LyricsRequest reqFast{};reqFast.allowOnline=true;reqFast.lrclib=false;reqFast.better=true;reqFast.unison=true;
+        auto make=[](LyricsStatus status,bool word=false){LyricsTrackData d;d.status=status;
+            if(status==LyricsStatus::Synced||status==LyricsStatus::PossibleMatch){LyricLine l;l.text=L"test";l.hasWordTimes=word;if(word)l.words.resize(2);d.lines.push_back(l);}
+            if(status==LyricsStatus::Unsynced)d.plainLines.push_back(L"test");return d;};
+        LyricsTrackData best;bool transient=false;
+        std::atomic<bool> linePublished{false},slowWaiting{false},early{false},aliveFlag{true};std::atomic<int> publishCount{0};
+        auto alive=[&]{return aliveFlag.load();};
+        auto publish=[&](const LyricsTrackData& data){++publishCount;if(LyricQuality(data)==4){early.store(slowWaiting.load());linePublished.store(true);}return true;};
+        auto fetch=[&](P p,std::atomic<uint64_t>* token,uint64_t id){LyricsProviderResponse r;
+            if(p==P::Better){slowWaiting=true;const auto start=GetTickCount64();while(!linePublished&&token->load()==id&&GetTickCount64()-start<1200)Sleep(5);
+                r.data=make(LyricsStatus::Synced,true);}
+            if(p==P::Unison){const auto start=GetTickCount64();while(!slowWaiting&&GetTickCount64()-start<500)Sleep(2);r.data=make(LyricsStatus::Synced);}
+            return r;};
+        expect("parallel source publishes line before slower provider completes",RunFastLyrics(reqFast,best,false,fetch,alive,publish,transient)&&early&&publishCount==2&&LyricQuality(best)==5);
+        reqFast.unison=false;reqFast.qq=true;reqFast.kugou=true;best={};transient=false;
+        std::vector<P> calls;std::atomic<int> active{0};std::atomic<bool> overlap{false};
+        auto oneHost=[&](P p,std::atomic<uint64_t>*,uint64_t){if(active.fetch_add(1)!=0)overlap=true;calls.push_back(p);Sleep(5);active.fetch_sub(1);return LyricsProviderResponse{};};
+        RunFastLyrics(reqFast,best,false,oneHost,alive,publish,transient);
+        expect("same-host Better/QQ/KuGou remain sequential",!overlap&&calls==std::vector<P>{P::Better,P::QQ,P::Kugou});
+        calls.clear();reqFast.allowOnline=false;RunFastLyrics(reqFast,best,false,oneHost,alive,publish,transient);
+        expect("fast mode offline never contacts a provider",calls.empty());
+        reqFast.allowOnline=true;reqFast.qq=false;reqFast.kugou=false;publishCount=0;aliveFlag=true;best={};
+        auto cancel=[&](P,std::atomic<uint64_t>*,uint64_t){aliveFlag=false;LyricsProviderResponse r;r.data=make(LyricsStatus::Synced,true);return r;};
+        expect("rapid track switch discards pending old result",!RunFastLyrics(reqFast,best,false,cancel,alive,publish,transient)&&publishCount==0&&LyricQuality(best)==0);
+        aliveFlag=true;best={};publishCount=0;
+        auto candidate=[&](P,std::atomic<uint64_t>*,uint64_t){LyricsProviderResponse r;r.data=make(LyricsStatus::PossibleMatch);return r;};
+        expect("parallel path keeps tentative lyrics unconfirmed",!RunFastLyrics(reqFast,best,false,candidate,alive,publish,transient)&&publishCount==0&&LyricQuality(best)==2);
+        // Exact cache keyed by real SMTC metadata and enabled providers; no provider calls.
+        MediaState m{};m.active=true;m.title=L"Synthetic Cached Song";m.artist=L"Synthetic Artist";m.album=L"Synthetic Album";m.durationSec=120;m.trackGeneration=55;m.sourceEpoch=7;
+        ModSettings cfg{};cfg.lyricsOnlineAuto=true;cfg.lyricsLrclib=true;
+        LyricsRequest cacheReq{};cacheReq.allowOnline=true;cacheReq.lrclib=true;
+        LyricsTrackData cached=make(LyricsStatus::Synced);cached.trackKey=MakeTrackLyricsKey(m);
+        {std::lock_guard<std::mutex> g(g_lyricsMutex);RememberLyrics(cached.trackKey+L"|providers:"+std::to_wstring(LyricsProviderMask(cacheReq)),cached,GetTickCount64(),false);}
+        const bool posted=RequestLyricsLookupForTrack(m,cfg,false,1);
+        {std::lock_guard<std::mutex> g(g_lyricsMutex);expect("cache hit ready immediately with current generation",posted&&g_lyricsPendingReq.cacheDelivered&&g_lyricsReady.trackGeneration==55&&g_lyricsReady.sourceEpoch==7);}
+    }
+
     if(argc==2&&std::string(argv[1])=="--live"){
     req.title=L"E85";req.artist=L"Don Toliver";req.album=L"OCTANE";req.durationSec=153;
     bool red=TryAdditionalLyrics(req,true,data,nullptr,0);std::printf("LIVE lrc.red %s (lines=%zu, no contents logged)\n",red?"PASS":"UNVERIFIED",red?data.lines.size():0);

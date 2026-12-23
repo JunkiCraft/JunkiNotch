@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.202
+// @version         3.9.0-rc.3-pro.203
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -13,7 +13,7 @@
 
 // ==WindhawkModReadme==
 /*
-# JunkiNotch 3.9.0-rc.3-pro.202
+# JunkiNotch 3.9.0-rc.3-pro.203
 
 Mod C++23 cho Explorer trên Windows 11 x64. Nhấn Ctrl+Alt+S để mở Settings. Tìm phím tắt trong Giới thiệu, Gemini trong Trợ lý và Google Calendar trong Việc cần làm → Lịch và công việc. Settings lưu tùy chỉnh trong kho dữ liệu của mod. Mọi tùy chỉnh của mod nằm trong menu bánh răng. Cấu hình cũ vẫn được đọc khi nâng cấp.
 
@@ -5418,7 +5418,7 @@ static HttpFetchResult HttpGetHttpsUtf8Ex(
 
     HttpFetchResult res = HttpFetchResult::NetworkUnavailable;
     if (pOpen && pConn && pReq && pSend && pRecv && pQryHdr && pRead && pClose) {
-        const wchar_t* agent=options.userAgent?options.userAgent:L"JunkiNotch/3.9.0-rc.3-pro.202 (Windhawk)";
+        const wchar_t* agent=options.userAgent?options.userAgent:L"JunkiNotch/3.9.0-rc.3-pro.203 (Windhawk)";
         HINTERNET_WH hSess = pOpen(agent, 4, nullptr, nullptr, 0);
         if (!hSess) hSess = pOpen(agent, 0, nullptr, nullptr, 0);
         if (hSess) {
@@ -11746,6 +11746,26 @@ struct JunkiNotchUiController {
     LARGE_INTEGER pageStartQpc{};
     float pageTimeScale=1.f;
     Spring mediaPaneReveal;
+    ULONGLONG inlineLyricsToggleAt=0;
+    float inlineLyricsPoseBias=0.f;
+    bool InlineLyricsSurface()const{
+        return mode==JunkiNotchVisualMode::Expanded&&expandedActivity==ActivityId::Media&&
+            panelPage==0&&!mediaShowLyrics;
+    }
+    bool InlineLyricsNeedsFrame()const{
+        return inlineLyricsToggleAt&&InlineLyricsSurface()&&
+            (mediaPaneReveal.t!=(mediaInlineLyrics?1.f:0.f)||!mediaPaneReveal.IsSettled(.012f)||
+             !spW.IsSettled(.12f)||!spH.IsSettled(.12f));
+    }
+    bool InlineLyricsFramePending()const{
+        return InlineLyricsNeedsFrame()&&frameTimer&&animTimerHighFps;
+    }
+    bool HoldInlineLyricsLeave(ULONGLONG now)const{
+        // The animated edge can travel beneath the cursor. Do not fold the
+        // entire panel because of the transient leave during a rapid reversal.
+        return inlineLyricsToggleAt&&InlineLyricsSurface()&&now>=inlineLyricsToggleAt&&
+               now-inlineLyricsToggleAt<450;
+    }
     POINT foldedLyricsCursor{};
     bool foldedLyricsUnderPointer=false;
     int lyricsManualOffsetMs = 0;
@@ -15650,8 +15670,9 @@ static bool IsAskPanel(const JunkiNotchUiController& ui) {
 // Dock slots and page IDs are distinct from commands (gear, arrows, assistant).
 static void ComputeAdaptiveActivitySize(
     const JunkiNotchUiController& ui, const ModSettings& cfg, const MediaState& media,
-    float& outW, float& outH) {
+    float& outW, float& outH, std::optional<bool> inlinePaneOverride=std::nullopt) {
 
+    const bool inlinePane=inlinePaneOverride.value_or(ui.mediaInlineLyrics);
     ActivityDescriptor desc = GetActivityDescriptor(ui.expandedActivity);
     SizingMode szMode = ui.hasQuickSizing ? ui.quickSizingMode : cfg.sizingMode;
     if (szMode == SizingMode::Fixed) {
@@ -15695,8 +15716,8 @@ static void ComputeAdaptiveActivitySize(
                         outW = 486.0f;
                         outH = 238.0f;
                     } else {
-                        outW = ui.mediaInlineLyrics?560.f:396.f;
-                        outH = ui.mediaInlineLyrics?186.f:172.f;
+                        outW = inlinePane?560.f:396.f;
+                        outH = inlinePane?186.f:172.f;
                     }
                 } else {
                     outW = 396.f;
@@ -16002,7 +16023,7 @@ static void ComputeAdaptiveActivitySize(
         }
     }
     else if(ui.expandedActivity==ActivityId::Media && media.active && !ui.mediaShowLyrics){
-        outW=std::max(ui.mediaInlineLyrics?500.f:320.f,outW);
+        outW=std::max(inlinePane?500.f:320.f,outW);
         outH=std::max(outH,172.f);
     }
     outW = ClampVal(outW, desc.minW, std::max(desc.minW, monW - 32.0f));
@@ -16012,6 +16033,50 @@ static void ComputeAdaptiveActivitySize(
     const float hCap = cfg.dockEnabled ? 352.0f : 310.0f;
     const float minH = isAsk ? 54.f : desc.minH;
     outH = ClampVal(outH, minH, std::max(minH, std::min(hCap, monH * 0.62f)));
+}
+
+struct InlineLyricsWidthRange {float closed,open;};
+static InlineLyricsWidthRange InlineLyricsWidths(const JunkiNotchUiController& u,const ModSettings& cfg,const MediaState& media){
+    float closed=0,open=0,h=0;
+    ComputeAdaptiveActivitySize(u,cfg,media,closed,h,false);
+    ComputeAdaptiveActivitySize(u,cfg,media,open,h,true);
+    return {closed,open};
+}
+static bool InlineLyricsWidthCoupled(InlineLyricsWidthRange range){return range.open-range.closed>1.f;}
+static float InlineLyricsWidthMix(float width,InlineLyricsWidthRange range){
+    return ClampVal((width-range.closed)/std::max(1.f,range.open-range.closed),0.f,1.f);
+}
+static void BeginInlineLyricsSwitch(JunkiNotchUiController& u,const ModSettings& cfg,const MediaState& media,ULONGLONG now){
+    const auto range=InlineLyricsWidths(u,cfg,media);
+    // Preserve the already-painted pose, including an early click during opening.
+    u.inlineLyricsPoseBias=InlineLyricsWidthCoupled(range)?
+        ClampVal(u.mediaPaneReveal.x,0.f,1.f)-InlineLyricsWidthMix(u.spW.x,range):0.f;
+    u.inlineLyricsToggleAt=now;
+}
+static void AdvanceInlineLyricsPose(JunkiNotchUiController& u,const ModSettings& cfg,const MediaState& media,float dt,bool reduced){
+    const auto range=InlineLyricsWidths(u,cfg,media);
+    const float target=u.mediaInlineLyrics?1.f:0.f;
+    if(reduced){
+        u.inlineLyricsPoseBias=0;
+        u.mediaPaneReveal.Snap(target);
+        return;
+    }
+    if(!InlineLyricsWidthCoupled(range)){
+        // Fixed-size or constrained monitors may not have two distinct widths.
+        // Use one continuous spring for their content, rather than divide by zero.
+        LiquidDesign::Approach(u.mediaPaneReveal,target,dt,22.f,false);
+        return;
+    }
+    const float previous=u.mediaPaneReveal.x;
+    u.inlineLyricsPoseBias*=std::exp(-22.f*dt);
+    const float mix=InlineLyricsWidthMix(u.spW.x,range);
+    u.mediaPaneReveal.t=target;
+    u.mediaPaneReveal.x=ClampVal(mix+u.inlineLyricsPoseBias,0.f,1.f);
+    u.mediaPaneReveal.v=(u.mediaPaneReveal.x-previous)/std::max(.001f,dt);
+    if(u.spW.IsSettled(.12f)&&std::abs(u.inlineLyricsPoseBias)<.001f){
+        u.inlineLyricsPoseBias=0.f;
+        u.mediaPaneReveal.Snap(target);
+    }
 }
 
 enum class SurfaceLevel { Idle, Hover, Expanded };
@@ -31038,7 +31103,7 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
                         UiSegmentedControl(ctx,D2D1::RectF(bodyL,bodyTop,bodyL+138.f,bodyTop+22.f),captions,tabs,2,1);
                         viewTop+=26.f;
                     }
-                    const bool pausedCard=!ui.mediaShowLyrics&&!ui.mediaInlineLyrics;
+                    const bool pausedCard=!ui.mediaShowLyrics&&musicMix<.05f;
                     if(pausedCard&&sessW>0.f)RegisterHit(ui,HitId::MediaSessionPicker,0,
                         D2D1::RectF(cx-88,topY+16,cx+88,topY+38),true);
                     if(sessW>0.f&&ui.mediaShowLyrics){
@@ -31160,19 +31225,19 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
                             DrawMusicControl(ctx,lyricsButton,HitId::MediaInlineLyrics,IconGlyph::None,true,13.f,ui.mediaInlineLyrics);
                             const float speakerX=playerRight-12.f;
                             const auto volume=D2D1::RectF(speakerX-24.f,buttonY-12.f,speakerX,buttonY+12.f);
-                            const bool showVolume=requestedPane<.05f&&!ui.mediaInlineLyrics&&hw.audioReady&&
+                            const bool showVolume=requestedPane<.05f&&hw.audioReady&&
                                 (ui.mediaVolumeOpen||ctx.IsHovered(HitId::MediaVolumeReveal)||ctx.IsHovered(HitId::VolumeSlider)||
                                  ui.activeDragId==HitId::VolumeSlider);
                             if(requestedPane<.53f&&hw.audioReady){
                                 const bool faded=fadeLane(1.f-ui.DockReveal(requestedPane/.53f));
                                 const auto icon=hw.muted?IconGlyph::Mute:IconGlyph::Volume;
-                                if(requestedPane<.05f&&!ui.mediaInlineLyrics)
+                                if(requestedPane<.05f)
                                     DrawMusicControl(ctx,volume,HitId::MediaVolumeReveal,icon,true,14.f,showVolume);
                                 else DrawVectorIcon(ctx.rt,mc,icon,brText,speakerX-12.f,buttonY,14.f);
                                 if(faded)ui.rt->PopLayer();
                             }
                             const float volumeStart=std::max(center+spread+18.f,volume.left-64.f);
-                            if(requestedPane<.05f&&!ui.mediaInlineLyrics&&hw.audioReady&&volume.left-volumeStart>26.f)
+                            if(requestedPane<.05f&&hw.audioReady&&volume.left-volumeStart>26.f)
                                 DrawMusicVolumeRail(ctx,hw,volumeStart,volume.left,buttonY);
                         }
                         if(split&&laneAlpha>.001f&&playerTravel>.64f){
@@ -31192,7 +31257,7 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
                             const bool suppress=ui.flow.suppressHits;
                             if(scaled)ui.flow.suppressHits=true;
                             DrawMediaLyricStage(ctx,D2D1::RectF(lyricLeft,viewTop+5.f,lyricLeft+laneW/fit,bodyBot-13.f),L,true,true,
-                                                 !scaled&&ui.mediaInlineLyrics&&laneAlpha>.85f&&media.canSeek&&media.hasTimeline);
+                                                 !scaled&&laneAlpha>.85f&&media.canSeek&&media.hasTimeline);
                             ui.flow.suppressHits=suppress;
                             if(scaled)ui.rt->SetTransform(prevLane);
                             if(faded)ui.rt->PopLayer();
@@ -36416,17 +36481,19 @@ static void HandleClickAction(JunkiNotchUiController& ui, const HitRegion& hit, 
             break;
         case HitId::MediaInlineLyrics: {
             const bool wasClosed=!LyricsAreaOpen(ui);
+            MediaState current;
+            { std::lock_guard<std::mutex> lock(g_mediaMutex); current=g_mediaState; }
+            if(ui.InlineLyricsSurface()&&current.active){
+                BeginInlineLyricsSwitch(ui,cfg,current,GetTickCount64());
+                if(ui.hwnd)KillTimer(ui.hwnd,kTimerCollapseId);
+            }
             ui.mediaLaneChosen=true;
             ui.mediaInlineLyrics=!ui.mediaInlineLyrics;
             // The left edge can pass the pointer when the lyrics column retracts.
-            ui.foldedLyricsUnderPointer=!ui.mediaInlineLyrics && !ui.keyboardModeActive &&
-                ui.mouseInside && GetCursorPos(&ui.foldedLyricsCursor);
+            ui.foldedLyricsUnderPointer=!ui.mediaInlineLyrics&&!ui.keyboardModeActive&&
+                ui.mouseInside&&GetCursorPos(&ui.foldedLyricsCursor);
             ui.mediaVolumeOpen=false;
-            if(ui.mediaInlineLyrics&&wasClosed){
-                MediaState current;
-                { std::lock_guard<std::mutex> lock(g_mediaMutex); current=g_mediaState; }
-                NoteLyricsAreaOpened(ui, cfg, current);
-            }
+            if(ui.mediaInlineLyrics&&wasClosed)NoteLyricsAreaOpened(ui,cfg,current);
             ui.renderDirty=true;
             break;
         }
@@ -37116,6 +37183,10 @@ static void AdvanceJunkiNotchShape(JunkiNotchUiController& ui,const ModSettings&
         const float rate=notice?(local?12.4f:9.6f):(local?13.9f:12.3f);
         const float damping=notice?(local?.79f:.77f):(local?.99f:.99f);
         advance(ui.spW,rate,damping);advance(ui.spH,rate,damping);
+    }else if(musicMotion&&ui.InlineLyricsNeedsFrame()){
+        const float rate=cfg.motionStyle==1?28.f:22.f;
+        StepSpring(ui.spW,dt,rate*rate,2.f*rate*.98f);
+        StepSpring(ui.spH,dt,rate*rate,2.f*rate*.98f);
     }else{
         if(resizeLine)AdvancePhraseWidth(ui,cfg,dt);
         else if(opening)advance(ui.spW,20.f,floating?.91f:.84f);
@@ -37504,11 +37575,15 @@ static void StepAllAnimations(JunkiNotchUiController& ui, bool forceRender = fal
     // Preserve velocity on reversal, including a collapse mid-toggle.
     const bool playerActive=media.active && ui.expandedActivity==ActivityId::Media && !ui.mediaShowLyrics &&
         (ui.mode==JunkiNotchVisualMode::Expanded || (ui.mode==JunkiNotchVisualMode::Compact && ui.compactPrimary==ActivityId::Media));
-    if(playerActive){
-        const float paneTarget=ui.mediaInlineLyrics?1.f:0.f;
-        const float rate=(ui.mediaInlineLyrics?18.f:20.f)*(cfg.motionStyle==1?1.32f:1.f);
-        ui.renderDirty|=LiquidDesign::Approach(ui.mediaPaneReveal,paneTarget,dt,rate,reduceIcons);
-    }else ui.mediaPaneReveal.Snap(inlineLyrics?1.f:0.f);
+    const bool synchronizedPane=playerActive&&ui.InlineLyricsSurface()&&ui.inlineLyricsToggleAt;
+    if(!synchronizedPane){
+        ui.inlineLyricsToggleAt=0;ui.inlineLyricsPoseBias=0.f;
+        if(playerActive){
+            const float paneTarget=ui.mediaInlineLyrics?1.f:0.f;
+            const float rate=(ui.mediaInlineLyrics?18.f:20.f)*(cfg.motionStyle==1?1.32f:1.f);
+            ui.renderDirty|=LiquidDesign::Approach(ui.mediaPaneReveal,paneTarget,dt,rate,reduceIcons);
+        }else ui.mediaPaneReveal.Snap(inlineLyrics?1.f:0.f);
+    }else ui.mediaPaneReveal.t=ui.mediaInlineLyrics?1.f:0.f;
     if(ui.todayScroll.x!=ui.todayScroll.t||ui.todayScroll.v!=0.f){
         const bool hidden=ui.panelPage!=6||ui.mode!=JunkiNotchVisualMode::Expanded||ui.pageStart;
         ui.renderDirty|=LiquidDesign::Approach(ui.todayScroll,float(ui.todayOffset),dt,12.f,reduceIcons||hidden);
@@ -37676,6 +37751,12 @@ static void StepAllAnimations(JunkiNotchUiController& ui, bool forceRender = fal
         AdvanceJunkiNotchShape(ui,cfg,dt,playerActive,menuAvailable);
     }
 
+    if(synchronizedPane){
+        const float before=ui.mediaPaneReveal.x;
+        AdvanceInlineLyricsPose(ui,cfg,media,dt,reduceIcons);
+        ui.renderDirty|=before!=ui.mediaPaneReveal.x;
+        if(!ui.InlineLyricsNeedsFrame()&&!ui.HoldInlineLyricsLeave(nowTick))ui.inlineLyricsToggleAt=0;
+    }
     bool stillMoving = extrasMoving() || !ui.spW.IsSettled(0.12f) || !ui.spH.IsSettled(0.12f) || !ui.spBotR.IsSettled(0.12f) ||
                        !ui.spAlpha.IsSettled(0.01f) || !ui.spContentFade.IsSettled(0.01f) || !ui.spOsdVal.IsSettled(0.008f);
     if (wasMoving && !stillMoving) {
@@ -38259,6 +38340,10 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
                 return 0;
             } else if (wParam == kTimerCollapseId) {
                 KillTimer(hwnd, kTimerCollapseId);
+                if(ui->HoldInlineLyricsLeave(GetTickCount64())){
+                    SetTimer(hwnd,kTimerCollapseId,60,nullptr);
+                    return 0;
+                }
                 POINT at{};
                 if(ui->foldedLyricsUnderPointer && !ui->mouseInside && !ui->mediaInlineLyrics &&
                    ui->mode==JunkiNotchVisualMode::Expanded && ui->expandedActivity==ActivityId::Media &&
@@ -38418,7 +38503,7 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
                 }
                 // A page timer is already armed. Update hover and tooltip
                 // state now, but paint once at that deadline.
-                if(ui->PageFramePending()){
+                if(ui->PageFramePending()||ui->InlineLyricsFramePending()){
                     ui->renderDirty=true;
                     return 0;
                 }
@@ -38450,7 +38535,7 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
             }
             if (ui->mode == JunkiNotchVisualMode::Expanded) {
                 ui->renderDirty = true;
-                RenderJunkiNotch(*ui, false);
+                if(!ui->InlineLyricsFramePending())RenderJunkiNotch(*ui, false);
             }
             return 0;
 
@@ -38755,7 +38840,10 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
                     (ui->panelPage==2&&!ui->waterSettings&&(hr.param==20||hr.param==21||hr.param==24))))
                     SetCapture(hwnd);
                 else HandleClickAction(*ui, hr, dipX);
-                StepAllAnimations(*ui, true);
+                // Rapid input retargets the pending sample; it must not re-enter
+                // the renderer and present multiple competing poses per tick.
+                if(hr.id!=HitId::MediaInlineLyrics||!ui->InlineLyricsFramePending())
+                    StepAllAnimations(*ui, true);
             }
             return 0;
         }
@@ -38778,6 +38866,7 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
                 if(release.id==HitId::PanelAction&&release.param==ui->pressedParam)HandleClickAction(*ui,release,0.f);
             }
             const bool releasedPage = ui->pressedId==HitId::PanelPage;
+            const bool releasedLyrics = ui->pressedId==HitId::MediaInlineLyrics;
             bool hadPressed = (ui->pressedId != HitId::None);
             ui->activeDragId = HitId::None;
             ui->pressedId = HitId::None;
@@ -38789,7 +38878,7 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
             if (hadPressed) {
                 // Navigation committed on button down. Never submit a second
                 // copy of the same pose on release between two page samples.
-                if(releasedPage && ui->PageFramePending()){
+                if((releasedPage&&ui->PageFramePending())||(releasedLyrics&&ui->InlineLyricsFramePending())){
                     ui->renderDirty=true;
                     return 0;
                 }

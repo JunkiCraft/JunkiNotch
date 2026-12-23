@@ -242,6 +242,40 @@ int main(int argc,char** argv){
         expect("volume reveal reversal preserves current pose",mid>0.f&&mid<1.f&&rail.value==mid);
         rail.step(false,false,1800,true);expect("volume retract finishes at zero after grace",rail.value==0.f);
     }
+    {
+        auto u=std::make_unique<JunkiNotchUiController>();ModSettings cfg{};cfg.reducedMotionMode=ReducedMotionMode::Off;cfg.sizingMode=SizingMode::Auto;
+        MediaState m{};m.active=true;m.hasTimeline=true;m.durationSec=180;u->mode=JunkiNotchVisualMode::Expanded;u->expandedActivity=ActivityId::Media;u->panelPage=0;u->dpiScale=1;u->monRect={0,0,1920,1080};
+        const auto range=InlineLyricsWidths(*u,cfg,m);
+        expect("inline width endpoints use actual adaptive geometry",range.closed==396.f&&range.open==560.f&&InlineLyricsWidthCoupled(range));
+        bool continuous=true,aligned=true,noOvershoot=true,settled=true;float worst=0;
+        for(int hz:{60,120,144}){
+            u->mediaInlineLyrics=false;u->mediaPaneReveal.Snap(0);u->inlineLyricsToggleAt=0;u->inlineLyricsPoseBias=0;
+            float w,h,r,a;ComputeTargetGeometry(*u,cfg,m,w,h,r,a);u->spW.Snap(w);u->spH.Snap(h);u->spBotR.Snap(r);u->spAlpha.Snap(a);
+            for(int frame=0;frame<hz*4;frame++){
+                const bool toggle=frame<hz*3&&frame%std::max(1,hz/14)==0;
+                if(toggle){const auto oldW=u->spW,oldH=u->spH,oldMix=u->mediaPaneReveal;BeginInlineLyricsSwitch(*u,cfg,m,1000+1000ull*frame/hz);u->mediaInlineLyrics=!u->mediaInlineLyrics;
+                    continuous&=oldW.x==u->spW.x&&oldW.v==u->spW.v&&oldH.x==u->spH.x&&oldH.v==u->spH.v&&oldMix.x==u->mediaPaneReveal.x;}
+                ComputeTargetGeometry(*u,cfg,m,w,h,r,a);u->spW.t=w;u->spH.t=h;u->spBotR.t=r;u->spAlpha.t=a;u->mediaPaneReveal.t=u->mediaInlineLyrics?1.f:0.f;
+                const float prior=u->spW.x;AdvanceJunkiNotchShape(*u,cfg,1.f/hz,true,true);AdvanceInlineLyricsPose(*u,cfg,m,1.f/hz,false);
+                worst=std::max(worst,std::abs(u->spW.x-prior));
+                aligned&=std::abs(u->mediaPaneReveal.x-InlineLyricsWidthMix(u->spW.x,range))<.005f;
+                noOvershoot&=u->spW.x>=range.closed-.6f&&u->spW.x<=range.open+.6f&&std::isfinite(u->spH.x);
+            }
+            settled&=std::abs(u->spW.x-u->spW.t)<.2f&&std::abs(u->mediaPaneReveal.x-u->mediaPaneReveal.t)<.002f;
+        }
+        expect("rapid toggles preserve width height and pane pose at input",continuous);
+        expect("pane and actual width aligned at 60 120 144 Hz",aligned);
+        expect("rapid reversal bounds and no large frame jump",noOvershoot&&worst<24.f);
+        expect("final target settles after spam",settled);
+        u->inlineLyricsToggleAt=1000;expect("transient leave guarded but intentional leave expires",u->HoldInlineLyricsLeave(1100)&&!u->HoldInlineLyricsLeave(1450));
+        u->panelPage=2;expect("other pages do not inherit lyrics leave guard",!u->HoldInlineLyricsLeave(1100));u->panelPage=0;
+        cfg.sizingMode=SizingMode::Fixed;cfg.expandedWidth=560;u->hasQuickSizing=false;u->mediaInlineLyrics=true;u->mediaPaneReveal.Snap(0.f);
+        const auto same=InlineLyricsWidths(*u,cfg,m);AdvanceInlineLyricsPose(*u,cfg,m,.016f,false);
+        expect("same-width fixed layout uses finite fallback motion",!InlineLyricsWidthCoupled(same)&&u->mediaPaneReveal.x>0.f&&u->mediaPaneReveal.x<1.f);
+        AdvanceInlineLyricsPose(*u,cfg,m,.016f,true);expect("reduced motion snaps once to the desired pane",u->mediaPaneReveal.x==1.f&&u->mediaPaneReveal.v==0.f);
+        cfg.sizingMode=SizingMode::Auto;u->spW.Snap(440.f);u->mediaPaneReveal.Snap(.8f);BeginInlineLyricsSwitch(*u,cfg,m,2000);u->mediaInlineLyrics=false;
+        const float prev=u->mediaPaneReveal.x;AdvanceInlineLyricsPose(*u,cfg,m,.001f,false);expect("early click rebases existing visual phase",std::abs(u->mediaPaneReveal.x-prev)<.02f);
+    }
     if(argc==2&&std::string(argv[1])=="--live"){
     req.title=L"E85";req.artist=L"Don Toliver";req.album=L"OCTANE";req.durationSec=153;
     bool red=TryAdditionalLyrics(req,true,data,nullptr,0);std::printf("LIVE lrc.red %s (lines=%zu, no contents logged)\n",red?"PASS":"UNVERIFIED",red?data.lines.size():0);

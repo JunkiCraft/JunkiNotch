@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.203
+// @version         3.9.0-rc.3-pro.204
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -13,7 +13,7 @@
 
 // ==WindhawkModReadme==
 /*
-# JunkiNotch 3.9.0-rc.3-pro.203
+# JunkiNotch 3.9.0-rc.3-pro.204
 
 Mod C++23 cho Explorer trên Windows 11 x64. Nhấn Ctrl+Alt+S để mở Settings. Tìm phím tắt trong Giới thiệu, Gemini trong Trợ lý và Google Calendar trong Việc cần làm → Lịch và công việc. Settings lưu tùy chỉnh trong kho dữ liệu của mod. Mọi tùy chỉnh của mod nằm trong menu bánh răng. Cấu hình cũ vẫn được đọc khi nâng cấp.
 
@@ -5418,7 +5418,7 @@ static HttpFetchResult HttpGetHttpsUtf8Ex(
 
     HttpFetchResult res = HttpFetchResult::NetworkUnavailable;
     if (pOpen && pConn && pReq && pSend && pRecv && pQryHdr && pRead && pClose) {
-        const wchar_t* agent=options.userAgent?options.userAgent:L"JunkiNotch/3.9.0-rc.3-pro.203 (Windhawk)";
+        const wchar_t* agent=options.userAgent?options.userAgent:L"JunkiNotch/3.9.0-rc.3-pro.204 (Windhawk)";
         HINTERNET_WH hSess = pOpen(agent, 4, nullptr, nullptr, 0);
         if (!hSess) hSess = pOpen(agent, 0, nullptr, nullptr, 0);
         if (hSess) {
@@ -27598,12 +27598,12 @@ static void DrawCompactMusicClock(UiDrawCtx& c,float cx,float y,const HwState& h
     if(!military)GetTimeFormatEx(LOCALE_NAME_USER_DEFAULT,0,&now,L"tt",period,16);
     auto ink=c.mc.brTextPrimary.Get();
     DrawClockBattery(c,cx-(pomo||wave||c.cfg.eyesEnabled?55.f:40.f),y,hw,pomo);
-    const float tw=MeasureTextDip(ui.dwriteFactory.Get(),face,time,90.f);
-    const float pw=period[0]?MeasureTextDip(ui.dwriteFactory.Get(),suffix,period,60.f)+4.f:0.f;
+    const float tw=MeasureTextDip(ui.dwriteFactory.Get(),face,time);
+    const float pw=period[0]?MeasureTextDip(ui.dwriteFactory.Get(),suffix,period)+4.f:0.f;
     const float x=cx+(pomo?0.f:(c.cfg.clockRing==3?-12.f:0.f)+(wave||c.cfg.eyesEnabled?0.f:12.f))-.5f*(tw+pw);
     c.rt->DrawTextW(time,UINT32(wcslen(time)),face,{x,y-10,x+tw+2,y+12},ink,D2D1_DRAW_TEXT_OPTIONS_CLIP);
     if(period[0])c.rt->DrawTextW(period,UINT32(wcslen(period)),suffix,
-        {x+tw+4,y-8,x+tw+pw+2,y+12},ink,D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        {x+tw+4,y-8,x+tw+pw+3,y+12},ink,D2D1_DRAW_TEXT_OPTIONS_CLIP);
     if(pomo){
         const int phase=ClampVal(ui.timerPhase,0,2);
         struct RingPalette { UINT32 from,to,edge,core,inner; };
@@ -27876,6 +27876,17 @@ static void DrawUtilityRing(UiDrawCtx& c,float x,float y,bool water){
         c.rt->DrawLine({x-.7f,y+2},{x+3,y-2.4f},pen,1.8f,stroke);
     }
 }
+struct PanelClockRuns {float dateRight,timeX,timeRight,periodX,periodRight;};
+static PanelClockRuns LayoutPanelClockRuns(float x,float start,float dateW,float timeW,float periodW,bool hasPeriod,float rightLimit=0.f){
+    // The old fixed x+98 boundary clipped a two-digit hour plus the final M.
+    // Reserve the measured time/suffix first and give the date the remaining room.
+    constexpr float gap=4.f,pad=3.f;
+    const float end=rightLimit>start?rightLimit:x+144.f;
+    const float timeGroup=timeW+pad+(hasPeriod?gap+periodW:0.f);
+    const float boundary=std::max(start,std::min(start+dateW+7.f,end-timeGroup));
+    const float periodX=boundary+timeW+gap;
+    return {std::max(start,boundary-2.f),boundary,boundary+timeW+pad,periodX,periodX+periodW+pad};
+}
 static void DrawPanelClock(UiDrawCtx& c,float x,float y,const HwState& hw){
     SYSTEMTIME now{};GetLocalTime(&now);
     wchar_t date[80]{},time[40]{},period[16]{};
@@ -27899,16 +27910,19 @@ static void DrawPanelClock(UiDrawCtx& c,float x,float y,const HwState& hw){
     f->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
     f->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
     const float start=x-((progress||hw.hasBattery)?58.f:75.f);
-    float boundary=std::min(x+47.f,start+MeasureTextDip(c.ui.dwriteFactory.Get(),f,date,140.f)+7.f);
-    c.rt->DrawTextW(date,UINT32(wcslen(date)),f,{start,y-10,boundary-2,y+10},c.mc.brTextPrimary.Get(),D2D1_DRAW_TEXT_OPTIONS_CLIP);
-    auto tf=c.ui.tfPanelClockTime?c.ui.tfPanelClockTime.Get():c.ui.tfPanelInput.Get();
+    auto tf=c.ui.tfPanelClockTime?c.ui.tfPanelClockTime.Get():c.ui.tfPanelInput.Get();if(!tf)return;
+    tf->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+    const bool hasPeriod=periodFace&&period[0];
+    if(hasPeriod)periodFace->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+    auto* dw=c.ui.dwriteFactory.Get();
+    const auto runs=LayoutPanelClockRuns(x,start,MeasureTextDip(dw,f,date),MeasureTextDip(dw,tf,time),
+                                          hasPeriod?MeasureTextDip(dw,periodFace,period):0.f,hasPeriod,
+                                          c.ui.spW.x>220.f?std::min(x+144.f,c.ui.canvasDipW*.5f+c.ui.spW.x*.5f-48.f):x+144.f);
+    if(runs.dateRight>start)c.rt->DrawTextW(date,UINT32(wcslen(date)),f,{start,y-10,runs.dateRight,y+10},c.mc.brTextPrimary.Get(),D2D1_DRAW_TEXT_OPTIONS_CLIP);
     // The 13 DIP time face aligns with the date at the same center line.
     const float timeY=y;
-    c.rt->DrawTextW(time,UINT32(wcslen(time)),tf,{boundary,timeY-10,x+98,timeY+10},c.mc.brTextPrimary.Get(),D2D1_DRAW_TEXT_OPTIONS_CLIP);
-    if(periodFace&&period[0]){
-        const float periodX=boundary+MeasureTextDip(c.ui.dwriteFactory.Get(),tf,time,120.f)+4.f;
-        c.rt->DrawTextW(period,UINT32(wcslen(period)),periodFace,{periodX,timeY-9.5f,x+98,timeY+10.5f},c.mc.brTextPrimary.Get(),D2D1_DRAW_TEXT_OPTIONS_CLIP);
-    }
+    c.rt->DrawTextW(time,UINT32(wcslen(time)),tf,{runs.timeX,timeY-10,runs.timeRight,timeY+10},c.mc.brTextPrimary.Get(),D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    if(hasPeriod)c.rt->DrawTextW(period,UINT32(wcslen(period)),periodFace,{runs.periodX,timeY-9.5f,runs.periodRight,timeY+10.5f},c.mc.brTextPrimary.Get(),D2D1_DRAW_TEXT_OPTIONS_CLIP);
 }
 static void DrawPanelPages(UiDrawCtx& c,float cx,float top,float bottom,float width){
     auto& u=c.ui;

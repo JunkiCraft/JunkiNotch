@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.211
+// @version         3.9.0-rc.3-pro.212
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -13,7 +13,7 @@
 
 // ==WindhawkModReadme==
 /*
-# JunkiNotch 3.9.0-rc.3-pro.211
+# JunkiNotch 3.9.0-rc.3-pro.212
 
 Mod C++23 cho Explorer trên Windows 11 x64. Nhấn Ctrl+Alt+S để mở Settings. Tìm phím tắt trong Giới thiệu, Gemini trong Trợ lý và Google Calendar trong Việc cần làm → Lịch và công việc. Settings lưu tùy chỉnh trong kho dữ liệu của mod. Mọi tùy chỉnh của mod nằm trong menu bánh răng. Cấu hình cũ vẫn được đọc khi nâng cấp.
 
@@ -5565,7 +5565,7 @@ static HttpFetchResult HttpGetHttpsUtf8Ex(
 
     HttpFetchResult res = HttpFetchResult::NetworkUnavailable;
     if (pOpen && pConn && pReq && pSend && pRecv && pQryHdr && pRead && pClose) {
-        const wchar_t* agent=options.userAgent?options.userAgent:L"JunkiNotch/3.9.0-rc.3-pro.211 (Windhawk)";
+        const wchar_t* agent=options.userAgent?options.userAgent:L"JunkiNotch/3.9.0-rc.3-pro.212 (Windhawk)";
         HINTERNET_WH hSess = pOpen(agent, 4, nullptr, nullptr, 0);
         if (!hSess) hSess = pOpen(agent, 0, nullptr, nullptr, 0);
         if (hSess) {
@@ -11773,6 +11773,33 @@ struct JunkiNotchUiController {
             return t>0.f&&t<1.f;
         }
     } musicSeekRail,musicVolumeRail,musicVolumeHover;
+    // Keep each glyph's pose independent: swapping hover must not jump the last icon.
+    struct MusicControlMotion {
+        static constexpr HitId ids[]={HitId::MediaPrev,HitId::MediaPlayPause,HitId::MediaNext,HitId::MediaInlineLyrics};
+        float scales[4]={1.f,1.f,1.f,1.f};
+        bool moving=false;
+        static bool contains(HitId id){return std::find(std::begin(ids),std::end(ids),id)!=std::end(ids);}
+        static bool transport(HitId id){return id==HitId::MediaPrev||id==HitId::MediaPlayPause||id==HitId::MediaNext;}
+        static bool releaseMatches(HitId pressed,int param,uint64_t track,const HitRegion& released,uint64_t current){
+            return transport(pressed)&&released.enabled&&released.id==pressed&&released.param==param&&track==current;
+        }
+        float scale(HitId id,bool enabled)const{
+            if(enabled)for(int i=0;i<4;++i)if(ids[i]==id)return scales[i];
+            return 1.f;
+        }
+        bool step(HitId hover,HitId pressed,bool visible,bool snap,float dt){
+            moving=false;bool changed=false;
+            for(int i=0;i<4;++i){
+                const float target=visible&&ids[i]==hover?(ids[i]==pressed?.90f:1.12f):1.f;
+                const float before=scales[i];
+                if(snap||!visible||std::abs(target-before)<.0008f)scales[i]=target;
+                else scales[i]+=(target-before)*(1.f-std::exp(-ClampVal(dt,0.f,.05f)/(target<before?.030f:.045f)));
+                changed|=before!=scales[i];moving|=scales[i]!=target;
+            }
+            return changed;
+        }
+    } musicControlMotion;
+    uint64_t musicPressTrack=0;
     struct MusicVolumeVisual {
         float level=0.f;
         bool initialized=false;
@@ -27032,17 +27059,14 @@ static void DrawMusicVolumeIcon(const UiDrawCtx& c,D2D1_RECT_F hit,const HwState
 
 static void DrawMusicControl(const UiDrawCtx& ctx,D2D1_RECT_F hit,HitId id,IconGlyph glyph,
                              bool enabled,float size,bool selected=false,bool subdued=false){
-    const auto face=ctx.ButtonBounds(hit,id,0);
-    const float x=(face.left+face.right)*.5f,y=(face.top+face.bottom)*.5f;
-    if(enabled&&(ctx.IsHovered(id)||ctx.IsPressed(id)||(selected&&id!=HitId::MediaInlineLyrics))){
-        auto tint=selected?ctx.pal.accent:ctx.pal.textPrimary;
-        tint.a*=ctx.IsPressed(id)?.18f:selected?.13f:.10f;
-        ctx.mc.brScratch->SetColor(tint);
-        if(id==HitId::BackToControlCenter||id==HitId::OverflowMenu)
-            ctx.rt->FillEllipse(D2D1::Ellipse({x,y},9.f,9.f),ctx.mc.brScratch.Get());
-        else ctx.rt->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(x-11.f,y-10.f,x+11.f,y+10.f),6.f,6.f),
-            ctx.mc.brScratch.Get());
+    const float x=(hit.left+hit.right)*.5f,y=(hit.top+hit.bottom)*.5f;
+    const float scale=ctx.ui.musicControlMotion.scale(id,enabled);
+    D2D1::Matrix3x2F previous{};
+    if(scale!=1.f){
+        ctx.rt->GetTransform(&previous);
+        ctx.rt->SetTransform(D2D1::Matrix3x2F::Scale(scale,scale,{x,y})*previous);
     }
+    // Only the glyph grows or compresses. The hit rectangle and player never move.
     auto* ink=(!enabled||subdued?ctx.mc.brTextDisabled:selected?ctx.mc.brAccent:ctx.mc.brTextPrimary).Get();
     if(id==HitId::MediaInlineLyrics){
         const auto bubble=D2D1::RoundedRect(D2D1::RectF(x-8.5f,y-7.5f,x+8.5f,y+4.5f),4.f,4.f);
@@ -27079,6 +27103,7 @@ static void DrawMusicControl(const UiDrawCtx& ctx,D2D1_RECT_F hit,HitId id,IconG
     }else{
         DrawVectorIcon(ctx.rt,ctx.mc,glyph,ink,x,y,size);
     }
+    if(scale!=1.f)ctx.rt->SetTransform(previous);
     RegisterHit(ctx.ui,id,0,hit,enabled);
 }
 
@@ -31590,13 +31615,12 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
                         // Compact bottom transport right above timeline
                         float ctrX = (bodyL + bodyR) * 0.5f;
                         float btnY = bodyBot - 34.0f;
-                        UiIconButton(ctx, D2D1::RectF(ctrX - 52.0f, btnY - 12.0f, ctrX - 24.0f, btnY + 12.0f),
-                                     IconGlyph::Prev, HitId::MediaPrev, 0, false, media.canPrev, true, 14.0f);
-                        UiIconButton(ctx, D2D1::RectF(ctrX - 16.0f, btnY - 14.0f, ctrX + 16.0f, btnY + 14.0f),
-                                     media.playing ? IconGlyph::Pause : IconGlyph::Play, HitId::MediaPlayPause, 0,
-                                     true, media.canToggle, true, 15.0f, media.canToggle);
-                        UiIconButton(ctx, D2D1::RectF(ctrX + 24.0f, btnY - 12.0f, ctrX + 52.0f, btnY + 12.0f),
-                                     IconGlyph::Next, HitId::MediaNext, 0, false, media.canNext, true, 14.0f);
+                        DrawMusicControl(ctx, D2D1::RectF(ctrX - 52.0f, btnY - 12.0f, ctrX - 24.0f, btnY + 12.0f),
+                                     HitId::MediaPrev, IconGlyph::Prev, media.canPrev,14.f);
+                        DrawMusicControl(ctx, D2D1::RectF(ctrX - 16.0f, btnY - 14.0f, ctrX + 16.0f, btnY + 14.0f),
+                                     HitId::MediaPlayPause,media.playing?IconGlyph::Pause:IconGlyph::Play,media.canToggle,15.f);
+                        DrawMusicControl(ctx, D2D1::RectF(ctrX + 24.0f, btnY - 12.0f, ctrX + 52.0f, btnY + 12.0f),
+                                     HitId::MediaNext,IconGlyph::Next,media.canNext,14.f);
                     }
 
                     // The two views use the same timeline and media generation checks.
@@ -37927,6 +37951,8 @@ static void StepAllAnimations(JunkiNotchUiController& ui, bool forceRender = fal
         ui.panelPage==0&&!ui.mediaShowLyrics&&!ui.flow.suppressHits;
     const bool seekSurface=ui.mode==JunkiNotchVisualMode::Expanded&&ui.expandedActivity==ActivityId::Media&&
         !ui.panelPage&&!ui.flow.suppressHits;
+    ui.renderDirty|=ui.musicControlMotion.step(ui.mouseInside?ui.hoveredId:HitId::None,
+        ui.pressedId,seekSurface&&media.active,reduceIcons,dt);
     if(!seekSurface||ui.mediaShowLyrics||reduceIcons)ui.seekVisual.reset();
     ui.renderDirty|=seekSurface&&ui.seekVisual.moving;
     const bool seekHot=ui.activeDragId==HitId::MediaSeekBar||ui.hoveredId==HitId::MediaSeekBar||
@@ -38240,6 +38266,7 @@ static void StepAllAnimations(JunkiNotchUiController& ui, bool forceRender = fal
     else if(waitingForEyes)cadence=1;
     else if(restingMotion&&rest&&!greeting&&cfg.eyesIdleSleepSec>0&&restMs>sleepDelay+2450)cadence=0;
     else if (ui.caption.switched || visUpdating || eyesAnimating || compAnimating || (needsLiveDxgi && nowTick < ui.backdrop.activeUntilMs)) cadence = 1;
+    if(ui.musicControlMotion.moving)cadence=2;
     if((shelfMotion||ringMotion||ui.musicVolumeRail.changed||ui.musicSeekRail.changed||ui.musicVolumeHover.changed) && cadence==0)cadence=1;
     if(ui.pageTiming.buffer){
         if(ui.pageTiming.row.q[9])ui.pageTiming.Commit();
@@ -38831,6 +38858,8 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
 
             HitRegion hr = HitTestDip(*ui, dipX, dipY);
             if (hr.id != ui->hoveredId || hr.param != ui->hoveredParam) {
+                const bool musicHoverChanged=JunkiNotchUiController::MusicControlMotion::contains(hr.id)||
+                    JunkiNotchUiController::MusicControlMotion::contains(ui->hoveredId);
                 ui->hoveredId = hr.id;
                 ui->hoveredParam = hr.param;
                 KillTimer(tHwnd, kTimerTooltipId);
@@ -38846,6 +38875,7 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
                     ui->renderDirty=true;
                     return 0;
                 }
+                if(musicHoverChanged)ArmFrameTimer(*ui,2);
                 if(ui->panelPage==2&&!ui->waterSettings)StepAllAnimations(*ui,true);
                 if (ui->mode == JunkiNotchVisualMode::Expanded || hadTip) {
                     ui->renderDirty = true;
@@ -38863,6 +38893,8 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
             ui->renderDirty=true;
             if(ui->mouseInside)ui->idleExit=GetTickCount64();
             ui->mouseInside = false;
+            if(JunkiNotchUiController::MusicControlMotion::contains(ui->hoveredId)||
+               JunkiNotchUiController::MusicControlMotion::contains(ui->pressedId))ArmFrameTimer(*ui,2);
             ui->hoveredId = HitId::None;
             ui->pressedId = HitId::None;
             ui->tooltipVisible = false;
@@ -39157,6 +39189,10 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
             KillTimer(tHwnd, kTimerTooltipId);
             ui->pressedId = hr.id;
             ui->pressedParam = hr.param;
+            if(JunkiNotchUiController::MusicControlMotion::transport(hr.id)){
+                ui->musicPressTrack=ui->shownTrack;
+                ui->hoveredId=hr.id;ui->hoveredParam=hr.param;
+            }
             ui->renderDirty = true;
 
             if (hr.id == HitId::VolumeSlider || hr.id == HitId::MicSlider ||
@@ -39174,7 +39210,9 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
                 SetCapture(hwnd);
                 RenderJunkiNotch(*ui, false);
             } else if (hr.id != HitId::None) {
-                if(hr.id==HitId::PanelAction&&
+                if(JunkiNotchUiController::MusicControlMotion::transport(hr.id))
+                    SetCapture(hwnd);
+                else if(hr.id==HitId::PanelAction&&
                    ((ui->panelPage==1&&(hr.param==10||ui->IsPomoSegment(hr.param))&&(ui->pomodoroMode||!ui->timerRunning))||
                     (ui->panelPage==2&&!ui->waterSettings&&(hr.param==20||hr.param==21||hr.param==24))))
                     SetCapture(hwnd);
@@ -39204,6 +39242,13 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
                 auto release=HitTestDip(*ui,GET_X_LPARAM(lParam)/ui->frameScale,GET_Y_LPARAM(lParam)/ui->frameScale);
                 if(release.id==HitId::PanelAction&&release.param==ui->pressedParam)HandleClickAction(*ui,release,0.f);
             }
+            if(GetCapture()==hwnd&&JunkiNotchUiController::MusicControlMotion::transport(ui->pressedId)){
+                const auto release=HitTestDip(*ui,GET_X_LPARAM(lParam)/ui->frameScale,GET_Y_LPARAM(lParam)/ui->frameScale);
+                if(JunkiNotchUiController::MusicControlMotion::releaseMatches(ui->pressedId,ui->pressedParam,
+                    ui->musicPressTrack,release,ui->shownTrack))
+                    HandleClickAction(*ui,release,GET_X_LPARAM(lParam)/ui->frameScale);
+            }
+            ui->musicPressTrack=0;
             const bool releasedPage = ui->pressedId==HitId::PanelPage;
             const bool releasedLyrics = ui->pressedId==HitId::MediaInlineLyrics;
             bool hadPressed = (ui->pressedId != HitId::None);
@@ -39223,6 +39268,8 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
                 }
                 if(ui->panelPage==2)StepAllAnimations(*ui,true);
                 ui->renderDirty = true;
+                if(ui->musicControlMotion.moving||JunkiNotchUiController::MusicControlMotion::contains(ui->hoveredId))
+                    ArmFrameTimer(*ui,2);
                 RenderJunkiNotch(*ui, false);
             }
             return 0;

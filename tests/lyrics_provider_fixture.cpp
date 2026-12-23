@@ -483,6 +483,29 @@ int main(int argc,char** argv){
         motion.retarget(19,false,1700);expect("reduced motion or hidden lane stays exact",motion.offset(1700)==0.f&&motion.index==19);
 
     }
+    {
+        using Motion=JunkiNotchUiController::MusicControlMotion;
+        Motion m;
+        m.step(HitId::MediaNext,HitId::None,true,false,.016f);
+        expect("icon hover grows from rest without instant jump",m.scale(HitId::MediaNext,true)>1.f&&m.scale(HitId::MediaNext,true)<1.12f);
+        for(int i=0;i<40;++i)m.step(HitId::MediaNext,HitId::None,true,false,.016f);
+        expect("icon settles at measured hover enlargement",m.scale(HitId::MediaNext,true)==1.12f&&!m.moving);
+        m.step(HitId::MediaPrev,HitId::None,true,false,.016f);
+        expect("switching hover grows new glyph while old one relaxes",m.scale(HitId::MediaPrev,true)>1.f&&m.scale(HitId::MediaNext,true)>1.f&&m.scale(HitId::MediaNext,true)<1.12f);
+        for(int i=0;i<40;++i)m.step(HitId::MediaPrev,HitId::MediaPrev,true,false,.016f);
+        expect("pressed glyph compresses with fixed neighbors",m.scale(HitId::MediaPrev,true)==.90f&&m.scale(HitId::MediaNext,true)==1.f);
+        expect("disabled icon never scales",m.scale(HitId::MediaPrev,false)==1.f);
+        m.step(HitId::MediaInlineLyrics,HitId::None,true,true,.016f);
+        expect("reduced motion snaps without ongoing animation",m.scale(HitId::MediaInlineLyrics,true)==1.12f&&!m.moving);
+        m.step(HitId::MediaInlineLyrics,HitId::None,false,false,.016f);
+        expect("hidden player resets icon motion",m.scale(HitId::MediaInlineLyrics,true)==1.f&&!m.moving);
+        HitRegion next{HitId::MediaNext,0,{},true};
+        expect("transport releases only on current enabled original button",Motion::releaseMatches(HitId::MediaNext,0,42,next,42)&&
+            !Motion::releaseMatches(HitId::MediaPrev,0,42,next,42)&&!Motion::releaseMatches(HitId::MediaNext,0,42,next,43)&&
+            !Motion::releaseMatches(HitId::MediaNext,0,42,{},42));
+        next.enabled=false;
+        expect("disabled transport release is canceled",!Motion::releaseMatches(HitId::MediaNext,0,42,next,42));
+    }
     if(argc==2&&std::string(argv[1])=="--sessions"){
         winrt::init_apartment(winrt::apartment_type::multi_threaded);
         auto stop=CreateEventW(nullptr,TRUE,FALSE,nullptr);

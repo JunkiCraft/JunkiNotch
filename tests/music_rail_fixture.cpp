@@ -5,10 +5,10 @@ int main(){
     auto ui=std::make_unique<JunkiNotchUiController>();ui->studioSample=true;ModSettings cfg{};
     ComPtr<ID2D1Factory> d2d;ComPtr<IWICImagingFactory> wic;ComPtr<IWICBitmap> bitmap;ComPtr<ID2D1RenderTarget> target;
     if(FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,d2d.Put()))||FAILED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(wic.Put()))))return 1;
-    constexpr UINT w=300,h=390;
+    constexpr UINT w=300,h=530;
     if(FAILED(wic->CreateBitmap(w,h,GUID_WICPixelFormat32bppPBGRA,WICBitmapCacheOnLoad,bitmap.Put()))||
        FAILED(d2d->CreateWicBitmapRenderTarget(bitmap.Get(),D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_SOFTWARE,D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96),target.Put())))return 2;
-    auto& mc=ui->matCache;MaterialPalette p{};p.textPrimary=D2D1::ColorF(1.f,1.f,1.f,1.f);p.isLight=false;
+    ui->d2dFactory=d2d;auto& mc=ui->matCache;MaterialPalette p{};p.textPrimary=D2D1::ColorF(1.f,1.f,1.f,1.f);p.isLight=false;
     if(FAILED(target->CreateSolidColorBrush(p.textPrimary,mc.brScratch.Put()))||FAILED(target->CreateSolidColorBrush(p.textPrimary,mc.brTextPrimary.Put()))||FAILED(target->CreateSolidColorBrush(D2D1::ColorF(.25f,.25f,.25f),mc.brSliderTrack.Put())))return 3;
     UiDrawCtx ctx{*ui,cfg,mc,p,target.Get()};HwState hw{};hw.volume=.5f;hw.audioReady=true;
     target->BeginDraw();target->Clear(D2D1::ColorF(.04f,.04f,.04f));
@@ -45,6 +45,14 @@ int main(){
     DrawMusicRail(ctx,38,260,310,.8f,0,0,mc.brTextPrimary.Get(),2.f,true);
     DrawMusicRail(ctx,38,260,340,.8f,1,0,mc.brTextPrimary.Get(),2.f,true);
     DrawMusicRail(ctx,38,260,370,.8f,1,1,mc.brTextPrimary.Get(),2.f,true);
+    // Same next glyph in a stable, hover and pressed pose; hit rectangle must not grow.
+    for(int row=0;row<3;++row){
+        const float y=410.f+40.f*row;
+        ui->hoveredId=row?HitId::MediaNext:HitId::None;
+        ui->pressedId=row==2?HitId::MediaNext:HitId::None;
+        for(int f=0;f<40;++f)ui->musicControlMotion.step(ui->hoveredId,ui->pressedId,true,false,.016f);
+        DrawMusicControl(ctx,{80,y-14,108,y+14},HitId::MediaNext,IconGlyph::Next,true,19.2f);
+    }
     if(FAILED(target->EndDraw()))return 4;
     std::vector<BYTE> pixels(w*h*4);if(FAILED(bitmap->CopyPixels(nullptr,w*4,UINT(pixels.size()),pixels.data())))return 5;
     int count[3]{};for(int n=0;n<3;n++)for(int y=20+40*n-10;y<20+40*n+10;y++)if(pixels[(y*w+50)*4]>200)count[n]++;
@@ -76,5 +84,18 @@ int main(){
                          pixel(260,310)<15&&pixel(260,340)<15&&pixel(260,370)<15;
     std::printf("%s rendered compact seek rail: %d/%d/%d DIP, fixed 222 DIP endpoints\n",
         stableSeek&&fixedEnds?"PASS":"FAIL",seekCount[0],seekCount[1],seekCount[2]);
-    return count[0]==4&&count[1]==6&&count[2]==10&&hit&&one&&changed&&stableVolume&&speakerVariants&&stableSeek&&fixedEnds?0:6;
+    int bright[3]{};
+    for(int row=0;row<3;++row)for(int y=395+40*row;y<425+40*row;++y)
+        for(int x=79;x<110;++x)if(pixel(x,y)>180)++bright[row];
+    const bool icons=bright[1]>bright[0]&&bright[2]<bright[0]&&pixel(85,442)<15;
+    std::printf("%s icon-only hover grows and press compresses (%d/%d/%d); no chip\n",
+        icons?"PASS":"FAIL",bright[0],bright[1],bright[2]);
+    bool fixedIconHits=true;int iconHits=0;
+    for(const auto& item:hits)if(item.id==HitId::MediaNext){
+        fixedIconHits&=item.rect.left==80.f&&item.rect.right==108.f;
+        ++iconHits;
+    }
+    fixedIconHits&=iconHits==3;
+    std::printf("%s icon hit bounds unchanged across all poses\n",fixedIconHits?"PASS":"FAIL");
+    return fixedIconHits&&icons&&count[0]==4&&count[1]==6&&count[2]==10&&hit&&one&&changed&&stableVolume&&speakerVariants&&stableSeek&&fixedEnds?0:6;
 }

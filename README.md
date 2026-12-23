@@ -1,5 +1,7 @@
 # JunkiNotch
 
+Pro.200 gỡ tính năng Prayer cùng giao diện, widget, nhắc nhở và phần xử lý riêng. Giữ nguyên thứ tự và tùy chọn hiển thị của các trang còn lại khi nâng cấp. Bảy trang trên dock, tám tiện ích JunkiNotch, mười tiện ích desktop.
+
 Pro.199 ẩn nút nguồn lời nhạc, Try QQ và Retry trên giao diện phát. Bấm chuột phải vùng lời nhạc để xem liên kết nguồn hoặc thao tác tìm lại. Nguồn độc lập chạy song song, cache trả ngay khi đổi bài. Áp dụng chung cho Windows Media Session, không cần API riêng của trình phát. [Chi tiết](docs/lyrics-providers.md).
 
 Pro.198 gom các nguồn trong Settings → Nhạc và lời → **Lyrics Source**. Thêm Unison (TTML/LRC/plain), hỗ trợ BiniLyrics/lrc.red và Better Lyrics dạng TTML đồng bộ theo dòng, tách công tắc Portato (QQ), Legato (KuGou) và LRCLIB. [Chi tiết](docs/lyrics-providers.md).
@@ -30,9 +32,8 @@ Khi bật Glass, thanh thu gọn dùng cùng độ mờ và sắc độ kính v�
 
 Mod Windhawk cho Windows 11 x64. JunkiNotch nằm ở cạnh trên màn hình để bạn điều khiển nhạc, theo dõi lời bài hát, quản lý công việc và mở nhanh các tiện ích.
 
-**Phiên bản thử nghiệm** · 3.9.0-rc.3-pro.199 · JunkiCraft
+**Phiên bản thử nghiệm** · 3.9.0-rc.3-pro.200 · JunkiCraft
 
-**Prayer** dùng giờ máy với vị trí Thời tiết hoặc giờ địa phương cho chín thành phố Indonesia. Mặc định là MWL. Auto dùng Kemenag RI cho danh sách Indonesia và MWL cho Thời tiết. Kết quả là ước tính theo [tham số AlAdhan](https://api.aladhan.com/v1/methods), hãy đối chiếu lịch địa phương. Có thể chỉnh từng giờ ±10 phút trong Settings (giữ các giá trị cũ vượt giới hạn cho đến khi bạn đưa về khoảng này), bật nhắc trước 10 phút, âm thanh và tạm dừng nhạc khi đến giờ. Tạm dừng chỉ áp dụng khi bật nhắc đúng giờ. Pro.176 yêu cầu Windows phát âm báo SystemAsterisk. Trong thử nghiệm trên Explorer, thông báo vẫn hiện và nhạc tạm dừng nhưng chuông có thể không phát.
 
 **HUD và thông báo** có thể hiện tên ngôn ngữ, khu vực và mã VI hoặc EN khi đổi bàn phím. JunkiNotch chỉ kiểm tra mã ngôn ngữ của cửa sổ đang dùng. Tên tai nghe được ẩn trong thông báo Bluetooth. Mở **Chỉ báo khác** để cấu hình micrô và giới hạn thông báo Bluetooth ở tai nghe.
 

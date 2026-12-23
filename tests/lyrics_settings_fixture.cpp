@@ -41,6 +41,18 @@ int main(){
                 }
             }
             v.back();ok&=v.page==4&&v.detail==0;
+            v.go(2);v.draw();
+            bool clean=true;int nav=0,drag=0;for(const auto& target:v.targets){
+                if(target.key==L"nav"&&target.r.left<v.px(192))++nav;
+                if(target.key==L"nav"&&target.value==L"10")clean=false;
+                if(target.key==L"drag")++drag;
+            }
+            clean&=nav==14&&drag==7;
+            v.go(5);v.draw();int cards=0;for(const auto& target:v.targets)if(target.key==L"pickWidget"){++cards;clean&=target.value!=L"1";}
+            clean&=cards==8;
+            v.go(10);clean&=v.page==5;v.go(9);clean&=v.adjacent(1)==11;v.go(11);clean&=v.adjacent(-1)==9;
+            printf("%s retired page and widget removed %d%% %s\n",clean?"PASS":"FAIL",int(scale*100),lang==UiLang::Vi?"VI":"EN");failures+=!clean;
+
             printf("%s Lyrics Source layout %d%% %s\n",ok?"PASS":"FAIL",int(scale*100),lang==UiLang::Vi?"VI":"EN");failures+=!ok;
         }
     }

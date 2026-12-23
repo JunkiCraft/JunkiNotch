@@ -172,6 +172,22 @@ int main(int argc,char** argv){
         {std::lock_guard<std::mutex> g(g_lyricsMutex);expect("cache hit ready immediately with current generation",posted&&g_lyricsPendingReq.cacheDelivered&&g_lyricsReady.trackGeneration==55&&g_lyricsReady.sourceEpoch==7);}
     }
 
+    {
+        auto owner=std::make_unique<JunkiNotchUiController>();auto& u=*owner;ModSettings cfg{};
+        cfg.enableMedia=cfg.enableTimer=cfg.enableFileShelf=true;
+        expect("seven active dock pages",VisiblePages(u,cfg).count==7&&VisiblePages(u,cfg).slot(5)<0);
+        expect("legacy dock order preserves remaining IDs",ParseDockPrefs(u,"8 1 7 1 @pages 98 7 5 4 0 6 2 3 1")&&u.dockOrder==std::array<int,7>{7,4,0,6,2,3,1});
+        expect("legacy hidden flags kept",u.hiddenPages==66&&u.widgetPair[0]==8&&u.widgetPair[1]==2);
+        expect("legacy selected retired page fallback",ParseDockPrefs(u,"1 2 0 1 @pages 223 0 1 2 3 4 5 6 7")&&VisiblePages(u,cfg).count==1&&VisiblePages(u,cfg).ids[0]==2&&u.widgetPair[0]==3&&u.widgetPair[1]==2);
+        expect("legacy minimal prefs migrate",ParseDockPrefs(u,"1 1 0 0")&&u.widgetPair[0]==2&&u.widgetPair[1]==3&&VisiblePages(u,cfg).count==7);
+        expect("dock roundtrip preserves state",ParseDockPrefs(u,EncodeDockPrefs(u))&&u.dockOrder==kDockPages&&u.widgetPair[0]==2&&u.widgetPair[1]==3);
+        const auto original=u.dockOrder;
+        expect("malformed dock prefs rejected without mutation",!ParseDockPrefs(u,"0 2 0 0 @pages 0 0 1 2 3 4 4 6 7")&&u.dockOrder==original);
+        bool cycles=true;int id=0;for(int i=0;i<8;i++){cycles&=WidgetIndex(id)>=0&&id!=1;id=AdvanceWidget(id,1);}cycles&=id==0&&AdvanceWidget(0,-1)==8&&AdvanceWidget(2,-1)==0;
+        expect("eight widgets cycle both directions",cycles);
+        expect("retired page cannot route",!PageAvailable(5,cfg)&&ActivityPage(ActivityId::Weather)==7&&ActivityPage(ActivityId::History)==6);
+        u.panelPage=5;NormalizePage(u,cfg);expect("retired current page normalized",IsDockPage(u.panelPage));
+    }
     if(argc==2&&std::string(argv[1])=="--live"){
     req.title=L"E85";req.artist=L"Don Toliver";req.album=L"OCTANE";req.durationSec=153;
     bool red=TryAdditionalLyrics(req,true,data,nullptr,0);std::printf("LIVE lrc.red %s (lines=%zu, no contents logged)\n",red?"PASS":"UNVERIFIED",red?data.lines.size():0);

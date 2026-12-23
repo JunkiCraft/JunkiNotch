@@ -33,5 +33,33 @@ int main(){
     std::printf("%s rendered 100 frames, center/top anchored and no blank panel\n",stable&&notBlank?"PASS":"FAIL");
     std::printf("%s every render has one visible lyrics toggle hit and retained lyrics\n",hits&&lyricsPreserved?"PASS":"FAIL");
     std::printf("%s nine reversals settle into final open pose, max width step %.2f DIP\n",done&&maxStep<24.f?"PASS":"FAIL",maxStep);
-    return stable&&notBlank&&hits&&lyricsPreserved&&done&&maxStep<24.f?0:1;
+    // Real offscreen Music Island rendering, not just the wheel-state helper.
+    u.lyricsData.status=LyricsStatus::Unsynced;
+    u.lyricsData.plainLines={L"AAAA first line",L"BBBB second line",L"CCCC another lyric",L"DDDD longer lyric text that wraps naturally in this pane",L"EEEE fifth line",L"ZZZZ final line"};
+    u.plainLyricScroll=0;
+    auto grabLane=[&](){
+        RenderJunkiNotch(u,false,&in);GdiFlush();
+        std::vector<uint32_t> pixels;
+        const auto it=std::find_if(u.pendingHits.begin(),u.pendingHits.end(),[](const HitRegion& hit){return hit.id==HitId::LyricWheelBody;});
+        if(it==u.pendingHits.end()||!u.dibBits)return pixels;
+        const auto rect=it->rect;
+        int left=std::max(0,int(std::ceil(rect.left))),top=std::max(0,int(std::ceil(rect.top)));
+        int right=std::min(u.canvasPxW,int(std::floor(rect.right))),bottom=std::min(u.canvasPxH,int(std::floor(rect.bottom)));
+        const auto* src=static_cast<const uint32_t*>(u.dibBits);
+        for(int y=top;y<bottom;y++)for(int x=left;x<right;x++)pixels.push_back(src[y*u.canvasPxW+x]);
+        return pixels;
+    };
+    const auto before=grabLane();
+    const bool consumed=ConsumeMediaLyricsWheel(u,HitId::LyricWheelBody,-3*WHEEL_DELTA);
+    const auto after=grabLane();
+    size_t diff=0;
+    if(before.size()==after.size())for(size_t i=0;i<before.size();i++)if(before[i]!=after[i])++diff;
+    for(int n=0;n<10;n++)ConsumeMediaLyricsWheel(u,HitId::LyricWheelBody,-WHEEL_DELTA);
+    const auto tail=grabLane();
+    size_t visibleInk=0;
+    for(auto px:tail)if((px&0xffu)>175u&&((px>>8)&0xffu)>175u&&((px>>16)&0xffu)>175u)++visibleInk;
+    const bool plainOkay=consumed&&!before.empty()&&before.size()==after.size()&&diff>100&&u.plainLyricScroll==5&&visibleInk>30;
+    std::printf("%s scrolling real inline unsynced lyrics changes the pane and renders final line (%zu pixels changed, %zu bright pixels)\n",
+                plainOkay?"PASS":"FAIL",diff,visibleInk);
+    return stable&&notBlank&&hits&&lyricsPreserved&&done&&maxStep<24.f&&plainOkay?0:1;
 }

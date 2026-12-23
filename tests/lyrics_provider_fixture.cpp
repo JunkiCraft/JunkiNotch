@@ -443,6 +443,46 @@ int main(int argc,char** argv){
             MusicRailHalfHeight(0,0,2,true)==2.f&&MusicRailHalfHeight(1,0,2,true)==3.f&&
             MusicRailHalfHeight(1,1,2,true)==3.f&&MusicRailHalfHeight(0,1,2,true)==3.f);
     }
+    {
+        auto u=std::make_unique<JunkiNotchUiController>();
+        ModSettings cfg{};cfg.resolvedLang=UiLang::En;
+        u->mode=JunkiNotchVisualMode::Expanded;u->expandedActivity=ActivityId::Media;u->panelPage=0;u->mediaInlineLyrics=true;
+        u->lyricsData.status=LyricsStatus::Unsynced;
+        u->lyricsData.plainLines={L"One",L"Two",L"Three",L"Four",L"Five",L"Six",L"Seven",L"Eight"};
+        u->plainLyricVisible=3;u->plainLyricScroll=0;
+        expect("inline plain lyrics scroll beyond the first lines",ConsumeMediaLyricsWheel(*u,HitId::LyricWheelBody,-WHEEL_DELTA)&&u->plainLyricScroll==1);
+        u->lyricsData.status=LyricsStatus::Synced;
+        expect("wheel over a clickable synced line belongs to lyrics",ConsumeMediaLyricsWheel(*u,HitId::MediaLyricSeek,-WHEEL_DELTA));
+        expect("wheel outside inline lyrics still navigates pages",!ConsumeMediaLyricsWheel(*u,HitId::PanelPage,-WHEEL_DELTA));
+        bool noTips=true;
+        for(auto id:{HitId::MediaPrev,HitId::MediaNext,HitId::MediaPlayPause,HitId::MediaSessionCycle,HitId::MediaSessionPicker,HitId::MediaVolumeReveal,HitId::MediaInlineLyrics,HitId::MediaLyricSeek})
+            noTips&=ResolveTooltipText(*u,cfg,{id,0,{},true}).empty();
+        expect("obvious music controls have no redundant hover tooltip",noTips);
+        expect("warning for uncertain lyrics is retained",!ResolveTooltipText(*u,cfg,{HitId::LyricsAcceptPossible,0,{},true}).empty());
+        expect("keyboard label remains available",!ResolveTooltipText(*u,cfg,{HitId::MediaVolumeReveal,0,{},true},false).empty());
+        expect("page arrows do not pop up redundant labels",!ShouldShowHoverTooltip({HitId::PanelPage,9,{},true})&&!ShouldShowHoverTooltip({HitId::PanelPage,11,{},true}));
+        u->lyricsData.status=LyricsStatus::Unsynced;u->plainLyricScroll=0;
+        for(int i=0;i<20;i++)ConsumeMediaLyricsWheel(*u,HitId::LyricWheelBody,-WHEEL_DELTA);
+        expect("inline plain lyrics can reach their very last line",u->plainLyricScroll==7);
+        ConsumeMediaLyricsWheel(*u,HitId::LyricWheelBody,WHEEL_DELTA);
+        expect("inline plain scrolling is reversible",u->plainLyricScroll==6);
+        u->mediaShowLyrics=true;u->plainLyricVisible=3;u->plainLyricScroll=4;
+        ConsumeMediaLyricsWheel(*u,HitId::LyricWheelBody,-WHEEL_DELTA);ConsumeMediaLyricsWheel(*u,HitId::LyricWheelBody,-WHEEL_DELTA);
+        expect("full lyric viewport retains its old end clamp",u->plainLyricScroll==5);
+        InlineLyricMotion motion;
+        motion.retarget(8,false,1000);motion.retarget(9,true,1100);
+        expect("normal next lyric starts at previous row",motion.offset(1100)==-1.f);
+        const float left=9.f+motion.offset(1180);
+        motion.retarget(10,true,1180);
+        expect("rapid next lyric preserves the visible row pose",std::abs(10.f+motion.offset(1180)-left)<.001f);
+        const float forward=10.f+motion.offset(1250);
+        motion.retarget(9,true,1250);
+        expect("backwards lyric retarget is continuous",std::abs(9.f+motion.offset(1250)-forward)<.001f);
+        expect("lyric scroll finishes at the current line",motion.offset(1600)==0.f);
+        motion.retarget(18,true,1640);expect("large seek snaps to correct lyric",motion.offset(1640)==0.f&&motion.index==18);
+        motion.retarget(19,false,1700);expect("reduced motion or hidden lane stays exact",motion.offset(1700)==0.f&&motion.index==19);
+
+    }
     if(argc==2&&std::string(argv[1])=="--sessions"){
         winrt::init_apartment(winrt::apartment_type::multi_threaded);
         auto stop=CreateEventW(nullptr,TRUE,FALSE,nullptr);

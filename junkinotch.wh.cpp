@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.210
+// @version         3.9.0-rc.3-pro.211
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -13,7 +13,7 @@
 
 // ==WindhawkModReadme==
 /*
-# JunkiNotch 3.9.0-rc.3-pro.210
+# JunkiNotch 3.9.0-rc.3-pro.211
 
 Mod C++23 cho Explorer trên Windows 11 x64. Nhấn Ctrl+Alt+S để mở Settings. Tìm phím tắt trong Giới thiệu, Gemini trong Trợ lý và Google Calendar trong Việc cần làm → Lịch và công việc. Settings lưu tùy chỉnh trong kho dữ liệu của mod. Mọi tùy chỉnh của mod nằm trong menu bánh răng. Cấu hình cũ vẫn được đọc khi nâng cấp.
 
@@ -1151,6 +1151,28 @@ struct MusicSeekVisual {
         if(!moving||std::abs(target-value)<.0015f){value=target;moving=false;return value;}
         value+=(target-value)*(1.f-std::exp(-std::min(elapsed,64.f)/165.f));
         return value;
+    }
+};
+
+// The inline lyric lane interpolates between measured row centers. Retarget
+// from the visible fractional row, not from the previous row's final position.
+struct InlineLyricMotion {
+    static constexpr ULONGLONG duration=350;
+    int index=-1;
+    ULONGLONG began=0;
+    float from=0.f;
+    void reset(){index=-1;began=0;from=0.f;}
+    float offset(ULONGLONG now)const{
+        if(!began||now>=began+duration)return 0.f;
+        const float t=now<=began?0.f:float(now-began)/duration;
+        return from*(1.f-t)*(1.f-t)*(1.f+1.55f*t);
+    }
+    void retarget(int next,bool animated,ULONGLONG now){
+        if(next==index){if(!animated){began=0;from=0;}return;}
+        const int step=next-index;
+        if(!animated||index<0||next<0||std::abs(step)!=1){index=next;began=0;from=0;return;}
+        from=ClampVal(offset(now)-float(step),-2.f,2.f);
+        index=next;began=now;
     }
 };
 
@@ -5543,7 +5565,7 @@ static HttpFetchResult HttpGetHttpsUtf8Ex(
 
     HttpFetchResult res = HttpFetchResult::NetworkUnavailable;
     if (pOpen && pConn && pReq && pSend && pRecv && pQryHdr && pRead && pClose) {
-        const wchar_t* agent=options.userAgent?options.userAgent:L"JunkiNotch/3.9.0-rc.3-pro.210 (Windhawk)";
+        const wchar_t* agent=options.userAgent?options.userAgent:L"JunkiNotch/3.9.0-rc.3-pro.211 (Windhawk)";
         HINTERNET_WH hSess = pOpen(agent, 4, nullptr, nullptr, 0);
         if (!hSess) hSess = pOpen(agent, 0, nullptr, nullptr, 0);
         if (hSess) {
@@ -11910,6 +11932,7 @@ struct JunkiNotchUiController {
     int lyricNextIdx = -1;
     int lyricLastTransitionIdx = -1;
     bool lyricScroll=false,lyricSeekPreview=false;
+    InlineLyricMotion inlineLyricMotion;
     int plainLyricScroll=0,plainLyricVisible=1;
     int lyricStep=1;
     uint64_t lyricTrackGeneration=0,lyricSourceEpoch=0;
@@ -14854,7 +14877,7 @@ static bool EvaluateActiveLyric(
         ui.compactDisplayLine=-1;ui.compactTitleDrawn=false;ui.compactTitleExit=0;
         ui.lyricTrackGeneration=media.trackGeneration;
         ui.lyricSourceEpoch=media.sourceEpoch;
-        ui.lyricScroll=false;
+        ui.lyricScroll=false;ui.inlineLyricMotion.reset();
         ui.plainLyricScroll=0;
         ui.lyricsManualOffsetMs = trackKey.empty() ? 0 : LoadPerTrackLyricsOffset(trackKey);
         if(ui.lyricsManualOffsetMs==0&&!trackKey.empty())
@@ -14890,6 +14913,7 @@ static bool EvaluateActiveLyric(
     if(intro!=ui.compactIntro){ui.compactIntro=intro;ui.renderDirty=true;}
     if (!media.active || ui.lyricsData.status != LyricsStatus::Synced || ui.lyricsData.lines.empty()) {
         ui.compactDisplayLine=-1;ui.compactTitleExit=0;
+        ui.inlineLyricMotion.reset();
         ui.lyricActiveIdx = -1;
         ui.lyricNextIdx = -1;
         ui.lyricWordProgress = 0.0f;
@@ -14927,6 +14951,8 @@ static bool EvaluateActiveLyric(
         ui.lyricScroll=idx>=0&&ui.lyricActiveIdx>=0&&media.playing&&ui.activeDragId!=HitId::MediaSeekBar&&
             ((step==1&&nowTick>=ui.previewUntil)||(clicked&&std::abs(step)==1));
         ui.lyricStep=ui.lyricScroll?step:1;
+        ui.inlineLyricMotion.retarget(idx,ui.mediaInlineLyrics&&!ui.mediaShowLyrics&&ui.lyricScroll&&
+                                     !IsReducedMotionActive(cfg),nowTick);
         ui.lyricSeekPreview=false;
         ui.lyricActiveIdx = idx;
         ui.lyricNextIdx = nextIdx;
@@ -27191,15 +27217,19 @@ static const wchar_t* MediaLyricsStatusLabel(LyricsStatus status,const UiStrings
 // The full Lyrics view owns the wheel even while loading, during a transition
 // (when button hit targets are suppressed), and at the ends of the text.
 static bool ConsumeMediaLyricsWheel(JunkiNotchUiController& ui, HitId hit, int delta) {
-    if (delta == 0 || ui.mode != JunkiNotchVisualMode::Expanded || ui.expandedActivity != ActivityId::Media)
-        return false;
-    if (!ui.mediaShowLyrics)
-        return ui.mediaInlineLyrics && hit == HitId::LyricWheelBody;
-    if (ui.lyricsData.status == LyricsStatus::Unsynced) {
-        const int steps = std::max(1, std::abs(delta) / WHEEL_DELTA);
-        ui.plainLyricScroll = ClampPlainLyricScroll(
-            ui.plainLyricScroll + (delta > 0 ? -steps : steps),
-            int(ui.lyricsData.plainLines.size()), ui.plainLyricVisible);
+    if(delta==0||ui.mode!=JunkiNotchVisualMode::Expanded||ui.expandedActivity!=ActivityId::Media)return false;
+    // Clickable rows are hit targets nested in the lyric surface. Consuming
+    // their wheel input prevents accidentally navigating to another Island page.
+    const bool inlineLane=ui.mediaInlineLyrics&&!ui.panelPage&&!ui.mediaShowLyrics&&
+        (hit==HitId::LyricWheelBody||hit==HitId::MediaLyricSeek);
+    if(!ui.mediaShowLyrics&&!inlineLane)return false;
+    if(ui.lyricsData.status==LyricsStatus::Unsynced){
+        const int steps=std::max(1,std::abs(delta)/WHEEL_DELTA);
+        // Inline rows wrap to different heights. Let the last logical line
+        // be the top row, so even a short viewport can read the final lyric.
+        const int visible=inlineLane?1:ui.plainLyricVisible;
+        ui.plainLyricScroll=ClampPlainLyricScroll(ui.plainLyricScroll+(delta>0?-steps:steps),
+            int(ui.lyricsData.plainLines.size()),visible);
     }
     return true;
 }
@@ -27294,6 +27324,41 @@ static void DrawMediaLyricStage(const UiDrawCtx& ctx,D2D1_RECT_F stage,const UiS
         return;
     }
     const bool timed=data.status==LyricsStatus::Synced;
+    if(!timed&&compact){
+        // Unsynced text must be readable in the inline pane, not permanently
+        // limited to the first three lines. Cache wrapped layouts as for sync.
+        const int count=int(data.plainLines.size());
+        ui.plainLyricVisible=1;
+        ui.plainLyricScroll=ClampPlainLyricScroll(ui.plainLyricScroll,count,1);
+        auto* format=ui.tfMusicLyric?ui.tfMusicLyric.Get():ui.tfMeta.Get();
+        if(!format||!count)return;
+        const float textWidth=width-12.f;
+        const float linePitch=std::max(16.f,format->GetFontSize()*1.28f);
+        float y=stage.top+5.f;
+        ctx.rt->PushAxisAlignedClip(stage,D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+        for(int i=ui.plainLyricScroll;i<count&&y<stage.bottom;++i){
+            const auto& text=data.plainLines[i];
+            if(text.empty()){y+=linePitch;continue;}
+            auto& cached=ui.matCache.lyricLayouts[size_t(i)%5];
+            if(!cached.matches(format,text,textWidth,height,linePitch)){
+                ComPtr<IDWriteTextLayout> layout;
+                if(FAILED(ui.dwriteFactory->CreateTextLayout(text.data(),UINT32(text.size()),format,textWidth,height,layout.Put())))continue;
+                layout->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+                layout->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
+                layout->SetWordWrapping(DWRITE_WORD_WRAPPING_EMERGENCY_BREAK);
+                layout->SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM,linePitch,linePitch*.79f);
+                DWRITE_TEXT_METRICS metrics{};
+                float cap=linePitch;
+                if(SUCCEEDED(layout->GetMetrics(&metrics)))cap=std::min(height,std::max(linePitch,metrics.height));
+                cached.remember(format,text,textWidth,height,linePitch);cached.cap=cap;cached.layout=layout;
+            }
+            auto ink=ctx.pal.textPrimary;ink.a*=.90f;ctx.mc.brScratch->SetColor(ink);
+            ctx.rt->DrawTextLayout({stage.left+4.f,y},cached.layout.Get(),ctx.mc.brScratch.Get(),D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            y+=cached.cap+8.f;
+        }
+        ctx.rt->PopAxisAlignedClip();
+        return;
+    }
     if(!timed && !compact){
         const float lineH=22.f;
         const int count=int(data.plainLines.size());
@@ -27366,7 +27431,13 @@ static void DrawMediaLyricStage(const UiDrawCtx& ctx,D2D1_RECT_F stage,const UiS
         rows[j].mid=rows[j-1].mid+(rows[j-1].cap+rows[j].cap)*.5f+gap;
     const int anchor=std::clamp(active-start,0,end-start-1);
     float origin=rows[anchor].mid;
-    if(moving&&anchor-direction>=0&&anchor-direction<end-start)origin+=scroll*(rows[anchor-direction].mid-origin);
+    const float offset=inlineSync&&!IsReducedMotionActive(ctx.cfg)?
+        (ui.inlineLyricMotion.index==active?ui.inlineLyricMotion.offset(GetTickCount64()):-direction*scroll):0.f;
+    if(inlineSync&&active>=0){
+        const float fractional=ClampVal(float(anchor)+offset,0.f,float(end-start-1));
+        const int lower=int(std::floor(fractional)),upper=std::min(lower+1,end-start-1);
+        origin=rows[lower].mid+(rows[upper].mid-rows[lower].mid)*(fractional-lower);
+    }else if(moving&&anchor-direction>=0&&anchor-direction<end-start)origin+=scroll*(rows[anchor-direction].mid-origin);
     else if(active<0)origin-=pitch+gap;
     auto& mc=ui.matCache;
     const bool fade=inlineSync&&!ui.highContrastActive;
@@ -27392,15 +27463,16 @@ static void DrawMediaLyricStage(const UiDrawCtx& ctx,D2D1_RECT_F stage,const UiS
         auto* layout=row.layout.Get();
         if(!layout)continue;
         const bool current=timed&&i==active;
-        const float emphasis=current?1.f-scroll:(timed&&i==active-direction?scroll:0.f);
-        if(inlineSync&&(i-active)*direction>1)continue;
+        const float distance=std::abs(float(i-active)-offset);
+        const float emphasis=inlineSync?std::max(0.f,1.f-distance):
+            (current?1.f-scroll:(timed&&i==active-direction?scroll:0.f));
+        if(inlineSync&&distance>=2.f)continue;
         const float cap=row.cap;
         const float lineCenter=inlineSync?center+row.mid-origin:center+slot*(timed?float(i-active)+scroll:float(i-1));
         if(lineCenter+cap*.5f<=stage.top||lineCenter-cap*.5f>=stage.bottom)continue;
         float edge=1.f-ClampVal((std::abs(lineCenter-center)/height-.25f)*2.f,0.f,.75f);
         if(!timed||mask)edge=1.f;
-        if(inlineSync&&i==active-2*direction)edge*=scroll;
-        if(inlineSync&&i==active+direction)edge*=1.f-scroll;
+        if(inlineSync)edge*=ClampVal(2.f-distance,0.f,1.f);
         auto ink=timed?ctx.pal.textSecondary:ctx.pal.textPrimary;
         const auto strong=ctx.pal.textPrimary;
         ink.r+=(strong.r-ink.r)*emphasis;
@@ -27419,7 +27491,7 @@ static void DrawMediaLyricStage(const UiDrawCtx& ctx,D2D1_RECT_F stage,const UiS
         const auto hit=D2D1::RectF(stage.left,std::max(stage.top,lineCenter-halfHit),
                                    stage.right,std::min(stage.bottom,lineCenter+halfHit));
         if(timed&&canSeek&&hit.bottom-hit.top>=12.f){
-            if(ctx.IsHovered(HitId::MediaLyricSeek,i)&&(!inlineSync||(!current&&scroll<.01f))){
+            if(ctx.IsHovered(HitId::MediaLyricSeek,i)&&(!inlineSync||(!current&&std::abs(offset)<.01f))){
                 auto hover=ctx.pal.textPrimary;hover.a*=inlineSync?.028f:.075f;
                 auto* fill=ctx.mc.brSurfaceHover.Get();
                 const auto before=fill->GetColor();
@@ -38177,7 +38249,20 @@ static void StepAllAnimations(JunkiNotchUiController& ui, bool forceRender = fal
         ArmFrameTimer(ui, cadence);
 }
 
-static std::wstring ResolveTooltipText(const JunkiNotchUiController& ui, const ModSettings& cfg, const HitRegion& hr) {
+static bool ShouldShowHoverTooltip(const HitRegion& hr){
+    switch(hr.id){
+        case HitId::None: case HitId::JunkiNotchBody:
+        case HitId::MediaPrev: case HitId::MediaPlayPause: case HitId::MediaNext:
+        case HitId::MediaSessionCycle: case HitId::MediaSessionPicker:
+        case HitId::MediaInlineLyrics: case HitId::MediaLyricSeek:
+        case HitId::MediaSeekBar: case HitId::MediaVolumeReveal: case HitId::LyricWheelBody:
+        case HitId::MediaTabBase: return false;
+        case HitId::PanelPage: return hr.param!=9&&hr.param!=11;
+        default:return true;
+    }
+}
+static std::wstring ResolveTooltipText(const JunkiNotchUiController& ui,const ModSettings& cfg,const HitRegion& hr,bool hover=true){
+    if(hover&&!ShouldShowHoverTooltip(hr))return {};
     const UiStrings& L = GetStrings(cfg.resolvedLang);
     switch (hr.id) {
         case HitId::DockBtnBase: return hr.param<0?L.more:ActivityTitle(ActivityId(hr.param),cfg.resolvedLang);
@@ -38752,8 +38837,8 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
                 bool hadTip = ui->tooltipVisible;
                 ui->tooltipVisible = false;
                 ui->tooltipText.clear();
-                if (ui->mode == JunkiNotchVisualMode::Expanded && hr.id != HitId::None && hr.id != HitId::JunkiNotchBody) {
-                    SetTimer(tHwnd, kTimerTooltipId, 420, nullptr);
+                if(ui->mode==JunkiNotchVisualMode::Expanded&&hr.enabled&&ShouldShowHoverTooltip(hr)){
+                    SetTimer(tHwnd,kTimerTooltipId,420,nullptr);
                 }
                 // A page timer is already armed. Update hover and tooltip
                 // state now, but paint once at that deadline.
@@ -39926,7 +40011,7 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
                 incoming.trackKey==MakeTrackLyricsKey(current)&&
                 incoming.trackGeneration==current.trackGeneration&&incoming.sourceEpoch==current.sourceEpoch) {
                 ui->lyricsData = std::move(incoming);
-                ui->compactMeasuredLine=-1;
+                ui->inlineLyricMotion.reset();ui->compactMeasuredLine=-1;
                 ui->lyricActiveIdx = -1;
                 ui->lyricNextIdx = -1;
                 ui->lyricLastTransitionIdx = -1;

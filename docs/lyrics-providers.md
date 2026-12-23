@@ -1,0 +1,13 @@
+# Nguồn lời nhạc — JunkiNotch Pro.195 (bản thử nghiệm)
+
+- Các nguồn đang có: LRCLIB, Better Lyrics và KuGou thông qua Better Lyrics (còn có QQ); đọc các file lyrics cục bộ.
+- Mới: lrc.red (TTML theo từ) và Megalobiz (LRC theo dòng). Bật riêng trong Cài đặt → Nhạc và lời nhạc, rồi cho phép tra lời trực tuyến. Mặc định hai nguồn mới tắt. Chỉ tìm dự phòng khi không có lời đồng bộ từ nguồn có sẵn; ưu tiên lời cục bộ. Không thay đổi hoặc ghi đè lời đang hiện bằng dữ liệu không khớp.
+- Khi bật: lrc.red nhận tên bài, nghệ sĩ, album, thời lượng; Megalobiz nhận tên bài, nghệ sĩ và thời lượng. Link ghi nguồn xuất hiện ở cạnh lời nhạc. Megalobiz chỉ dành cho cá nhân/phi thương mại, không tải hàng loạt; truy vấn bằng metadata của bài đang phát, không theo URL phản hồi. Tôn trọng giới hạn và không tìm khi offline.
+- SimpMusic: API trả 403, chỉ cho phép ứng dụng SimpMusic; chưa tích hợp. YouTube Transcript: API tải caption cần quyền sửa caption của video. YouTube Music: chưa xác minh API lyrics chính thức dành cho ứng dụng bên ngoài. Không thêm lựa chọn giả hoặc dùng token/cookie của ứng dụng khác.
+- Tài liệu: https://lrc.red/api ; https://megalobiz.com/developers ; https://docs.betterlyrics.org/ ; https://lrclib.net/docs ; https://developers.google.com/youtube/data/reference/rest/v3/captions/download ; https://github.com/maxrave-dev/lyrics-frontend
+
+## Kiểm thử
+Build Windhawk x64 với Clang, công cụ Windhawk 1.7.3, -Werror: đạt. 17 kiểm tra hồi quy bằng dữ liệu tổng hợp: khớp metadata, bài khác, version khác, thời lượng, ID/đường dẫn, nguồn, offline, tắt provider và hủy request. Hai lượt API thực tế trước khi đổi nhãn Pro.195: lrc.red 36 dòng, Megalobiz 60 dòng; không lưu lời bài hát. Bản cuối Pro.195 build và chạy lại 17 test offline thành công.
+Chưa thử runtime trong Explorer và chưa cài lên Windhawk đang chạy. PR #9020 giữ nguyên.
+
+Fixture: tests/lyrics_provider_fixture.cpp. Chạy bằng tests/Test-LyricsProviders.ps1 (không gửi dữ liệu ra mạng); chỉ thêm -Live nếu muốn kiểm tra hai bài công khai nêu trong fixture.

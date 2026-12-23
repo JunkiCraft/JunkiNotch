@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.194
+// @version         3.9.0-rc.3-pro.195
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -13,7 +13,7 @@
 
 // ==WindhawkModReadme==
 /*
-# JunkiNotch 3.9.0-rc.3-pro.194
+# JunkiNotch 3.9.0-rc.3-pro.195
 
 Mod C++23 cho Explorer trên Windows 11 x64. Nhấn Ctrl+Alt+S để mở Settings. Tìm phím tắt trong Giới thiệu, Gemini trong Trợ lý và Google Calendar trong Việc cần làm → Lịch và công việc. Settings lưu tùy chỉnh trong kho dữ liệu của mod. Mọi tùy chỉnh của mod nằm trong menu bánh răng. Cấu hình cũ vẫn được đọc khi nâng cấp.
 
@@ -47,6 +47,7 @@ Mod C++23 cho Explorer trên Windows 11 x64. Nhấn Ctrl+Alt+S để mở Settin
 - Pro.146 dùng dữ liệu widget thật trong Settings. Smart OCR tự chọn phím dự phòng. Ứng dụng phụ JunkiNotch Notifications nhận sự kiện Windows mới sau khi cấp quyền, không lưu nội dung ngoài JunkiNotch.
 - Pro.145 thêm vòng trạng thái, chọn widget trái/phải, nhắc đầu/cuối công việc, tùy chọn lịch, thông báo nội bộ và OCR vùng chọn bằng Ctrl+Alt+T. Không đọc thông báo từ ứng dụng khác.
 - Pro.144 gom các hàng cài đặt theo nhóm, thêm trang Cầu nguyện riêng, sơ đồ màn hình và hình xem trước cho tám trang. Thời tiết nằm dưới Cầu nguyện.
+- Có thể bật riêng lrc.red và Megalobiz (chỉ dùng cá nhân, phi thương mại) trong Music và lyrics. Khi cho phép tìm trực tuyến, các nguồn dự phòng chỉ nhận tên bài, ca sĩ, thời lượng và album (lrc.red). Bấm tên nguồn để mở trang ghi công. [lrc.red](https://lrc.red/api) · [Megalobiz](https://megalobiz.com/developers).
 - Pro.143 tra lần lượt Better Lyrics (TTML), LRCLIB, QQ và Kugou qua Better Lyrics khi được phép. Nếu LRCLIB chỉ ghi nghệ sĩ đầu tiên, mod kiểm tra thêm tên bài, album, phiên bản và thời lượng trước khi nhận lời.
 - Pro.142 giữ ưu tiên lời cục bộ, thêm định dạng QRC và nguồn QQ qua Better Lyrics khi đã bật tra trực tuyến. Kiểm tra thông tin bản thu trước khi thay lời, giữ tối đa 48 kết quả gần đây trong RAM.
 - Pro.141 làm mềm chuyển động co giãn của thanh lời thu gọn, nới nhanh hơn thu và giữ vận tốc khi đổi câu liên tiếp. Nền thanh thu gọn lấy màu từ bìa nhạc, đậm dần về đáy. Hiện tên bài tối đa 2 giây khi đã có lời, sau đó hiện trước câu đầu hoặc tô ngay nếu đã tới lời.
@@ -854,6 +855,8 @@ struct ModSettings {
     // Live Lyrics V4 (Always Active)
     bool lyricsCompactEnabled = true;
     bool lyricsBetter=false;
+    bool lyricsLrcRed=false;
+    bool lyricsMegalobiz=false;
     bool lyricsKaraokeHighlight = true;
     int lyricsOffsetMs = 0;
     LyricsSourceMode lyricsSource = LyricsSourceMode::LocalOnly;
@@ -2414,6 +2417,7 @@ struct HttpsRequestOptions {
     bool preventRedirect=false;
     size_t bodyLimit=768*1024;
     int lookupTimeout=0;
+    const wchar_t* userAgent=nullptr;
 };
 static HttpFetchResult HttpGetHttpsUtf8Ex(
     const std::wstring& host,const std::wstring& pathAndQuery,
@@ -3480,6 +3484,8 @@ StudioData::begin();
         // --- Live Lyrics V4 ---
         s.lyricsCompactEnabled = ReadBoolMig(hKey, L"lyrics.compactEnabled", nullptr, true);
         s.lyricsBetter=ReadBoolMig(hKey,L"lyrics.betterLyrics",nullptr,false);
+        s.lyricsLrcRed=ReadBoolMig(hKey,L"lyrics.lrcRed",nullptr,false);
+        s.lyricsMegalobiz=ReadBoolMig(hKey,L"lyrics.megalobiz",nullptr,false);
         s.lyricsKaraokeHighlight = ReadBoolMig(hKey, L"lyrics.karaokeHighlight", nullptr, true);
         s.lyricsOffsetMs = ClampVal(ReadIntMig(hKey, L"lyrics.offsetMs", nullptr, 0), -5000, 5000);
         {
@@ -4370,6 +4376,7 @@ struct LyricsTrackData {
     std::wstring trackKey;
     LyricsStatus status = LyricsStatus::None;
     std::wstring sourceLabel;
+    std::wstring sourceUrl;
     int lrcOffsetMs = 0;
     uint64_t trackGeneration=0,sourceEpoch=0;
     std::wstring taggedTitle,taggedArtist,taggedAlbum;
@@ -4385,6 +4392,7 @@ struct LyricsRequest {
     std::wstring album;
     double durationSec = 0.0;
     bool allowOnline = false;
+    bool lrcRed = false, megalobiz = false;
     bool active = false;
     uint64_t trackGeneration=0,sourceEpoch=0;
 };
@@ -5363,8 +5371,9 @@ static HttpFetchResult HttpGetHttpsUtf8Ex(
 
     HttpFetchResult res = HttpFetchResult::NetworkUnavailable;
     if (pOpen && pConn && pReq && pSend && pRecv && pQryHdr && pRead && pClose) {
-        HINTERNET_WH hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.194 (Windhawk)", 4, nullptr, nullptr, 0);
-        if (!hSess) hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.194 (Windhawk)", 0, nullptr, nullptr, 0);
+        const wchar_t* agent=options.userAgent?options.userAgent:L"JunkiNotch/3.9.0-rc.3-pro.195 (Windhawk)";
+        HINTERNET_WH hSess = pOpen(agent, 4, nullptr, nullptr, 0);
+        if (!hSess) hSess = pOpen(agent, 0, nullptr, nullptr, 0);
         if (hSess) {
             if(pTimeouts){
                 const int t=options.lookupTimeout;
@@ -5834,6 +5843,124 @@ static bool TryBetterLyrics(const LyricsRequest& input,LyricsTrackData& result,s
     if(seq&&seq->load()!=id)return false;
     result=std::move(parsed);return true;
 }
+
+// Optional public providers. Only exact recording metadata is accepted.
+static bool AdditionalLyricsMatch(const std::string& obj,const LyricsRequest& req,bool albumKnown){
+    const auto title=Utf8ToWide(DecodeJsonStringValue(obj,"title"));
+    const auto artist=Utf8ToWide(DecodeJsonStringValue(obj,"artist"));
+    const auto album=Utf8ToWide(DecodeJsonStringValue(obj,"album"));
+    const double duration=ExtractJsonNumberValue(obj,"duration");
+    if(title.empty()||artist.empty()||req.title.empty()||req.artist.empty()||
+       !std::isfinite(duration)||!std::isfinite(req.durationSec)||duration<=5||req.durationSec<=5||
+       std::abs(duration-req.durationSec)>(albumKnown&&!req.album.empty()?2.:1.5))return false;
+    if(NormalizeKeyToken(title)!=NormalizeKeyToken(req.title)||!LyricsArtistCreditMatches(req.artist,artist))return false;
+    if(albumKnown&&!req.album.empty()&&CanonicalLyricsAlbum(album)!=CanonicalLyricsAlbum(req.album))return false;
+    const auto wanted=ExtractTrackVersionMask(req.title+L" "+req.album);
+    return !(wanted&(1u<<3))&&wanted==ExtractTrackVersionMask(title+L" "+album);
+}
+static bool SafeLyricsIsrc(const std::string& id){
+    return id.size()==12&&std::all_of(id.begin(),id.end(),[](char c){
+        return (c>='A'&&c<='Z')||(c>='0'&&c<='9');
+    });
+}
+static bool ValidMegalobizPage(const std::wstring& url,const std::wstring& id){
+    const auto prefix=L"https://megalobiz.com/lrc/"+id+L"/";
+    if(!url.starts_with(prefix)||url.size()<=prefix.size()||url.size()>1000)return false;
+    return std::none_of(url.begin()+prefix.size(),url.end(),[](wchar_t c){
+        return c<=32||c==127||c==L'\\'||c==L'"'||c==L'?'||c==L'#';
+    });
+}
+static std::wstring MegalobizId(const std::string& obj){
+    const double d=ExtractJsonNumberValue(obj,"id");
+    if(!std::isfinite(d)||d<1||d>2147483647.||std::floor(d)!=d)return {};
+    return std::to_wstring(static_cast<int>(d));
+}
+static bool ParseMegalobizSheet(const std::string& json,const LyricsRequest& req,
+                                const std::wstring& id,LyricsTrackData& result){
+    const auto url=Utf8ToWide(DecodeJsonStringValue(json,"url"));
+    if(MegalobizId(json)!=id||!AdditionalLyricsMatch(json,req,false)||!ValidMegalobizPage(url,id))return false;
+    auto data=ParseLrcText(DecodeJsonStringValue(json,"lrc"),req.trackKey,L"Megalobiz");
+    if(data.status!=LyricsStatus::Synced||data.lines.size()<2||!LocalLyricsMatch(data,req)||
+       data.lines.back().timeSec<req.durationSec*.35)return false;
+    data.sourceUrl=url;
+    result=std::move(data);
+    return true;
+}
+static bool TryAdditionalLyrics(const LyricsRequest& input,bool red,LyricsTrackData& result,
+                                std::atomic<uint64_t>* seq,uint64_t id){
+    if(!input.allowOnline||!(red?input.lrcRed:input.megalobiz)||
+       !std::isfinite(input.durationSec)||input.durationSec<=5||input.durationSec>=86400||
+       (seq&&seq->load()!=id))return false;
+    const auto req=PrepareLyricsOnlineQuery(input);
+    if(req.title.empty()||req.artist.empty()||(ExtractTrackVersionMask(req.title+L" "+req.album)&(1u<<3)))return false;
+    // Worker owns pacing state. Skip cooldown rather than delaying the playing track.
+    static ULONGLONG blockedUntil[2]{};
+    static unsigned megaRequests=0;
+    const int slot=red?0:1;
+    if(GetTickCount64()<blockedUntil[slot]||(!red&&megaRequests>=450))return false;
+    if(!red){++megaRequests;blockedUntil[slot]=GetTickCount64()+5000ULL;}
+    HttpsRequestOptions opts;opts.preventRedirect=true;opts.lookupTimeout=1800;
+    opts.userAgent=L"JunkiNotch (https://github.com/JunkiCraft/JunkiNotch)";
+    const wchar_t* host=red?L"lrc.red":L"api.megalobiz.com";
+    auto get=[&](const std::wstring& path,std::string& body){
+        if(seq&&seq->load()!=id)return false;
+        DWORD status=0;
+        auto hr=HttpGetHttpsUtf8Ex(host,path,body,status,seq,id,opts);
+        if(status==429)blockedUntil[slot]=GetTickCount64()+86400000ULL;
+        else if(hr==HttpFetchResult::NetworkUnavailable||hr==HttpFetchResult::ProviderError)
+            blockedUntil[slot]=GetTickCount64()+60000ULL;
+        return hr==HttpFetchResult::Ok&&status==200&&(!seq||seq->load()==id);
+    };
+    auto query=std::string(red?"/match.json?title=":"/api/public/v1/search?title=")+UrlEncodeUtf8(req.title)+
+        "&artist="+UrlEncodeUtf8(req.artist)+"&duration="+std::to_string(int(req.durationSec+.5));
+    if(red)query+="&album="+UrlEncodeUtf8(req.album);
+    else query+="&limit=5";
+    if(query.size()>4096)return false;
+    std::string body;
+    if(!get(Utf8ToWide(query),body))return false;
+    const auto key=body.find(red?"\"hits\"":"\"results\"");
+    if(key==std::string::npos)return false;
+    auto candidates=SplitJsonObjectArray(body.substr(key),10);
+    double best=10.;
+    std::wstring target;
+    std::wstring bestUrl;
+    for(const auto& obj:candidates){
+        if(!AdditionalLyricsMatch(obj,req,red))continue;
+        const auto delta=std::abs(ExtractJsonNumberValue(obj,"duration")-req.durationSec);
+        if(delta>=best)continue;
+        if(red){
+            const auto isrc=DecodeJsonStringValue(obj,"isrc");
+            if(!SafeLyricsIsrc(isrc))continue;
+            target=Utf8ToWide(isrc);
+        }else{
+            const auto mid=MegalobizId(obj);
+            const auto url=Utf8ToWide(DecodeJsonStringValue(obj,"url"));
+            if(mid.empty()||!ValidMegalobizPage(url,mid))continue;
+            target=mid;bestUrl=url;
+        }
+        best=delta;
+    }
+    if(target.empty())return false;
+    if(red){
+        opts.headers=L"Accept: application/ttml+xml\r\n";
+        if(!get(L"/s/"+target+L".ttml",body))return false;
+        auto data=ParseTimedTtml(body,req.trackKey);
+        if(!ValidWordTimeline(data,req)||!LocalLyricsMatch(data,req))return false;
+        data.sourceLabel=L"lrc.red";
+        data.sourceUrl=L"https://lrc.red/";
+        result=std::move(data);
+    }else{
+        // Anonymous API permits 30/minute and 1,000/day. Bound searches to one
+        // per five seconds and never fetch a provider-supplied URL.
+        blockedUntil[slot]=GetTickCount64()+5000ULL;
+        if(!get(L"/api/public/v1/lrc/"+target,body))return false;
+        LyricsTrackData data;
+        if(!ParseMegalobizSheet(body,req,target,data)||data.sourceUrl!=bestUrl)return false;
+        result=std::move(data);
+    }
+    return !seq||seq->load()==id;
+}
+
 static bool ShouldTryQrc(DWORD status,const LyricsTrackData& data){
     if(status!=404&&status!=401&&status!=200)return false;
     if(data.status==LyricsStatus::Instrumental)return false;
@@ -6064,7 +6191,8 @@ static DWORD WINAPI LyricsWorkerThreadProc(LPVOID param) {
         LyricsTrackData result;
         bool cacheHit = false;
         const bool better=req.allowOnline&&cfg.lyricsBetter;
-        const auto cacheKey=req.trackKey+(better?L"|better":req.allowOnline?L"|online":L"|local");
+        const auto cacheKey=req.trackKey+(better?L"|better":req.allowOnline?L"|online":L"|local")+
+            (req.allowOnline&&req.lrcRed?L"|red":L"")+(req.allowOnline&&req.megalobiz?L"|mega":L"");
         {
             std::lock_guard<std::mutex> lock(g_lyricsMutex);
             cacheHit=RecallLyrics(cacheKey,result,GetTickCount64());
@@ -6131,6 +6259,16 @@ static DWORD WINAPI LyricsWorkerThreadProc(LPVOID param) {
                 }
             }
 #endif
+#ifndef LYRICS_FIXTURE
+            if(!localHit&&req.allowOnline&&IsActiveRuntime(rt)&&g_lyricsReqSeq.load()==reqSeq&&
+               result.status!=LyricsStatus::Synced&&result.status!=LyricsStatus::Instrumental){
+                LyricsTrackData additional;
+                if((req.lrcRed&&TryAdditionalLyrics(req,true,additional,&g_lyricsReqSeq,reqSeq))||
+                   (req.megalobiz&&TryAdditionalLyrics(req,false,additional,&g_lyricsReqSeq,reqSeq))){
+                    result=std::move(additional);alreadyPublished=false;
+                }
+            }
+#endif
             const bool cancelled=g_lyricsReqSeq.load(std::memory_order_acquire)!=reqSeq;
             const bool transientErr = cancelled || (result.status == LyricsStatus::NetworkUnavailable ||
                                        result.status == LyricsStatus::ProviderError ||
@@ -6174,12 +6312,13 @@ static bool RequestLyricsLookupForTrack(
         std::lock_guard<std::mutex> lock(g_lyricsMutex);
         if (!forceClearCache && media.active && !key.empty() && g_lyricsPendingReq.active &&
             g_lyricsPendingReq.trackKey == key && g_lyricsPendingReq.allowOnline == allowOnline &&
+            g_lyricsPendingReq.lrcRed==cfg.lyricsLrcRed&&g_lyricsPendingReq.megalobiz==cfg.lyricsMegalobiz&&
             g_lyricsPendingReq.trackGeneration == media.trackGeneration &&
             g_lyricsPendingReq.sourceEpoch == media.sourceEpoch) return false;
         if (forceClearCache && !key.empty()) {
-            g_lyricsCache.erase(key+L"|better");
-            g_lyricsCache.erase(key+L"|online");
-            g_lyricsCache.erase(key+L"|local");
+            for(const auto* mode:{L"|better",L"|online",L"|local"})
+                for(const auto* sources:{L"",L"|red",L"|mega",L"|red|mega"})
+                    g_lyricsCache.erase(key+mode+sources);
         }
         if (!media.active || key.empty()) {
             g_lyricsPendingReq = LyricsRequest{};
@@ -6194,6 +6333,8 @@ static bool RequestLyricsLookupForTrack(
             g_lyricsPendingReq.trackGeneration=media.trackGeneration;
             g_lyricsPendingReq.sourceEpoch=media.sourceEpoch;
             g_lyricsPendingReq.allowOnline = allowOnline;
+            g_lyricsPendingReq.lrcRed=cfg.lyricsLrcRed;
+            g_lyricsPendingReq.megalobiz=cfg.lyricsMegalobiz;
             g_lyricsPendingReq.active = true;
             g_lyricsReqSeq++;
         }
@@ -8883,7 +9024,8 @@ enum class HitId {
     PanelAction, PanelPage,
     NoteCheckBase,        // + bracket char index in ws.note
     LyricWheelBody,
-    ShelfSelectMode
+    ShelfSelectMode,
+    LyricsSourceLink
 };
 
 struct HitRegion {
@@ -14302,7 +14444,7 @@ static bool EvaluateActiveLyric(
         }
         const float minWidth=std::max(300.f,float(cfg.compactWidth));
         const float limit=std::min(float(cfg.lyricsCompactMaxWidth),float(std::max(1,ui.canvasDipW-kCanvasPaddingX)));
-        auto fit=[&](float length){return std::min(limit,std::max(minWidth,std::ceil(length)+62.f));};
+        auto fit=[&](float length){return std::min(limit,std::max(minWidth,std::ceil(length)+62.f+(ui.lyricsData.sourceUrl.empty()?0.f:68.f)));};
         // Keep the current layout stable while the contour makes room for the next phrase.
         ui.compactLyricsWidthCur=fit(ui.compactLineWidth);
         ui.compactShapeWidth=ui.compactLyricsWidthCur;
@@ -26595,10 +26737,15 @@ static void DrawKaraokeLine(ID2D1RenderTarget* rt,IDWriteTextLayout* layout,ID2D
     light(at.x+m.left+((m.bidiLevel&1)?m.width-w:0.f),at.y+m.top,w,m.height);
 }
 
-static void DrawMediaLyricStage(const UiDrawCtx& ctx,const D2D1_RECT_F& stage,const UiStrings& labels,
+static void DrawMediaLyricStage(const UiDrawCtx& ctx,D2D1_RECT_F stage,const UiStrings& labels,
                                 bool compact,bool online,bool canSeek){
     auto& ui=ctx.ui;
     auto& data=ui.lyricsData;
+    if(!data.sourceUrl.empty()&&data.status==LyricsStatus::Synced&&stage.bottom-stage.top>=42.f){
+        const auto link=D2D1::RectF(stage.left,stage.bottom-18.f,stage.right,stage.bottom);
+        UiTextButton(ctx,link,data.sourceLabel.c_str(),HitId::LyricsSourceLink,0,IconGlyph::None,false,false,true);
+        stage.bottom-=20.f;
+    }
     const float width=stage.right-stage.left,height=stage.bottom-stage.top;
     if(width<72.f||height<22.f||!ui.dwriteFactory)return;
     if(compact&&ui.mediaInlineLyrics)RegisterHit(ui,HitId::LyricWheelBody,0,stage,true);
@@ -29875,10 +30022,11 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
                         const float mix=t*t*(3.f-2.f*t);
                         const float out=std::min(1.f,t*1.45f);
                         const float incoming=std::min(1.f,t*(longer?1.06f:1.16f));
-                        const float edge=lyricChip?right-18.f:startX-6.f;
+                        const float credit=ui.lyricsData.sourceUrl.empty()?0.f:68.f;
+                        const float edge=(lyricChip?right-18.f:startX-6.f)-credit;
                         const float avail=std::max(1.f,edge-curX);
                         // Fit each lyric once against its destination width, independent of playback time.
-                        const float lane=lyricChip&&ui.compactLyricsWidthCur>46.f?ui.compactLyricsWidthCur-46.f:avail;
+                        const float lane=lyricChip&&ui.compactLyricsWidthCur>46.f?ui.compactLyricsWidthCur-46.f-credit:avail;
                         const float delta=std::min(h*.5f,17.f)*ui.lyricStep;
                         ui.rt->PushAxisAlignedClip({curX,topY+1.f,edge,bottom-1.f},D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
                         auto lineAt=[&](int n,float length,float y,float alpha,bool current){
@@ -29920,6 +30068,12 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
                         }else lineAt(ui.compactDisplayLine-ui.lyricStep,ui.compactOldWidth,midY-delta*mix,1.f-out*out*(3.f-2.f*out),false);
                         lineAt(ui.compactDisplayLine,ui.compactLineWidth,midY+delta*(1.f-mix),incoming*incoming*(3.f-2.f*incoming),true);
                         ui.rt->PopAxisAlignedClip();
+                        if(credit>0.f){
+                            UiDrawCtx badge{ui,cfg,mc,fgPal,ui.rt.Get()};
+                            UiTextButton(badge,D2D1::RectF(edge,midY-11.f,edge+credit,midY+11.f),
+                                ui.lyricsData.sourceLabel.c_str(),HitId::LyricsSourceLink,0,IconGlyph::None,false,false,true);
+                            priLeftEnd=std::min(priLeftEnd,edge);
+                        }
                     } else if (cleanChip && w>=150.f && !media.title.empty()) {
                         ui.compactTitleDrawn=ui.mode==JunkiNotchVisualMode::Compact&&media.playing&&ui.compactDisplayLine<0;
                         auto face=ui.tfSmall.Get();
@@ -34111,6 +34265,8 @@ struct View : SettingsUI::SettingsBase {
    toggle(L"media.enabled",tr(L"Music",L"Nhạc"));
    toggle(L"lyrics.karaokeHighlight",tr(L"Karaoke highlight",L"Tô sáng lời nhạc"),tr(L"Word timing or estimated line sweep",L"Theo từ hoặc ước lượng theo dòng"));
    toggle(L"lyrics.betterLyrics",L"Better Lyrics",tr(L"Online · title, artist, album, duration",L"Online · tên bài, ca sĩ, album, thời lượng"));
+    toggle(L"lyrics.lrcRed",L"lrc.red",tr(L"Online fallback · word timing",L"Nguồn dự phòng trực tuyến · theo từ"));
+    toggle(L"lyrics.megalobiz",L"Megalobiz",tr(L"Online fallback · personal/non-commercial use",L"Nguồn dự phòng · cá nhân, phi thương mại"));
    section(tr(L"Music",L"Nhạc"));toggle(L"media.artwork",tr(L"Album artwork",L"Ảnh bìa"));
    toggle(L"media.realAudioVisualizer",tr(L"Audio visualizer",L"Sóng nhạc"));toggle(L"media.hoverOpen",tr(L"Open on hover",L"Mở khi rê chuột"));
   }else if(detail){
@@ -36208,6 +36364,11 @@ static void HandleClickAction(JunkiNotchUiController& ui, const HitRegion& hit, 
             ui.mediaVolumeOpen=!ui.mediaVolumeOpen;
             ui.renderDirty=true;
             break;
+        case HitId::LyricsSourceLink:
+            if(!ui.workstationLocked&&ui.lyricTrackGeneration==ui.shownTrack&&
+               ui.lyricsData.status==LyricsStatus::Synced&&!ui.lyricsData.sourceUrl.empty())
+                ShellExecuteW(nullptr,L"open",ui.lyricsData.sourceUrl.c_str(),nullptr,nullptr,SW_SHOWNORMAL);
+            break;
         case HitId::MediaLyricSeek:
             if(ui.lyricsData.status==LyricsStatus::Synced&&ui.lyricTrackGeneration==ui.shownTrack&&
                 hit.param>=0&&hit.param<int(ui.lyricsData.lines.size())){
@@ -37634,6 +37795,7 @@ static std::wstring ResolveTooltipText(const JunkiNotchUiController& ui, const M
             }
             return ui.mediaInlineLyrics?
             (cfg.resolvedLang==UiLang::Vi?L"Thu cột lời":L"Hide lyrics pane"):L.lyricsTab;
+        case HitId::LyricsSourceLink:   return ui.lyricsData.sourceLabel;
         case HitId::MediaLyricSeek:     return cfg.resolvedLang==UiLang::Vi?L"Tua đến dòng này":L"Seek to this line";
         case HitId::MediaVolumeReveal:  return cfg.resolvedLang==UiLang::Vi?L"Âm lượng":L"Volume";
         case HitId::MediaTabBase:        return (hr.param == 1) ? L.lyricsTab : L.playerTab;

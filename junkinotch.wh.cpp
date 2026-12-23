@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.212
+// @version         3.9.0-rc.3-pro.213
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -13,82 +13,39 @@
 
 // ==WindhawkModReadme==
 /*
-# JunkiNotch 3.9.0-rc.3-pro.212
+# JunkiNotch
 
-Mod C++23 cho Explorer trên Windows 11 x64. Nhấn Ctrl+Alt+S để mở Settings. Tìm phím tắt trong Giới thiệu, Gemini trong Trợ lý và Google Calendar trong Việc cần làm → Lịch và công việc. Settings lưu tùy chỉnh trong kho dữ liệu của mod. Mọi tùy chỉnh của mod nằm trong menu bánh răng. Cấu hình cũ vẫn được đọc khi nâng cấp.
+JunkiNotch is a top-edge notch for Windows 11 x64. Control music, read lyrics, track focus sessions, manage tasks, and use everyday tools from one panel.
 
-- Pro.194 mở Bảng tạm trong Shelf, thời tiết trong Widgets và lịch trong trang Việc cần làm. Trong Giới thiệu → Phím tắt, bạn có thể gán phím mở Bảng tạm. Bốn phím tắt cũ cho Control Center, Launcher, Window Switcher và Companion đã được ẩn và không còn giữ tổ hợp phím.
-- Rê vào dãy chấm ở đáy bảng để hiện Music, Pomodoro, Water, Shelf, To-do, Today và Widgets. Lăn trên dock hoặc vùng trống để chuyển trang. Bánh răng mở Settings. Ask và Translate nằm trong Widgets khi bật Assistant. Dùng ‹ › dưới mỗi thẻ để chọn một trong tám widget. Bấm thẻ để mở trang. Today hiển thị thông báo trong ngày, lịch tuần và việc chưa hoàn tất.
-- Lớp mờ Glass phủ cả hai góc dưới để chữ phía sau không lọt qua mép cong. Settings và About hiển thị phiên bản do Windhawk cung cấp. Thanh thu gọn giữ nguyên lớp kính.
-- Glass dùng một lớp nền liên tục của Windows và cắt theo đường bo của thanh. Độ mờ của lớp này do Windows điều khiển. Thanh thu gọn và bảng mở rộng vẫn dùng chung sắc độ kính.
-- Khi bật Glass, thanh thu gọn dùng cùng độ mờ và sắc độ kính với bảng mở rộng. Mắt linh vật vẫn chuyển động trên nền kính. Tắt Glass để dùng lại nền xanh tím khi nghỉ.
-- Pro.176 tách hiển thị ngày giờ khỏi định dạng 24 giờ. Xem Màn hình → Đồng hồ, pin và linh vật để đổi định dạng. Mục Nước → Đặt lại cần xác nhận lần hai. Bạn có thể cuộn từng thẻ trong danh sách Today bằng con lăn hoặc bàn di chuột. Thông báo có dải kính chuyển từ xanh lá sang xanh dương dưới thông báo ứng dụng khi thanh thu gọn dùng giao diện tối. Khi bật xem trước, thanh gom thông báo ứng dụng trong 1,6 giây cho thẻ đơn hoặc 1,15 giây sau thẻ cuối của chuỗi, tối đa 2,2 giây từ thẻ đầu. Today hiển thị biểu tượng 22 px và tên ứng dụng khi kết nối Bridge 1.0.169.0 và bật xem trước. Bấm thông báo ứng dụng giữ nguyên danh sách. Lời nhắc nội bộ mở chi tiết. Chọn **+N khác** để xem tiếp hoặc **Xóa** để gỡ lịch sử hôm nay trong JunkiNotch. Lịch tuần chỉ hiển thị ngày. Bấm thẻ công việc để mở To-do. Trong Settings → Notifications có thể bật Today, lịch sử, xem trước và chọn ngày đầu tuần riêng cho Today (mặc định thứ Hai). Tiêu đề, tên và logo ứng dụng chỉ giữ trong bộ nhớ khi bật xem trước.
-- Pomodoro hiển thị tiến trình và tổng thời gian một vòng. Bấm tên pha khi dừng để đổi giữa tập trung và nghỉ ngắn.
-- Music dùng phiên phát SMTC. Lời bài hát và khả năng tua phụ thuộc nguồn phát, dữ liệu lời và thiết lập. LRCLIB có thể nhận thông tin bài hát khi cho phép tra cứu trực tuyến.
-- Trong Music mở rộng, thanh tua nở khi rê chuột và thanh âm lượng trượt ra từ loa. Giảm chuyển động sẽ bỏ hiệu ứng này.
-- Pro.165 giữ quầng sáng theo con trỏ trên Shelf. Khi thả tệp, sóng lan từ đáy khay, nhạt dần về phía trên. Khi rê chuột trên thẻ chỉ còn nút ×.
-- Pro.162 thêm Chọn (Select) trên Shelf. Bấm các thẻ rồi chọn Gỡ (Remove) để gỡ khỏi Shelf hoặc Xong (Done) để bỏ chọn. Tệp gốc được giữ nguyên. Bấm tiêu đề Shelf hoặc Clipboard để đổi chế độ khi Clipboard được bật.
-- Pro.161 mở Shelf khi kéo tệp vào, sau đó hiện thẻ có tên và dung lượng tệp. Rê chuột lên thẻ để gỡ khỏi Shelf. Kéo ra để hủy. Chế độ giảm chuyển động giữ mũi tên đứng yên.
-- Pro.160 làm các đoạn Pomodoro cùng giãn hoặc thu khi đổi vòng. Chấm sáng bám theo mép màu khi quay về vòng trước. Chế độ giảm chuyển động chuyển ngay.
-- Pro.159 cho chọn vòng trên thanh Pomodoro. Bấm số hoặc đoạn dài để tập trung, đoạn ngắn giữa hai vòng để nghỉ ngắn và Long để nghỉ dài. Đổi đoạn khi đang chạy sẽ đếm lại ngay. Khi tạm dừng, đoạn mới trở về trạng thái sẵn sàng.
-- Pro.158 giảm nhẹ quầng sáng Long break và tăng độ đậm chữ Resume tiếng Anh.
-- Pro.157 làm dịu mép ngoài vòng nghỉ dài và căn chữ Resume trong Pomodoro.
-- Pro.156 hiển thị nghỉ dài ở vòng cuối của chu kỳ, giữ nguyên thống kê. Chữ nút Pomodoro nhỏ hơn và quầng sáng ngoài dịu hơn.
-- Pro.155 đồng bộ màu Start và Resume với pha nghỉ, giảm sáng mép vòng, cho phép kéo ra ngoài để hủy nhấn nút. Reset giữ pha và số phiên đã hoàn thành.
-- Pro.154 giảm quầng sáng ngoài, căn nhịp nghỉ ngắn và tách màu cam–hồng cho nghỉ dài. Bấm Long khi đồng hồ dừng để chọn nghỉ dài.
-- Pro.153 dùng vòng màu chuyển theo chiều kim đồng hồ khi Pomodoro chạy. Mở Pomodoro để xem thời gian còn lại.
-- Pro.152 hiển thị pin, giờ hệ thống và vòng Pomodoro. Ảnh bìa không tách riêng trong trạng thái này.
-- Pro.151 tăng độ đậm chữ nút nhắc, thêm quầng sáng Pomodoro và tinh chỉnh chuyển động thẻ nhắc nội bộ.
-- Pro.150 xếp lần lượt lời nhắc nội bộ khi đến cùng lúc và hiển thị khi đang xem trang. Vẫn giữ chế độ tập trung, ghim, chỉnh sửa và ẩn xem trước.
-- Pro.149 hiển thị nhắc uống nước, To-do và Pomodoro bằng thẻ hai dòng. Bấm × để đóng, bấm nội dung To-do để hoãn. Các nhắc nhở khác có thể mở trang tương ứng.
-- Pro.149 tinh chỉnh chữ, nhịp bung thu và chuyển giữa các thông báo mới. Dùng tiếp JunkiNotch Notifications 1.0.166.0. Khi nhiều tin đến nhanh, ưu tiên tin mới nhất.
-- Pro.148 dùng logo ứng dụng, tiêu đề và nội dung riêng cho thông báo Windows với JunkiNotch Notifications 1.0.166.0. Khi tắt xem trước, logo và nội dung đều ẩn.
-- Pro.147 hiển thị thông báo Windows theo hai dòng, cập nhật hình xem trước và cho đổi phím OCR trong Shelf. Cần JunkiNotch Notifications 1.0.147.0 để nhận sự kiện từ Windows.
-- Pro.146 dùng dữ liệu widget thật trong Settings. Smart OCR tự chọn phím dự phòng. Ứng dụng phụ JunkiNotch Notifications nhận sự kiện Windows mới sau khi cấp quyền, không lưu nội dung ngoài JunkiNotch.
-- Pro.145 thêm vòng trạng thái, chọn widget trái/phải, nhắc đầu/cuối công việc, tùy chọn lịch, thông báo nội bộ và OCR vùng chọn bằng Ctrl+Alt+T. Không đọc thông báo từ ứng dụng khác.
-- Có thể bật riêng lrc.red và Megalobiz (chỉ dùng cá nhân, phi thương mại) trong Music và lyrics. Khi cho phép tìm trực tuyến, các nguồn dự phòng chỉ nhận tên bài, ca sĩ, thời lượng và album (lrc.red). Bấm tên nguồn để mở trang ghi công. [lrc.red](https://lrc.red/api) · [Megalobiz](https://megalobiz.com/developers).
-- Pro.143 tra lần lượt Better Lyrics (TTML), LRCLIB, QQ và Kugou qua Better Lyrics khi được phép. Nếu LRCLIB chỉ ghi nghệ sĩ đầu tiên, mod kiểm tra thêm tên bài, album, phiên bản và thời lượng trước khi nhận lời.
-- Pro.142 giữ ưu tiên lời cục bộ, thêm định dạng QRC và nguồn QQ qua Better Lyrics khi đã bật tra trực tuyến. Kiểm tra thông tin bản thu trước khi thay lời, giữ tối đa 48 kết quả gần đây trong RAM.
-- Pro.141 làm mềm chuyển động co giãn của thanh lời thu gọn, nới nhanh hơn thu và giữ vận tốc khi đổi câu liên tiếp. Nền thanh thu gọn lấy màu từ bìa nhạc, đậm dần về đáy. Hiện tên bài tối đa 2 giây khi đã có lời, sau đó hiện trước câu đầu hoặc tô ngay nếu đã tới lời.
-- Pro.140 hỗ trợ .ttml và [Better Lyrics](https://docs.betterlyrics.org/) tùy chọn. Khi bật Better Lyrics và tra trực tuyến, mod gửi tên bài, nghệ sĩ, album và thời lượng. Lời cục bộ được ưu tiên.
-- Pro.139 hỗ trợ Enhanced LRC (.elrc hoặc .lrc) và WebVTT (.vtt) cục bộ. Karaoke dùng mốc từ nếu có, ước lượng theo dòng với LRC thường. Đặt tệp Nghệ sĩ - Tên bài trong Music/Lyrics hoặc thư mục lời tùy chọn.
-- Pro.138 chuyển động tên bài và nghệ sĩ. Khi đổi nguồn, tên ứng dụng hiện khoảng 1,5 giây trước khi trở lại tên nghệ sĩ. Sóng năm vạch có chế độ mô phỏng và tùy chọn phản ứng theo âm thanh.
-- Pro.137 bỏ hai nút góc phía trên Music. Khi có nhiều nguồn, bấm ảnh bìa để đổi nguồn. Dùng nút Next để chuyển bài trong cùng nguồn.
-- Pro.136 dùng một cửa sổ Settings. Trở lại bằng Esc hoặc mũi tên. Không hiển thị lại khóa và liên kết đã lưu.
-- Pro.135 cho phép sắp xếp và ẩn trang trong Settings → Pages. Hoàn tác theo từng lần uống. Ảnh Clipboard RGB 24/32 bit được giữ trong RAM, tối đa 16 MiB mỗi ảnh và 64 MiB tổng cộng.
-- Pro.134 lưu hình dock tĩnh trong lúc trượt, giữ vùng bấm trực tiếp và tinh chỉnh giảm tốc khi đảo chiều.
-- Pro.133 căn lại tiêu đề và ngày giờ, chỉnh màu icon, viền dock, độ trong kính và nhịp trượt trang mặc định.
-- Pro.132 tách vùng bấm ảnh bìa khỏi mũi tên trái và giảm lớp trung gian khi trượt giữa các trang tiện ích.
-- Pro.131 giữ hai lớp trang khi đảo chiều và chuẩn bị trước nội dung tiện ích khi rê trên dock. Bóng có lớp riêng khi hình học ổn định. Kính và các điều khiển đang dùng vẫn vẽ trực tiếp.
-- Pro.129 đặt hẹn khung trước khi vẽ chuyển trang, thu gọn vùng Direct2D trên bề mặt rộng. Giữ nguyên đường cong chuyển động.
-- Pro.128 thu hẹp vùng Direct2D khi chuyển trang trên bề mặt rộng, giữ nguyên tọa độ, chất liệu và đường cong chuyển động.
-- Pro.127 hẹn khung chuyển trang theo đồng hồ QPC, trừ thời gian vẽ. Giữ đường cong giảm tốc và nhịp đảo chiều 100 ms.
-- Pro.126 hiệu chỉnh mốc ổn định quanh 170 ms theo phép đo cùng màn. Giữ đường cong đoạn cuối và nhịp 100 ms.
-- Pro.125 đưa mốc ổn định sớm hơn khi đảo chiều quanh 170 ms, giữ nhịp 100 ms và đường cong đoạn cuối.
-- Pro.124 rút ngắn đoạn cuối khi đảo chiều quanh 170 ms. Giữ nhịp 100 ms của Pro.123.
-- Pro.123 tinh chỉnh đoạn cuối khi đảo chiều quanh 100 ms, giữ mốc kết thúc và đường cong 170 ms.
-- Pro.122 giảm dao động thời lượng khi đảo chiều liên tục quanh 100 ms, giữ đường cong 170 ms.
-- Pro.121 kéo dài đoạn giảm tốc cuối khi đảo chiều quanh 170 ms. Giữ chuyển động Pro.120 ở nhịp 100 ms.
-- Pro.120 rút ngắn đoạn giảm tốc cuối khi đảo chiều nhanh bằng cách giảm mức tăng tốc giữa quãng trượt. Giữ mốc kết thúc của Pro.119.
-- Pro.119 rút ngắn phần trước khi vào đoạn giảm tốc cuối ở nhịp đảo chiều nhanh. Giữ đường cong cuối của Pro.118.
-- Pro.118 dành thêm thời gian cho đoạn cuối khi đảo chiều nhanh, giữ nguyên hạn kết thúc của Pro.117.
-- Pro.117 bắt đầu giảm tốc sớm hơn khi đảo chiều nhanh, giữ nhịp cũ từ 160 ms.
-- Pro.116 giữ nhịp vẽ đến khung cuối và giảm tốc mềm hơn khi đảo chiều nhanh.
-- Pro.115 làm mềm đoạn giảm tốc cuối khi đảo chiều nhanh quanh 100 ms, giữ nhịp cũ từ 160 ms.
-- Pro.114 kéo dài đoạn giảm tốc cuối khi đảo chiều giữa hai trang đang trượt. Chuyển trang đơn và chuyển động bung thu giữ nguyên.
-- Pro.113 làm chậm pha thu và giữ vận tốc khi đảo chiều giữa hai trang. Không đổi Glass, bóng, hover hay độ nảy khi mở.
-- Pro.112 đồng bộ thu dock và panel, giảm sáng khi rê sáu icon và kéo dài nhịp chuyển trang. Giữ nguyên Glass, bóng và độ nảy khi mở.
-- Pro.111 làm mượt bung thu, chuyển trang và phản hồi khi rê trên dock. Giữ nguyên Glass và vùng bấm.
-- Pro.110 căn độ sáng thân kính và mép đáy theo sắc độ Glass khi mở rộng. Giữ nguyên bóng.
-- Pro.109 giảm lớp xám trên Glass tối khi mở rộng, tăng độ truyền màu nền và độ trong của thẻ trống TodoList. Giữ nguyên bóng.
-- Pro.108 tinh chỉnh nền nút Settings và Add Task, biểu tượng thanh trượt, dấu cộng và lịch trên TodoList.
-- Pro.107 chỉnh độ chuyển sáng Glass, viền nút Water và TodoList, biểu tượng Clipboard và thẻ trống TodoList.
-- Pro.106 căn lại Water, Shelf và TodoList. Trong Shelf, chọn thư mục hoặc lịch sử Clipboard nếu đã bật. Biểu đồ nước theo 10 giờ gần lần ghi cuối.
-- Pro.105 mở Music ở dạng một cột. Bấm nút lời bên trái để mở hoặc đóng Lyrics. Rê lên loa để chỉnh âm lượng và rê lên thanh tiến trình để hiện nút tua.
-- Liquid Glass dùng nền trực tiếp khi hệ thống hỗ trợ. Dock thu gọn từ tám biểu tượng về hàng chấm. Normal và Fast điều khiển tốc độ bung, thu và chuyển trang. Motion blur làm dịu nội dung khi chuyển động, Reduced Motion bỏ qua chuyển động. Có thể điều chỉnh Glass tint trong Appearance. Solid, Mica và Acrylic cũng được hỗ trợ.
-- Water và TodoList lưu dữ liệu cục bộ trong daily-panel-v1.txt. Sao lưu kho dữ liệu và cấu hình trước khi thay bản. Tránh chạy hai bản cùng lúc.
+## Get started
 
-Dữ liệu thời tiết từ Open-Meteo (CC BY 4.0), địa danh từ GeoNames. Nội dung hiển thị có thể xuất hiện trong ảnh chụp màn hình.
+- Enable the mod and press **Ctrl + Alt + S** to open Settings. You can also select the gear in the dock.
+- Hover over the notch to open it. Switch to **Click** in **Appearance** if you prefer.
+- Hover over the page dots to reveal the dock. In **Pages**, reorder or hide pages.
+- Change the language and keyboard shortcuts in **General**. Choose Classic or Floating, Glass tint, and reduced motion in **Appearance**.
+
+## Music and lyrics
+
+Use a media player that exposes the Windows media session (SMTC). Playback buttons and seeking depend on the player. Click the cover to change media source, or use Next to skip a song within that source. Hover over the timeline or speaker to reveal their controls. Release a transport button over the same button to activate it; drag away to cancel.
+
+Select the lyrics icon to open the lyrics panel. Open **Music and lyrics > Lyrics Source** and enable **Automatic** to retrieve online lyrics from selected providers. Local lyrics take priority. Results are checked against track metadata, and availability varies. Right-click lyrics for source credit and retry options.
+
+## Other pages
+
+- **Pomodoro:** focus and break sessions, durations, and reminders.
+- **Water:** daily intake goal and reminders.
+- **Shelf:** drag file references, clipboard history, and Smart OCR.
+- **To-do:** local tasks and optional read-only Google Calendar.
+- **Today:** recent notifications, weekly calendar, and unfinished tasks.
+- **Widgets:** choose two widgets, including battery, weather, and world clock.
+
+## Optional integrations and privacy
+
+Windows app notifications require the separate JunkiNotch Notifications Bridge. Local reminders do not. Settings allow you to hide notification previews and configure local history.
+
+Online lyrics lookup sends track metadata to enabled providers. It is off by default on a new configuration. Weather uses Open-Meteo and location search. Ask JunkiNotch sends your prompts to Google Gemini when enabled. Gemini credentials and the optional private Google Calendar iCal address are stored in Windows Credential Manager. Calendar access is read-only.
+
+Find the project and Bridge source in the [JunkiNotch repository](https://github.com/JunkiCraft/JunkiNotch). External providers have their own terms; Megalobiz is personal, non-commercial use only. Weather data is from Open-Meteo (CC BY 4.0) and GeoNames.
 */
 // ==/WindhawkModReadme==
 
@@ -5565,7 +5522,7 @@ static HttpFetchResult HttpGetHttpsUtf8Ex(
 
     HttpFetchResult res = HttpFetchResult::NetworkUnavailable;
     if (pOpen && pConn && pReq && pSend && pRecv && pQryHdr && pRead && pClose) {
-        const wchar_t* agent=options.userAgent?options.userAgent:L"JunkiNotch/3.9.0-rc.3-pro.212 (Windhawk)";
+        const wchar_t* agent=options.userAgent?options.userAgent:L"JunkiNotch/3.9.0-rc.3-pro.213 (Windhawk)";
         HINTERNET_WH hSess = pOpen(agent, 4, nullptr, nullptr, 0);
         if (!hSess) hSess = pOpen(agent, 0, nullptr, nullptr, 0);
         if (hSess) {
@@ -34245,7 +34202,7 @@ struct View : SettingsUI::SettingsBase {
   return float(nav(page))+(navFrom-float(nav(page)))*(1-t)*(1-t)*(1-t);
  }
  bool showFocus()const{
-  return keyboardFocus&&focusIndex>=0&&focusIndex<int(targets.size())&&targets[focusIndex].key!=L"nav";
+  return keyboardFocus&&focusIndex>=0&&focusIndex<int(targets.size());
  }
  int detail=0,offset=0;
  HWND input=nullptr;
@@ -34327,7 +34284,7 @@ struct View : SettingsUI::SettingsBase {
   }
   repaint();
  }
- void back(){if(detail==4&&page==11){go(11);return;}if(detail==3&&calendarFromTasks){showDetail(8);return;}if(detail==4){int saved=offset;showDetail(1);offset=saved;}else go(page);}
+ void back(){if(detail==5&&page==5){showDetail(15);return;}if(detail==4&&page==11){go(11);return;}if(detail==3&&calendarFromTasks){showDetail(8);return;}if(detail==4){int saved=offset;showDetail(1);offset=saved;}else go(page);}
 
  void savePages(bool refreshBindings=false){
   owner->pageLayers.reset();owner->renderDirty=true;
@@ -34375,10 +34332,10 @@ struct View : SettingsUI::SettingsBase {
  ULONGLONG switched=0;
  bool reduce=false;
  // Preserve page IDs used by dock shortcuts and detail views.
- static constexpr std::array<int,14> navIds{0,1,2,3,4,14,5,6,7,8,9,11,12,13};
+ static constexpr std::array<int,14> navIds{0,1,3,2,4,14,12,5,6,7,8,9,11,13};
   int slot(int i)const{auto it=std::find(navIds.begin(),navIds.end(),i);return it==navIds.end()?0:int(it-navIds.begin());}
  int adjacent(int dir)const{return navIds[std::clamp(slot(page)+dir,0,int(navIds.size())-1)];}
- int nav(int i){return i==13?540:110+29*slot(i);}
+ int nav(int i)const{const int n=slot(i);return i==13?540:114+28*n+(n>=4?20:0)+(n>=7?20:0);}
  int pageY[kDockPages.size()]{};
  int find(POINT pt){
   for(int i=int(targets.size())-1;i>=0;i--)if(PtInRect(&targets[i].r,pt))return i;
@@ -34423,7 +34380,7 @@ struct View : SettingsUI::SettingsBase {
    const auto& m=places[v];
    pending[L"weather.city"]=m.name;
    pending[L"weather.station"]=m.name+L"|"+m.coords+L"|"+m.name;
-   commit();if(notice!=tr(L"Could not save changes",L"Không lưu được thay đổi"))go(10);
+   commit();if(notice!=tr(L"Could not save changes",L"Không lưu được thay đổi"))showDetail(15);
    return;
   }
   if(k==L"editKey"){showDetail(4);startField(a.value);return;}
@@ -34529,20 +34486,24 @@ struct View : SettingsUI::SettingsBase {
   static const W names[][2]={{L"General",L"Chung"},{L"Display",L"Màn hình"},{L"Pages",L"Các trang"},{L"Appearance",L"Giao diện"},{L"Music and lyrics",L"Nhạc và lời"},{L"Widgets",L"Tiện ích"},{L"Ask JunkiNotch",L"Hỏi JunkiNotch"},{L"To-do",L"Việc cần làm"},{L"Pomodoro",L"Pomodoro"},{L"Water",L"Nước"},{L"",L""},{L"Shelf",L"Kệ tệp"},{L"HUD & popups",L"HUD và thông báo"},{L"About",L"Giới thiệu"},{L"Notifications",L"Thông báo"}};
   static const wchar_t icons[]={0xe713,0xe7f4,0xe8fd,0xe790,0xe8d6,0xe80a,0xe945,0xe73e,0xe916,0xe9e9,0,0xe8b7,0xea8f,0xe946,0xea8f};
   static const int colors[]={0x8e8e93,0x5956db,0x28afe6,0x48484d,0xff375f,0x0a84ff,0x7052ff,0x30c65e,0x7962ff,0x0789ff,0,0xffb32a,0x29add6,0x636366,0xff4035};
-  fill(10,44,172,52,RGB(36,36,39),11);
-  fill(18,52,36,36,RGB(36,113,238),10);
-  fill(21,63,30,14,RGB(16,21,32),7);
-  fill(25,66,8,8,accent,4);fill(27,68,4,4,RGB(16,21,32),2);
-  for(int j=0;j<3;++j)fill(36+4*j,67-(j%2)*2,2,6+(j%2)*4,white,1);
-  txt(62,51,114,20,L"JunkiNotch",13,white,500);
-  fill(63,78,6,6,accent,3);txt(74,72,102,18,SettingsVersionLabel(),11,accent);
-  fill(18,103,156,1,RGB(42,42,44));
-  fill(10,int(std::lround(selectionY(now))),172,30,RGB(42,42,44),8);
+  fill(10,38,172,48,RGB(36,36,39),11);
+  fill(18,44,36,36,RGB(36,113,238),10);
+  fill(21,55,30,14,RGB(16,21,32),7);
+  fill(25,58,8,8,accent,4);fill(27,60,4,4,RGB(16,21,32),2);
+  for(int j=0;j<3;++j)fill(36+4*j,59-(j%2)*2,2,6+(j%2)*4,white,1);
+  txt(62,43,114,20,L"JunkiNotch",13,white,600);
+  fill(63,70,6,6,accent,3);txt(74,64,102,18,SettingsVersionLabel(),11,accent);
+  const int selectedY=int(std::lround(selectionY(now)));
+  fill(10,selectedY,172,28,RGB(48,48,51),8);
+  fill(10,selectedY+7,3,14,RGB(109,178,255),2);
+  txt(18,nav(0)-20,158,19,tr(L"NOTCH",L"JUNKINOTCH"),10,gray,600);
+  txt(18,nav(4)-20,158,19,tr(L"MEDIA & ALERTS",L"NHẠC & THÔNG BÁO"),10,gray,600);
+  txt(18,nav(5)-20,158,19,tr(L"TOOLS",L"TIỆN ÍCH"),10,gray,600);
   for(int i:navIds){
-   int y=nav(i),id=hit(rc(10,y,172,29),L"nav",std::to_wstring(i)),z=colors[i];
+   int y=nav(i),id=hit(rc(10,y,172,28),L"nav",std::to_wstring(i)),z=colors[i];
    if(page!=i&&hover(id)>0&&progress(navStart,now,540.f)>=1)
-    fill(10,y,172,30,blend(RGB(21,21,23),held==id?RGB(37,37,39):RGB(30,30,32),hover(id)),8);
-   fill(18,y+4,22,22,RGB(z>>16,(z>>8)&255,z&255),6);
+    fill(10,y,172,28,blend(RGB(21,21,23),held==id?RGB(37,37,39):RGB(34,34,36),hover(id)),8);
+   fill(18,y+3,22,22,RGB(z>>16,(z>>8)&255,z&255),6);
    const auto tile=RGB(z>>16,(z>>8)&255,z&255);
    auto dot=[&](int x,int dy,int d,COLORREF c){fill(x,y+dy,d,d,c,d/2);};
    switch(i){
@@ -34559,13 +34520,13 @@ struct View : SettingsUI::SettingsBase {
     case 13:dot(23,9,12,white);fill(28,y+11,2,2,tile,1);fill(28,y+14,2,5,tile,1);break;
     default:icon(dc,rc(18,y+4,22,22),icons[i],white,14);break;
    }
-   txt(50,y,132,30,names[i][vi],13,page==i?white:RGB(215,215,218));
+   txt(50,y,132,28,names[i][vi],13,page==i?white:RGB(215,215,218),page==i?500:400);
   }
   fill(18,529,156,1,RGB(50,50,52));if(detail){
    int backId=hit(rc(210,12,36,36),L"back");
    if(hover(backId)>0)fill(210,12,36,36,blend(RGB(29,29,31),card,hover(backId)),10);
    icon(dc,rc(210,12,36,36),0xe76b,white,15);
-   txt(254,14,374,34,detail==16?L"Lyrics Source":detail==15?tr(L"Weather",L"Thời tiết"):detail==14?tr(L"More indicators",L"Chỉ báo khác"):detail==11?tr(L"Dock and pages",L"Thanh điều hướng và trang"):detail==10?tr(L"Session options",L"Tùy chọn phiên"):detail==5?tr(L"Weather",L"Thời tiết"):detail==9?tr(L"JunkiNotch history",L"Lịch sử JunkiNotch"):detail==7?tr(L"Clock, battery and mascot",L"Đồng hồ, pin và linh vật"):detail==8?tr(L"Calendar and tasks",L"Lịch và công việc"):detail==6?tr(L"Music options",L"Tùy chọn nhạc"):detail==2?L"Gemini API":detail==3?L"Google Calendar":tr(L"Keyboard shortcuts",L"Phím tắt"),18,white,600);
+   txt(254,14,374,34,detail==16?L"Lyrics Source":detail==15?tr(L"Weather",L"Thời tiết"):detail==14?tr(L"More indicators",L"Chỉ báo khác"):detail==11?tr(L"Dock and pages",L"Thanh điều hướng và trang"):detail==10?tr(L"Session options",L"Tùy chọn phiên"):detail==5?tr(L"Weather",L"Thời tiết"):detail==9?tr(L"JunkiNotch history",L"Lịch sử JunkiNotch"):detail==7?tr(L"Clock, battery and mascot",L"Đồng hồ, pin và linh vật"):detail==8?tr(L"Calendar and tasks",L"Lịch và công việc"):detail==2?L"Gemini API":detail==3?L"Google Calendar":tr(L"Keyboard shortcuts",L"Phím tắt"),18,white,600);
   }else txt(214,14,418,34,names[page][vi],18,white,600);
   int y=60;
   int previousBottom=-100;
@@ -34623,9 +34584,9 @@ struct View : SettingsUI::SettingsBase {
   };
   auto number=[&](S k,S title,int lo,int hi,int amount,S suffix){step(k,title,_wtoi(vals[k].c_str()),lo,hi,amount,suffix);};
   auto& u=*owner;
-  auto link=[&](S title,int id){
-   int top=y,cy=row(title,L"",348);
-   int idx=hit(rc(214,top,418,40),L"detail",std::to_wstring(id));
+  auto link=[&](S title,int id,S hint=L""){
+   int top=y,cy=row(title,hint,348);
+   int idx=hit(rc(214,top,418,y-top),L"detail",std::to_wstring(id));
    icon(dc,rc(590,cy-14,28,28),0xe76c,blend(gray,white,hover(idx)),13);
   };
   auto pageSwitch=[&](int id,S title,S hint){
@@ -34685,6 +34646,7 @@ struct View : SettingsUI::SettingsBase {
    section(tr(L"Weather",L"Thời tiết"));
    toggle(L"weather.enabled",tr(L"Weather",L"Thời tiết"));toggle(L"weather.hover",tr(L"Show on hover",L"Hiện khi rê chuột"));
    toggle(L"weather.useCelsius",L"Celsius (°C)");number(L"weather.interval",tr(L"Refresh interval",L"Chu kỳ cập nhật"),10,60,5,L" min");
+   y+=10;link(tr(L"Weather location",L"Vị trí thời tiết"),5,cfg.weatherCity.empty()?tr(L"Choose a city",L"Chọn thành phố"):cfg.weatherCity);
   }else if(detail==14){
    section(tr(L"Indicators",L"Chỉ báo"));
    toggle(L"microphone.enableMuteOsd",tr(L"Microphone",L"Micrô"));
@@ -34727,7 +34689,7 @@ struct View : SettingsUI::SettingsBase {
    }}
    }else if(detail==16){
     section(tr(L"Lookup",L"Tra cứu"));
-    toggle(L"lyrics.onlineAuto",tr(L"Automatic",L"Tự động"),tr(L"Tries enabled sources on every song",L"Tự chuyển nguồn cho mỗi bài"));
+    toggle(L"lyrics.onlineAuto",tr(L"Automatic",L"Tự động"),tr(L"Send track metadata to enabled sources",L"Gửi thông tin bài hát đến các nguồn đã bật"));
     section(tr(L"Enabled sources",L"Nguồn lời nhạc đã bật"));
     toggle(L"lyrics.betterLyrics",tr(L"Better Lyrics · syllable / line",L"Better Lyrics · âm tiết / dòng"));
     toggle(L"lyrics.unison",tr(L"Unison · syllable / word / line / plain",L"Unison · âm tiết / từ / dòng / văn bản"));
@@ -34736,14 +34698,8 @@ struct View : SettingsUI::SettingsBase {
     toggle(L"lyrics.lrclib",tr(L"LRCLIB · line / plain",L"LRCLIB · dòng / văn bản"));
     toggle(L"lyrics.kugou",tr(L"Better Lyrics Legato (KuGou) · line",L"Better Lyrics Legato (KuGou) · dòng"));
     toggle(L"lyrics.megalobiz",tr(L"Megalobiz · personal use only",L"Megalobiz · chỉ dùng cá nhân"));
-    section(tr(L"Unavailable",L"Chưa khả dụng"));
-    row(L"Musixmatch",tr(L"Requires authorized API key/license",L"Cần khóa API và quyền phù hợp"),340);
-    row(L"YouTube Music",tr(L"No verified third-party lyrics API",L"Chưa có API lyrics phù hợp"),340);
-   }else if(detail==6){
-    toggle(L"media.enabled",tr(L"Music",L"Nhạc"));
-   toggle(L"lyrics.karaokeHighlight",tr(L"Karaoke highlight",L"Tô sáng lời nhạc"),tr(L"Word timing or estimated line sweep",L"Theo từ hoặc ước lượng theo dòng"));
-   section(tr(L"Music",L"Nhạc"));toggle(L"media.artwork",tr(L"Album artwork",L"Ảnh bìa"));
-   toggle(L"media.realAudioVisualizer",tr(L"Audio visualizer",L"Sóng nhạc"));toggle(L"media.hoverOpen",tr(L"Open on hover",L"Mở khi rê chuột"));
+    section(tr(L"Privacy & availability",L"Quyền riêng tư và khả dụng"));
+    row(tr(L"Local lyrics take priority",L"Ưu tiên lời cục bộ"),tr(L"Musixmatch and YouTube Music are not integrated",L"Chưa tích hợp Musixmatch và YouTube Music"),388);
   }else if(detail){
    fill(214,60,418,140,card,14);
    txt(230,70,388,24,detail==5?tr(L"City or coordinates",L"Thành phố hoặc tọa độ"):detail==4?shortcutTitle(editing):detail==2?tr(L"Gemini API key",L"Khóa API Gemini"):tr(L"Private iCal address",L"Địa chỉ iCal bí mật"),14,white,600);
@@ -34765,11 +34721,13 @@ struct View : SettingsUI::SettingsBase {
    txt(220,264,406,30,notice,12,gray);
   }else switch(page){
   case 0:{
-   section(tr(L"Startup",L"Khởi động"));
+   section(tr(L"General",L"Chung"));
    int cy=row(tr(L"Start with Windows",L"Khởi động cùng Windows"));
    txt(455,cy-11,161,22,tr(L"Managed by Windhawk",L"Windhawk quản lý"),12,gray,400,DT_RIGHT);
-   section(tr(L"Notch",L"Tai thỏ"));
-   options(L"island.scale",tr(L"Size",L"Kích thước"),tr(L"Scale the JunkiNotch on your display",L"Tỷ lệ JunkiNotch trên màn hình"),{{L"80",L"80%"},{L"100",L"100%"},{L"115",L"115%"},{L"130",L"130%"},{L"140",L"140%"}});
+   inlineChoice(L"general.language",tr(L"Language",L"Ngôn ngữ"),{{L"auto",tr(L"System",L"Hệ thống")},{L"en",L"English"},{L"vi",L"Tiếng Việt"}},212);
+   link(tr(L"Keyboard shortcuts",L"Phím tắt"),1);
+   section(tr(L"Notch",L"JunkiNotch"));
+   inlineChoice(L"island.scale",tr(L"Size",L"Kích thước"),{{L"80",L"80%"},{L"100",L"100%"},{L"115",L"115%"},{L"130",L"130%"},{L"140",L"140%"}},232);
    {
     int cyIdle=row(tr(L"Idle notch",L"Khi nghỉ"),tr(L"Choose the idle display",L"Chọn cách hiển thị"),150);
     const W modes[]={L"notch",L"minimal",L"autohide"};
@@ -34785,8 +34743,9 @@ struct View : SettingsUI::SettingsBase {
    }
    toggle(L"eyes.enabled",tr(L"JunkiNotch mascot",L"Linh vật JunkiNotch"),tr(L"Show eyes when the JunkiNotch is idle",L"Hiển thị mắt khi JunkiNotch nghỉ"));
    toggle(L"timer.showDateTime",tr(L"Date & time",L"Ngày và giờ"),tr(L"Show the clock beside the status ring",L"Hiện đồng hồ bên cạnh vòng trạng thái"));
-   section(tr(L"Sounds",L"Âm thanh"));toggle(L"timer.playSound",tr(L"Reminder sounds",L"Âm thanh nhắc nhở"),tr(L"Timer and Pomodoro chimes",L"Chuông hẹn giờ và Pomodoro"));
-   section(tr(L"Full screen",L"Toàn màn hình"));toggle(L"interaction.hideInFullscreen",tr(L"Hide in full screen",L"Ẩn khi toàn màn hình"),tr(L"Games, videos and slides",L"Trò chơi, video và trình chiếu"));
+   section(tr(L"Behavior",L"Hoạt động"));
+   toggle(L"timer.playSound",tr(L"Reminder sounds",L"Âm thanh nhắc nhở"),tr(L"Timer and Pomodoro chimes",L"Chuông hẹn giờ và Pomodoro"));
+   toggle(L"interaction.hideInFullscreen",tr(L"Hide in full screen",L"Ẩn khi toàn màn hình"),tr(L"Games, videos and slides",L"Trò chơi, video và trình chiếu"));
    break;}
   case 1:{
    section(tr(L"Ring next to the clock",L"Vòng cạnh đồng hồ"));
@@ -34928,14 +34887,14 @@ struct View : SettingsUI::SettingsBase {
     }
    };
    section(tr(L"Notch style",L"Kiểu JunkiNotch"));
-   groupRow(y,150,card);y+=8;
+   groupRow(y,126,card);y+=8;
    for(int i=0;i<2;++i){
     int x=228+i*200;
     S value=i?L"pill":L"notch";
     bool selected=vals[L"appearance.islandStyle"]==value;
-    int id=hit(rc(x,y,190,132),L"appearance.islandStyle",value);
-    fill(x,y,190,132,selected?RGB(39,137,224):card,13);
-    fill(x+2,y+2,186,128,selected?RGB(59,59,62):blend(RGB(51,51,54),RGB(57,57,60),hover(id)),11);
+    int id=hit(rc(x,y,190,108),L"appearance.islandStyle",value);
+    fill(x,y,190,108,selected?RGB(39,137,224):card,13);
+    fill(x+2,y+2,186,104,selected?RGB(59,59,62):blend(RGB(51,51,54),RGB(57,57,60),hover(id)),11);
     fill(x+11,y+10,170,54,RGB(51,55,80),8);
     if(!i)fill(x+11,y+10,170,3,RGB(22,23,28),1);
     if(i)for(int n=3;n>0;--n)fill(x+59-n,y+17-n,72+2*n,16+2*n,RGB(18+8*n,20+8*n,29+8*n),8+n);
@@ -34946,9 +34905,9 @@ struct View : SettingsUI::SettingsBase {
     txt(x+96,y+(i?16:10),36,16,L"10:08",10,white,500,DT_CENTER);
     txt(x+10,y+64,158,22,i?tr(L"Floating",L"Nổi"):tr(L"Classic",L"Cổ điển"),13,white,600);
     if(selected){fill(x+170,y+66,16,16,RGB(39,137,224),8);icon(dc,rc(x+170,y+66,16,16),0xe73e,white,10);}
-    txt(x+10,y+86,172,30,i?tr(L"Floats below the top edge",L"Nổi dưới mép màn hình"):tr(L"Attached to the top edge",L"Gắn sát cạnh trên"),11,gray);
+    txt(x+10,y+83,172,19,i?tr(L"Floats below the top edge",L"Nổi dưới mép màn hình"):tr(L"Attached to the top edge",L"Gắn sát cạnh trên"),11,gray);
    }
-   y+=142;
+   y+=118;
    toggle(L"appearance.glass",L"Glass",tr(L"Frosted background when JunkiNotch opens",L"Nền kính mờ khi mở JunkiNotch"));
    int tint=cfg.appearanceTint;
    step(L"appearance.glassTint",tr(L"Glass tint",L"Sắc độ kính"),tint<0?40:tint,0,100,5,L"%");
@@ -34957,13 +34916,19 @@ struct View : SettingsUI::SettingsBase {
    toggle(L"appearance.pageIcons",tr(L"Page icons",L"Biểu tượng trang"),tr(L"Show icons when hovering over page dots",L"Hiện biểu tượng khi rê lên các chấm trang"));
    section(tr(L"Motion",L"Chuyển động"));
    pair(L"motion.style",tr(L"Animation speed",L"Tốc độ hoạt ảnh"),tr(L"Normal",L"Thường"),tr(L"Fast",L"Nhanh"),false);
-   toggle(L"appearance.motionBlur",tr(L"Motion blur",L"Mờ chuyển động"),tr(L"Content sharpens as the JunkiNotch settles",L"Nội dung rõ dần khi JunkiNotch dừng"));
+   toggle(L"appearance.motionBlur",tr(L"Motion blur",L"Mờ chuyển động"),tr(L"Content sharpens as JunkiNotch settles",L"Nội dung rõ dần khi JunkiNotch dừng"));
+   inlineChoice(L"appearance.reducedMotion",tr(L"Reduced motion",L"Giảm chuyển động"),{{L"auto",tr(L"System",L"Hệ thống")},{L"on",tr(L"On",L"Bật")},{L"off",tr(L"Off",L"Tắt")}},182);
    break;}
   case 4:
+   section(tr(L"Music",L"Nhạc"));
+   toggle(L"media.enabled",tr(L"Music controls",L"Điều khiển nhạc"));
+   toggle(L"media.artwork",tr(L"Album artwork",L"Ảnh bìa"));
+   toggle(L"media.realAudioVisualizer",tr(L"Audio visualizer",L"Sóng nhạc"));
    section(tr(L"Lyrics",L"Lời nhạc"));
-   toggle(L"lyrics.compactEnabled",tr(L"Show lyrics",L"Hiện lời nhạc"),tr(L"Synced lyrics from enabled sources",L"Lời đồng bộ từ các nguồn đã bật"));
-   options(L"lyrics.offsetMs",tr(L"Show lyrics earlier",L"Hiện lời sớm hơn"),tr(L"Helps when lyrics feel a little late",L"Dùng khi lời nhạc hiện hơi muộn"),{{L"0",tr(L"Off",L"Tắt")},{L"300",L"0.3 s"},{L"600",L"0.6 s"},{L"1000",L"1 s"}});
-    y+=8;link(L"Lyrics Source",16);link(tr(L"Music and karaoke options",L"Tùy chọn nhạc và karaoke"),6);break;
+   toggle(L"lyrics.compactEnabled",tr(L"Show lyrics",L"Hiện lời nhạc"),tr(L"Show synced lyrics in the compact notch",L"Hiện lời đồng bộ trong JunkiNotch thu gọn"));
+   options(L"lyrics.offsetMs",tr(L"Show lyrics earlier",L"Hiện lời sớm hơn"),tr(L"Use when lyrics appear late",L"Dùng khi lời nhạc hiện muộn"),{{L"0",tr(L"Off",L"Tắt")},{L"300",L"0.3 s"},{L"600",L"0.6 s"},{L"1000",L"1 s"}});
+   toggle(L"lyrics.karaokeHighlight",tr(L"Karaoke highlight",L"Tô sáng lời nhạc"),tr(L"Word timing or estimated line sweep",L"Theo từ hoặc ước lượng theo dòng"));
+   y+=8;link(L"Lyrics Source",16,tr(L"Automatic lookup and provider choices",L"Tra cứu tự động và chọn nguồn"));break;
   case 5:
    if(!desktopWidgets){
     section(tr(L"Widgets page",L"Trang tiện ích"));
@@ -35088,8 +35053,12 @@ struct View : SettingsUI::SettingsBase {
     cycle(L"widgets.secondCity",tr(L"World clock, second city",L"Thành phố thứ hai"),cities);
     cycle(L"widgets.countEvent",tr(L"Countdown to",L"Đếm ngược đến"),{tr(L"New Year",L"Năm mới"),tr(L"Christmas",L"Giáng sinh"),L"Ramadan ≈"});
     y+=7;
-    hit(rc(214,y,418,32),L"tabs",L"1");fill(214,y,418,32,card,9);
-    txt(228,y,390,32,tr(L"Desktop widgets  ›",L"Tiện ích desktop  ›"));
+    const int desktopId=hit(rc(214,y,204,32),L"tabs",L"1");
+    const int weatherId=hit(rc(428,y,204,32),L"detail",L"15");
+    fill(214,y,204,32,blend(card,RGB(55,55,58),hover(desktopId)),9);
+    fill(428,y,204,32,blend(card,RGB(55,55,58),hover(weatherId)),9);
+    txt(228,y,176,32,tr(L"Desktop widgets  ›",L"Tiện ích desktop  ›"));
+    txt(442,y,176,32,tr(L"Weather  ›",L"Thời tiết  ›"));
     break;
    }
    hit(rc(214,y,418,32),L"tabs",L"0");txt(228,y,388,32,tr(L"‹  JunkiNotch widgets",L"‹  Tiện ích JunkiNotch"));y+=36;
@@ -35233,9 +35202,13 @@ struct View : SettingsUI::SettingsBase {
    for(int j=0;j<4;j++)fill(420+j*6,79-j%2*2,3,7+j%2*4,white,2);
    txt(214,117,418,26,L"JunkiNotch",18,white,600,DT_CENTER);
    txt(214,144,418,23,SettingsVersionLabel()+L"  ·  JunkiCraft",12,gray,400,DT_CENTER);
-   y=183;section(L"Windhawk");
-   link(tr(L"Keyboard shortcuts",L"Phím tắt"),1);
-   options(L"general.language",tr(L"Language",L"Ngôn ngữ"),tr(L"JunkiNotch and settings",L"JunkiNotch và cài đặt"),{{L"auto",tr(L"System",L"Hệ thống")},{L"vi",L"Tiếng Việt"},{L"en",L"English"}});
+   y=183;section(tr(L"About this build",L"Thông tin phiên bản"));
+   row(tr(L"Version",L"Phiên bản"),WH_MOD_VERSION,388);
+   row(tr(L"Platform",L"Nền tảng"),L"Windows 11 x64 · Windhawk",388);
+   row(tr(L"Developer",L"Nhà phát triển"),L"JunkiCraft",388);
+   row(tr(L"License",L"Giấy phép"),L"MIT (mod source)",388);
+   section(tr(L"Help",L"Trợ giúp"));
+   row(tr(L"Settings shortcut",L"Phím mở cài đặt"),L"Ctrl + Alt + S",388);
    break;
   }
   if(travel<1.f&&drawing){

@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.204
+// @version         3.9.0-rc.3-pro.206
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -13,7 +13,7 @@
 
 // ==WindhawkModReadme==
 /*
-# JunkiNotch 3.9.0-rc.3-pro.204
+# JunkiNotch 3.9.0-rc.3-pro.206
 
 Mod C++23 cho Explorer trên Windows 11 x64. Nhấn Ctrl+Alt+S để mở Settings. Tìm phím tắt trong Giới thiệu, Gemini trong Trợ lý và Google Calendar trong Việc cần làm → Lịch và công việc. Settings lưu tùy chỉnh trong kho dữ liệu của mod. Mọi tùy chỉnh của mod nằm trong menu bánh răng. Cấu hình cũ vẫn được đọc khi nâng cấp.
 
@@ -1052,7 +1052,35 @@ struct MediaSessionSummary {
     std::wstring appName;
     std::wstring title;
     bool playing = false;
+    bool paused = false;
+    std::wstring artist,album;
+    bool operator==(const MediaSessionSummary&) const = default;
 };
+static bool HasMediaMetadata(const std::wstring& title,const std::wstring& artist){
+    const auto visible=[](const std::wstring& text){
+        return std::any_of(text.begin(),text.end(),[](wchar_t ch){return !iswspace(ch);});
+    };
+    return visible(title)||visible(artist);
+}
+static bool MusicSourceSelectable(const MediaSessionSummary& item){
+    return item.identity && (item.playing||item.paused) && HasMediaMetadata(item.title,item.artist);
+}
+static bool ContainsMusicSource(const std::vector<MediaSessionSummary>& list,uint64_t id){
+    return id && std::any_of(list.begin(),list.end(),[&](const auto& item){
+        return item.identity==id&&MusicSourceSelectable(item);
+    });
+}
+static uint64_t RecoverMusicSource(const std::vector<MediaSessionSummary>& list,
+    const std::wstring& app,const std::wstring& title,const std::wstring& artist,const std::wstring& album){
+    if(app.empty()||!HasMediaMetadata(title,artist))return 0;
+    uint64_t match=0;
+    for(const auto& item:list){
+        if(!MusicSourceSelectable(item)||item.aumid!=app||item.title!=title||item.artist!=artist||item.album!=album)continue;
+        if(match)return 0;
+        match=item.identity;
+    }
+    return match;
+}
 
 struct MusicCaption {
     std::wstring title,artist,source,oldTitle,oldLine;
@@ -4006,64 +4034,86 @@ static D2D1_COLOR_F ComputeVibrantAccentFromImageBytes(IWICImagingFactory* wic, 
 
 // Keep WinRT references on the media worker. AUMIDs are labels, not unique session IDs.
 using SmtcSession = wmc::GlobalSystemMediaTransportControlsSession;
-struct SessionEntry { SmtcSession object; uint64_t identity; };
+using SmtcProperties = wmc::GlobalSystemMediaTransportControlsSessionMediaProperties;
+struct SessionEntry { SmtcSession object; uint64_t identity; SmtcProperties metadata{nullptr}; };
 static SmtcSession RecommendSession(
     const wmc::GlobalSystemMediaTransportControlsSessionManager& mgr,
     std::vector<SessionEntry>& known, uint64_t& serial,
-    std::vector<MediaSessionSummary>& outSummaries) {
+    std::vector<MediaSessionSummary>& outSummaries,HANDLE stopEvt) {
     outSummaries.clear();
     if (!mgr) return nullptr;
     std::vector<SessionEntry> discovered;
-    wmc::GlobalSystemMediaTransportControlsSession firstPlaying{nullptr};
-    auto current = mgr.GetCurrentSession();
-    auto sessions = mgr.GetSessions();
-    if (sessions) {
-        for (uint32_t i = 0; i < sessions.Size(); ++i) {
-            auto s = sessions.GetAt(i);
-            if (!s) continue;
+    std::vector<MediaSessionSummary> candidates;
+    using PropertiesOp=wf::IAsyncOperation<SmtcProperties>;
+    std::vector<std::pair<size_t,PropertiesOp>> reads;
+    auto current=mgr.GetCurrentSession();
+    auto sessions=mgr.GetSessions();
+    if(sessions){
+        for(uint32_t i=0;i<sessions.Size();++i){
+            auto session=sessions.GetAt(i);
+            if(!session)continue;
             MediaSessionSummary sum;
-            sum.aumid = s.SourceAppUserModelId().c_str();
-            sum.appName = FriendlyAppName(sum.aumid);
-            auto info = s.GetPlaybackInfo();
-            if (info) {
-                sum.playing = (info.PlaybackStatus() == wmc::GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing);
-            }
-            for(const auto& old:known) if(old.object==s){sum.identity=old.identity;break;}
-            if(!sum.identity) sum.identity=++serial;
-            discovered.push_back({s,sum.identity});
-            if (!firstPlaying && sum.playing) {
-                firstPlaying = s;
-            }
-            outSummaries.push_back(std::move(sum));
+            sum.aumid=session.SourceAppUserModelId().c_str();
+            sum.appName=FriendlyAppName(sum.aumid);
+            for(const auto& old:known)if(old.object==session){sum.identity=old.identity;break;}
+            if(!sum.identity)sum.identity=++serial;
+            const size_t slot=discovered.size();
+            discovered.push_back({session,sum.identity,nullptr});
+            try{
+                auto info=session.GetPlaybackInfo();
+                if(info){
+                    const auto status=info.PlaybackStatus();
+                    sum.playing=status==wmc::GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing;
+                    sum.paused=status==wmc::GlobalSystemMediaTransportControlsSessionPlaybackStatus::Paused;
+                }
+                // Query only potential players, concurrently on the worker. An idle
+                // app reported as Paused is not a source unless it has actual metadata.
+                if(sum.playing||sum.paused)reads.emplace_back(slot,session.TryGetMediaPropertiesAsync());
+            }catch(...){}
+            candidates.push_back(std::move(sum));
         }
+    }
+    // A slow provider cannot compound the wait for every other session. Ready
+    // results are still accepted after the shared deadline, never guessed.
+    const auto deadline=GetTickCount64()+250;
+    for(auto& [slot,op]:reads){
+        try{
+            const auto now=GetTickCount64();
+            const DWORD budget=now<deadline?static_cast<DWORD>(deadline-now):0;
+            if(!WaitWinRtAsync(op,budget,stopEvt))continue;
+            auto properties=op.GetResults();
+            if(!properties)continue;
+            auto& sum=candidates[slot];
+            sum.title=properties.Title().c_str();
+            sum.artist=properties.Artist().c_str();
+            sum.album=properties.AlbumTitle().c_str();
+            if(MusicSourceSelectable(sum))discovered[slot].metadata=properties;
+        }catch(...){}
     }
     known.swap(discovered);
-    if(current && std::none_of(known.begin(),known.end(),[&](const auto& e){return e.object==current;})){
-        // GetCurrentSession may return a different wrapper after the foreground player exits.
-        // Recover presentation only. Never reuse the old identity or a queued command.
+    SmtcSession currentPlaying{nullptr},firstPlaying{nullptr},currentPaused{nullptr},firstPaused{nullptr};
+    // Recover the Windows current wrapper by a unique AUMID only for selection,
+    // never for dispatching a command against a different identity.
+    if(current&&std::none_of(known.begin(),known.end(),[&](const auto& e){return e.object==current;})){
         const std::wstring app=current.SourceAppUserModelId().c_str();
         current=nullptr;
-        if(!app.empty() && std::count_if(outSummaries.begin(),outSummaries.end(),
-            [&](const auto& item){return item.aumid==app;})==1){
-            for(size_t i=0;i<outSummaries.size();++i)if(outSummaries[i].aumid==app){
-                current=known[i].object;
-                break;
-            }
+        if(!app.empty()&&std::count_if(candidates.begin(),candidates.end(),[&](const auto& x){return x.aumid==app;})==1)
+            for(size_t i=0;i<candidates.size();++i)if(candidates[i].aumid==app){current=known[i].object;break;}
+    }
+    for(size_t i=0;i<candidates.size();++i){
+        const auto& sum=candidates[i];
+        if(!MusicSourceSelectable(sum)||!known[i].metadata)continue;
+        const auto& session=known[i].object;
+        if(sum.playing){
+            if(!firstPlaying)firstPlaying=session;
+            if(session==current)currentPlaying=session;
+        }else{
+            if(!firstPaused)firstPaused=session;
+            if(session==current)currentPaused=session;
         }
+        outSummaries.push_back(sum);
     }
-    if (current) {
-        auto info = current.GetPlaybackInfo();
-        if (info && info.PlaybackStatus() == wmc::GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing) {
-            return current;
-        }
-    }
-    if (firstPlaying) return firstPlaying;
-    if(!current && known.size()==1){
-        auto pi=known.front().object.GetPlaybackInfo();
-        if(pi && pi.PlaybackStatus()==wmc::GlobalSystemMediaTransportControlsSessionPlaybackStatus::Paused)
-            return known.front().object;
-    }
-    return current;
+    return currentPlaying?currentPlaying:firstPlaying?firstPlaying:currentPaused?currentPaused:firstPaused;
 }
 
 static void ActivateMediaSourceApp(const std::wstring& aumid) {
@@ -5418,7 +5468,7 @@ static HttpFetchResult HttpGetHttpsUtf8Ex(
 
     HttpFetchResult res = HttpFetchResult::NetworkUnavailable;
     if (pOpen && pConn && pReq && pSend && pRecv && pQryHdr && pRead && pClose) {
-        const wchar_t* agent=options.userAgent?options.userAgent:L"JunkiNotch/3.9.0-rc.3-pro.204 (Windhawk)";
+        const wchar_t* agent=options.userAgent?options.userAgent:L"JunkiNotch/3.9.0-rc.3-pro.206 (Windhawk)";
         HINTERNET_WH hSess = pOpen(agent, 4, nullptr, nullptr, 0);
         if (!hSess) hSess = pOpen(agent, 0, nullptr, nullptr, 0);
         if (hSess) {
@@ -6739,7 +6789,6 @@ static DWORD WINAPI MediaThreadProc(LPVOID param) {
     MediaState preference;
     ULONGLONG missingSince=0;
     bool prevPlaying = false, prevPaused = false, prevActive = false;
-    size_t prevSessionCount = 0;
     int prevArtGen = -1;
     double prevPosSec = -1.0;
     std::wstring lastKey;
@@ -6830,7 +6879,7 @@ static DWORD WINAPI MediaThreadProc(LPVOID param) {
             }
 
             std::vector<MediaSessionSummary> summaries;
-            auto recommended=RecommendSession(mgr,known,serial,summaries);
+            auto recommended=RecommendSession(mgr,known,serial,summaries,stopEvt);
             auto lookup=[&](uint64_t id)->SmtcSession{
                 for(const auto& e:known) if(e.identity==id)return e.object;
                 return nullptr;
@@ -6842,60 +6891,38 @@ static DWORD WINAPI MediaThreadProc(LPVOID param) {
             }
             auto bound=lookup(presented.identity);
             auto session=lookup(selected);
-            // A session-list refresh may replace WinRT wrappers. Recover only the
-            // presentation preference. Never rewrite bound or reuse the generation.
-            if(!session && selected && preference.active &&
-               !preference.aumid.empty() && !preference.title.empty() && mgr){
-                // Session change notifications can precede the new list and metadata.
-                // Drop the consumed command and wait only on the worker, never on Explorer UI.
-                if(!missingSince)missingSince=GetTickCount64();
-                if(GetTickCount64()-missingSince<160){
-                    WaitForSingleObject(stopEvt,80);
-                    continue;
-                }
-                uint64_t match=0;
-                bool certain=true;
-                const auto deadline=GetTickCount64()+650;
-                for(const auto& e:known){
-                    if(preference.aumid!=e.object.SourceAppUserModelId().c_str())continue;
-                    const auto now=GetTickCount64();
-                    if(now>=deadline){certain=false;break;}
-                    auto read=e.object.TryGetMediaPropertiesAsync();
-                    if(!WaitWinRtAsync(read,static_cast<DWORD>(deadline-now),stopEvt)){certain=false;break;}
-                    auto meta=read.GetResults();
-                    if(!meta){certain=false;break;}
-                    if(preference.title==meta.Title().c_str() && preference.artist==meta.Artist().c_str() &&
-                       preference.album==meta.AlbumTitle().c_str()){
-                        if(match){certain=false;break;}
-                        match=e.identity;
+            // A registered source may remain alive even after its last song is
+            // cleared. Drop that manual preference instead of locking the UI on
+            // an empty player. Only a verified, unique wrapper replacement is safe.
+            if(session&&!ContainsMusicSource(summaries,selected)){
+                session=nullptr;selected=0;preference={};missingSince=0;
+            }
+            if(!session&&selected&&preference.active){
+                if(const auto match=RecoverMusicSource(summaries,preference.aumid,preference.title,
+                                                      preference.artist,preference.album)){
+                    selected=match;session=lookup(selected);missingSince=0;
+                }else if(!recommended&&mgr){
+                    if(!missingSince)missingSince=GetTickCount64();
+                    if(GetTickCount64()-missingSince<650){
+                        WaitForSingleObject(stopEvt,80);
+                        continue;
                     }
-                }
-                if(certain && match){
-                    selected=match;
-                    session=lookup(selected);
-                }else if(GetTickCount64()-missingSince<1300){
-                    WaitForSingleObject(stopEvt,100);
-                    continue;
                 }
             }
             if(!session){
                 preference={};missingSince=0;selected=0;
                 const bool hold=GetTickCount64()<g_holdMediaUntil.load() ||
-                    (presented.trackGeneration && g_dragGeneration.load()==presented.trackGeneration);
-                // Windows may clear its current session on external pause. Keep only
-                // the same live object, and yield immediately to any playing session.
-                bool keepPaused=false;
-                if(bound && presented.active && (presented.playing || presented.paused) &&
-                   std::none_of(summaries.begin(),summaries.end(),[](const auto& entry){return entry.playing;})){
-                    auto info=bound.GetPlaybackInfo();
-                    keepPaused=info && info.PlaybackStatus()==wmc::GlobalSystemMediaTransportControlsSessionPlaybackStatus::Paused;
-                }
-                session=(hold || keepPaused)&&bound?bound:recommended;
+                    (presented.trackGeneration&&g_dragGeneration.load()==presented.trackGeneration);
+                const bool boundValid=bound&&ContainsMusicSource(summaries,presented.identity);
+                // Never allow a stale hold/drag to override an eligible source.
+                const bool keepPaused=boundValid&&presented.active&&(presented.playing||presented.paused)&&
+                    std::none_of(summaries.begin(),summaries.end(),[](const auto& entry){return entry.playing;});
+                session=boundValid&&(hold||keepPaused)?bound:recommended;
             }
             // Resolve only against the last published generation. Re-read metadata before dispatch
             // because some players notify MediaPropertiesChanged after updating the underlying track.
             if(cmd!=MediaCommandType::None && cmd!=MediaCommandType::SelectSession){
-                if(!bound || !presented.active || presented.sourceEpoch!=selectionEpoch ||
+                if(!bound || !ContainsMusicSource(summaries,presented.identity) || !presented.active || presented.sourceEpoch!=selectionEpoch ||
                    commandGeneration!=presented.trackGeneration || (selected&&session!=bound)) {
                     cmd=MediaCommandType::None;
                 } else {
@@ -6961,15 +6988,17 @@ static DWORD WINAPI MediaThreadProc(LPVOID param) {
                 nextState.aumid = session.SourceAppUserModelId().c_str();
                 for(const auto& e:known) if(e.object==session){nextState.identity=e.identity;break;}
                 if(nextState.identity!=presented.identity){acknowledged={};lastKey.clear();}
-                auto propsOp = session.TryGetMediaPropertiesAsync();
-                if (WaitWinRtAsync(propsOp, 1000, stopEvt)) {
-                    auto props = propsOp.GetResults();
+                // Reuse the validated metadata snapshot; no second blocking read
+                // that can race discovery and publish a blank selected source.
+                const auto entry=std::find_if(known.begin(),known.end(),[&](const auto& e){return e.object==session;});
+                if(entry!=known.end()){
+                    const auto& props=entry->metadata;
                     if (props) {
                         nextState.title = props.Title().c_str();
                         nextState.artist = props.Artist().c_str();
                         nextState.album = props.AlbumTitle().c_str();
                         nextState.appName = FriendlyAppName(nextState.aumid);
-                        nextState.active = !nextState.title.empty() || !nextState.artist.empty();
+                        nextState.active = HasMediaMetadata(nextState.title,nextState.artist);
 
                         std::wstring key = nextState.aumid + L"\x1f" + nextState.title + L"\x1f" + nextState.artist + L"\x1f" + nextState.album;
                         if (key != lastKey) {
@@ -7026,6 +7055,14 @@ static DWORD WINAPI MediaThreadProc(LPVOID param) {
                     }
                 }
 
+                // Playback can have stopped since discovery. Remove it from the
+                // published choices and release any manual selection promptly.
+                if(!nextState.active||(!nextState.playing&&!nextState.paused)){
+                    nextState.active=false;
+                    nextState.sessions.erase(std::remove_if(nextState.sessions.begin(),nextState.sessions.end(),
+                        [&](const auto& item){return item.identity==nextState.identity;}),nextState.sessions.end());
+                    selected=0;preference={};missingSince=0;burstCycles=3;
+                }
                 auto tl = session.GetTimelineProperties();
                 if (tl) {
                     double start = std::chrono::duration<double>(tl.StartTime()).count();
@@ -7096,7 +7133,7 @@ static DWORD WINAPI MediaThreadProc(LPVOID param) {
                           (nextState.playing != prevPlaying) || (nextState.paused != prevPaused) ||
                           (nextState.artGen != prevArtGen) ||
                           (nextState.aumid != prevAumid) ||
-                          (nextState.sessions.size() != prevSessionCount) ||
+                          (nextState.sessions != g_mediaState.sessions) ||
                           (nextState.title != prevTitle) ||
                           (nextState.artist != prevArtist) || capabilitiesChanged ||
                           (nextState.hasTimeline&&std::abs(nextState.positionSec-prevPosSec)>=(nextState.playing?.8:.075));
@@ -7104,7 +7141,6 @@ static DWORD WINAPI MediaThreadProc(LPVOID param) {
                 prevPlaying = nextState.playing; prevPaused = nextState.paused;
                 prevArtGen = nextState.artGen;
                 prevAumid = nextState.aumid;
-                prevSessionCount = nextState.sessions.size();
                 prevTitle = nextState.title;
                 prevArtist = nextState.artist;
                 prevPosSec = nextState.positionSec;
@@ -31170,7 +31206,7 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
                             const auto pose=ui.coverSwitch?MusicCoverPose(artRc,GetTickCount64()-ui.coverSwitch):artRc;
                             DrawRoundedAlbumArt(ui,pose,12.f,brSub,brAcc,1.f,ui.coverSwitch!=0);
                         }
-                        if(media.sessions.size()>1&&media.identity)
+                        if(media.identity&&media.sessions.size()>1&&ContainsMusicSource(media.sessions,media.identity))
                             RegisterHit(ui,HitId::MediaSessionCycle,0,artRc,true);
 
                         if(playerTravel>.92f && media.sessions.size()>1){
@@ -35400,11 +35436,17 @@ static void ShowMediaSessionMenu(
     DestroyMenu(hMenu);
 
     if (cmd >= 10 && cmd < 10 + sessions.size()) {
+        const auto target=sessions[cmd-10].identity;
+        {
+            std::lock_guard<std::mutex> lock(g_mediaMutex);
+            if(target==g_mediaState.identity||!ContainsMusicSource(g_mediaState.sessions,target))return;
+        }
         {
             std::lock_guard<std::mutex> lock(g_mediaCmdMutex);
+            if(g_pendingMediaCmd!=MediaCommandType::None)return;
             ++g_selectionEpoch;
             g_pendingMediaCmd = MediaCommandType::SelectSession;
-            g_requestedSession=sessions[cmd-10].identity;
+            g_requestedSession=target;
         }
         SetEvent(g_mediaCmdEvent);
     } else if (cmd == 500) {
@@ -35437,11 +35479,15 @@ static uint64_t NextMusicSource(const MediaState& m){
     const auto& list=m.sessions;
     for(size_t i=0;i<list.size();++i)if(list[i].identity==m.identity){
         for(size_t j=1;j<list.size();++j){
-            auto next=list[(i+j)%list.size()].identity;
-            if(next&&next!=m.identity)return next;
+            const auto& next=list[(i+j)%list.size()];
+            if(next.identity!=m.identity&&MusicSourceSelectable(next))return next.identity;
         }
-        break;
+        return 0;
     }
+    // If a displayed identity vanished, recover to a verified playing source,
+    // then a loaded paused track. Never cycle to an empty registration.
+    for(const auto& item:list)if(item.playing&&MusicSourceSelectable(item))return item.identity;
+    for(const auto& item:list)if(MusicSourceSelectable(item))return item.identity;
     return 0;
 }
 static void HandleClickAction(JunkiNotchUiController& ui, const HitRegion& hit, float dipX) {

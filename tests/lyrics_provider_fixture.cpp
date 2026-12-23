@@ -276,6 +276,56 @@ int main(int argc,char** argv){
         cfg.sizingMode=SizingMode::Auto;u->spW.Snap(440.f);u->mediaPaneReveal.Snap(.8f);BeginInlineLyricsSwitch(*u,cfg,m,2000);u->mediaInlineLyrics=false;
         const float prev=u->mediaPaneReveal.x;AdvanceInlineLyricsPose(*u,cfg,m,.001f,false);expect("early click rebases existing visual phase",std::abs(u->mediaPaneReveal.x-prev)<.02f);
     }
+    {
+        MediaSessionSummary playing{};playing.identity=1;playing.aumid=L"player";playing.title=L"Track";playing.artist=L"Artist";playing.playing=true;
+        MediaSessionSummary empty{};empty.identity=2;empty.aumid=L"idle";empty.paused=true;
+        MediaSessionSummary paused{};paused.identity=3;paused.aumid=L"other";paused.title=L"Loaded track";paused.paused=true;
+        MediaSessionSummary stopped=playing;stopped.identity=4;stopped.playing=false;
+        MediaSessionSummary spaces=empty;spaces.identity=5;spaces.title=L"  \t ";
+        expect("paused registration with no track is not selectable",!MusicSourceSelectable(empty));
+        expect("whitespace and stopped registrations are not selectable",!MusicSourceSelectable(spaces)&&!MusicSourceSelectable(stopped));
+        expect("playing and loaded paused sessions are selectable",MusicSourceSelectable(playing)&&MusicSourceSelectable(paused));
+        MediaState m{};m.active=true;m.identity=1;m.sessions={playing,empty,stopped};
+        expect("one real source: nothing to cycle to",NextMusicSource(m)==0);
+        m.sessions.push_back(paused);
+        expect("cycle skips empty and stopped sources",NextMusicSource(m)==3);
+        m.identity=3;expect("cycle wraps back to playing source",NextMusicSource(m)==1);
+        m.identity=999;expect("missing selected identity returns to playing source",NextMusicSource(m)==1);
+        m.sessions={empty,stopped,spaces};expect("no usable sources means no next action",NextMusicSource(m)==0);
+        expect("manual selection must exist in verified choices",!ContainsMusicSource(m.sessions,2)&&!ContainsMusicSource(m.sessions,999));
+        m.sessions={playing,paused};expect("live playing session is accepted",ContainsMusicSource(m.sessions,1));
+        auto replacement=playing;replacement.identity=7;
+        expect("recover unique replacement by exact app and metadata",RecoverMusicSource({replacement,empty},playing.aumid,playing.title,playing.artist,playing.album)==7);
+        expect("refuse ambiguous wrapper replacement",RecoverMusicSource({replacement,playing},playing.aumid,playing.title,playing.artist,playing.album)==0);
+        expect("same-size session changes trigger render comparison",std::vector<MediaSessionSummary>{playing}!=std::vector<MediaSessionSummary>{paused});
+        // Invoke the actual click handler; no command for a single valid source.
+        auto u=std::make_unique<JunkiNotchUiController>();u->shownSource=1;u->shownTrack=55;
+        auto before=g_mediaState;auto event=g_mediaCmdEvent;auto prevCmd=g_pendingMediaCmd;auto prevRequested=g_requestedSession;auto prevEpoch=g_selectionEpoch.load();
+        g_mediaCmdEvent=CreateEventW(nullptr,FALSE,FALSE,nullptr);g_pendingMediaCmd=MediaCommandType::None;
+        g_mediaState=m;g_mediaState.active=true;g_mediaState.identity=1;g_mediaState.trackGeneration=55;g_mediaState.sessions={playing,empty};
+        HandleClickAction(*u,{HitId::MediaSessionCycle,0,{},true},0);
+        expect("stale next-source click with only one valid player sends no command",g_pendingMediaCmd==MediaCommandType::None&&WaitForSingleObject(g_mediaCmdEvent,0)==WAIT_TIMEOUT);
+        g_mediaState.sessions.push_back(paused);
+        HandleClickAction(*u,{HitId::MediaSessionCycle,0,{},true},0);
+        expect("next-source click selects verified loaded player",g_pendingMediaCmd==MediaCommandType::SelectSession&&g_requestedSession==3&&WaitForSingleObject(g_mediaCmdEvent,0)==WAIT_OBJECT_0);
+        CloseHandle(g_mediaCmdEvent);g_mediaCmdEvent=event;g_mediaState=before;g_pendingMediaCmd=prevCmd;g_requestedSession=prevRequested;g_selectionEpoch.store(prevEpoch);
+    }
+    if(argc==2&&std::string(argv[1])=="--sessions"){
+        winrt::init_apartment(winrt::apartment_type::multi_threaded);
+        auto stop=CreateEventW(nullptr,TRUE,FALSE,nullptr);
+        auto op=wmc::GlobalSystemMediaTransportControlsSessionManager::RequestAsync();
+        if(!WaitWinRtAsync(op,1500,stop)){CloseHandle(stop);return 2;}
+        auto mgr=op.GetResults();std::vector<SessionEntry> known;uint64_t serial=0;
+        std::vector<MediaSessionSummary> valid;
+        const auto recommended=RecommendSession(mgr,known,serial,valid,stop);
+        MediaState m;m.sessions=valid;
+        for(const auto& e:known)if(e.object==recommended)m.identity=e.identity;
+        std::printf("LIVE registered=%zu selectable=%zu recommended=%llu alternate=%llu\n",known.size(),valid.size(),static_cast<unsigned long long>(m.identity),static_cast<unsigned long long>(NextMusicSource(m)));
+        for(const auto& e:known){const auto app=FriendlyAppName(e.object.SourceAppUserModelId().c_str());std::printf("  %s eligible=%d\n",WideToUtf8(app).c_str(),ContainsMusicSource(valid,e.identity));}
+        expect("published live choices all have verified media",std::all_of(valid.begin(),valid.end(),MusicSourceSelectable));
+        expect("live recommendation is a verified choice or absent",!m.identity||ContainsMusicSource(valid,m.identity));
+        CloseHandle(stop);winrt::uninit_apartment();
+    }
     if(argc==2&&std::string(argv[1])=="--live"){
     req.title=L"E85";req.artist=L"Don Toliver";req.album=L"OCTANE";req.durationSec=153;
     bool red=TryAdditionalLyrics(req,true,data,nullptr,0);std::printf("LIVE lrc.red %s (lines=%zu, no contents logged)\n",red?"PASS":"UNVERIFIED",red?data.lines.size():0);

@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.193
+// @version         3.9.0-rc.3-pro.194
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -13,10 +13,11 @@
 
 // ==WindhawkModReadme==
 /*
-# JunkiNotch 3.9.0-rc.3-pro.193
+# JunkiNotch 3.9.0-rc.3-pro.194
 
 Mod C++23 cho Explorer trên Windows 11 x64. Nhấn Ctrl+Alt+S để mở Settings. Tìm phím tắt trong Giới thiệu, Gemini trong Trợ lý và Google Calendar trong Việc cần làm → Lịch và công việc. Settings lưu tùy chỉnh trong kho dữ liệu của mod. Mọi tùy chỉnh của mod nằm trong menu bánh răng. Cấu hình cũ vẫn được đọc khi nâng cấp.
 
+- Pro.194 mở Bảng tạm trong Shelf, thời tiết trong Widgets và lịch trong trang Việc cần làm. Trong Giới thiệu → Phím tắt, bạn có thể gán phím mở Bảng tạm. Bốn phím tắt cũ cho Control Center, Launcher, Window Switcher và Companion đã được ẩn và không còn giữ tổ hợp phím.
 - Rê vào dãy chấm ở đáy bảng để hiện Music, Pomodoro, Water, Shelf, To-do, Prayer, Today và Widgets. Lăn trên dock hoặc vùng trống để chuyển trang. Bánh răng mở Settings. Ask và Translate nằm trong Widgets khi bật Assistant. Prayer dùng giờ máy với Weather hoặc múi giờ của thành phố Indonesia. Chọn phương pháp tính và chỉnh riêng từng giờ trong Settings → Prayer. Mặc định là MWL. Giờ hiển thị là ước tính. Dùng ‹ › dưới mỗi thẻ để chọn một trong chín widget. Bấm thẻ để mở trang. Today hiển thị thông báo trong ngày, lịch tuần và việc chưa hoàn tất.
 - Lớp mờ Glass phủ cả hai góc dưới để chữ phía sau không lọt qua mép cong. Settings và About hiển thị phiên bản do Windhawk cung cấp. Thanh thu gọn giữ nguyên lớp kính.
 - Glass dùng một lớp nền liên tục của Windows và cắt theo đường bo của thanh. Độ mờ của lớp này do Windows điều khiển. Thanh thu gọn và bảng mở rộng vẫn dùng chung sắc độ kính.
@@ -821,7 +822,6 @@ struct ModSettings {
     LanguageSetting language = LanguageSetting::Auto;
     UiLang resolvedLang = UiLang::En;
     int monitorIndex = 0;
-    bool showToolbars = true;
     // appearance
     JunkiNotchStyle islandStyle = JunkiNotchStyle::Notch;
     ThemeAppearance themeAppearance = ThemeAppearance::Dark;
@@ -844,13 +844,11 @@ struct ModSettings {
     // animation
     ReducedMotionMode reducedMotionMode = ReducedMotionMode::Auto;
     bool reducedMotion = false;
-    int crossfadeMs = 140;
     // Living Eyes v3.7
     bool eyesEnabled = true;
     bool eyesMouseTracking = true;
     int eyesGazeSensitivity = 100;
     bool eyesMusicReactive = true;
-    bool eyesActivityReactive = true;
     int eyesAnimIntensity = 100;
     int eyesIdleSleepSec = 12;
     // Live Lyrics V4 (Always Active)
@@ -936,15 +934,10 @@ struct ModSettings {
     bool clock24Hour = true;
     std::wstring worldClockZones = L"UTC|UTC;Eastern Standard Time|New York;GMT Standard Time|London;Tokyo Standard Time|Tokyo";
     bool focusEnabled = true;
-    bool focusSuppressNonEssentialOsd = true;
-    bool focusReduceHoverExpand = true;
-    bool focusCalmCompact = true;
-    bool focusLinkWithPomodoro = true;
     // audio & mic
     bool enableAudio = true;
     bool audioShowInputs = true;
     bool enableMicrophone = true;
-    bool micShowCompactMute = true;
     bool enableMicMuteOsd = true;
     // systemMonitor
     bool enableSystemMonitor = true;
@@ -1016,20 +1009,16 @@ struct ModSettings {
     // shortcuts
     bool enableShortcuts = true;
     std::wstring hkToggleJunkiNotch = L"Ctrl+Alt+I";
-    std::wstring hkOpenControlCenter = L"Ctrl+Alt+C";
     std::wstring hkOpenMedia;
     std::wstring hkOpenFileShelf;
     std::wstring hkOpenClipboard;
     std::wstring hkSmartOcr=L"Ctrl+Alt+T";
     std::wstring hkOpenTimer;
-    std::wstring hkOpenLauncher;
-    std::wstring hkOpenWindowSwitcher;
     std::wstring hkToggleFocus;
     std::wstring hkCycleProfile;
     std::wstring hkToggleMicMute = L"Ctrl+Alt+M";
     std::wstring hkTriggerScreenshot;
     std::wstring hkTogglePin;
-    std::wstring hkOpenCompanion = L"Ctrl+Alt+B";
     // Companion Universe v3.8.0
     bool companionEnabled = true;
     CompanionPreset companionPreset = CompanionPreset::Playful;
@@ -3422,7 +3411,6 @@ StudioData::begin();
         else s.resolvedLang = (PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_VIETNAMESE) ? UiLang::Vi : UiLang::En;
 
         s.monitorIndex = ClampVal(ReadIntMig(hKey, L"general.monitorIndex", L"monitorIndex", 0), 0, 16);
-        s.showToolbars = ReadBoolMig(hKey, L"general.showToolbars", nullptr, true);
 
         // --- Appearance ---
         std::wstring styleStr = ReadStrMig(hKey, L"appearance.islandStyle", L"islandStyle", L"notch");
@@ -3480,14 +3468,12 @@ StudioData::begin();
                 s.reducedMotion = false;
             }
         }
-        s.crossfadeMs = ClampVal(ReadIntMig(hKey, L"animation.crossfadeMs", nullptr, 140), 60, 300);
 
         // --- Living Eyes Companion (v3.7.0) ---
         s.eyesEnabled = ReadBoolMig(hKey, L"eyes.enabled", nullptr, true);
         s.eyesMouseTracking = ReadBoolMig(hKey, L"eyes.mouseTracking", nullptr, true);
         s.eyesGazeSensitivity = ClampVal(ReadIntMig(hKey, L"eyes.gazeSensitivity", nullptr, 100), 20, 200);
         s.eyesMusicReactive = ReadBoolMig(hKey, L"eyes.musicReactive", nullptr, true);
-        s.eyesActivityReactive = ReadBoolMig(hKey, L"eyes.activityReactive", nullptr, true);
         s.eyesAnimIntensity = ClampVal(ReadIntMig(hKey, L"eyes.animationIntensity", nullptr, 100), 25, 150);
         s.eyesIdleSleepSec = ClampVal(ReadIntMig(hKey, L"eyes.idleSleepSec", nullptr, 12), 0, 900);
 
@@ -3662,15 +3648,10 @@ StudioData::begin();
         s.worldClockZones = ReadStrMig(hKey, L"timer.worldClockZones", nullptr,
                                        L"UTC|UTC;Eastern Standard Time|New York;GMT Standard Time|London;Tokyo Standard Time|Tokyo");
         s.focusEnabled = ReadBoolMig(hKey, L"timer.focusEnabled", nullptr, true);
-        s.focusSuppressNonEssentialOsd = ReadBoolMig(hKey, L"timer.focusSuppressNonEssentialOsd", nullptr, true);
-        s.focusReduceHoverExpand = ReadBoolMig(hKey, L"timer.focusReduceHoverExpand", nullptr, true);
-        s.focusCalmCompact = ReadBoolMig(hKey, L"timer.focusCalmCompact", nullptr, true);
-        s.focusLinkWithPomodoro = ReadBoolMig(hKey, L"timer.focusLinkWithPomodoro", nullptr, true);
 
         s.enableAudio = ReadBoolMig(hKey, L"audio.enabled", nullptr, true);
         s.audioShowInputs = ReadBoolMig(hKey, L"audio.showInputDevices", nullptr, true);
         s.enableMicrophone = ReadBoolMig(hKey, L"microphone.enabled", nullptr, true);
-        s.micShowCompactMute = ReadBoolMig(hKey, L"microphone.showCompactMuteIndicator", nullptr, true);
         s.enableMicMuteOsd = ReadBoolMig(hKey, L"microphone.enableMuteOsd", nullptr, true);
 
         s.enableSystemMonitor = ReadBoolMig(hKey, L"systemMonitor.enabled", nullptr, true);
@@ -3753,20 +3734,16 @@ StudioData::begin();
 
         s.enableShortcuts = ReadBoolMig(hKey, L"shortcuts.enabled", nullptr, true);
         s.hkToggleJunkiNotch = ReadStrMig(hKey, L"shortcuts.toggleIsland", nullptr, L"Ctrl+Alt+I");
-        s.hkOpenControlCenter = ReadStrMig(hKey, L"shortcuts.openControlCenter", nullptr, L"Ctrl+Alt+C");
         s.hkOpenMedia = ReadStrMig(hKey, L"shortcuts.openMedia", nullptr, L"");
         s.hkOpenFileShelf = ReadStrMig(hKey, L"shortcuts.openFileShelf", nullptr, L"");
         s.hkOpenClipboard = ReadStrMig(hKey, L"shortcuts.openClipboard", nullptr, L"");
         s.hkSmartOcr=ReadStrMig(hKey,L"shortcuts.smartOcr",nullptr,L"Ctrl+Alt+T");
         s.hkOpenTimer = ReadStrMig(hKey, L"shortcuts.openTimer", nullptr, L"");
-        s.hkOpenLauncher = ReadStrMig(hKey, L"shortcuts.openLauncher", nullptr, L"");
-        s.hkOpenWindowSwitcher = ReadStrMig(hKey, L"shortcuts.openWindowSwitcher", nullptr, L"");
         s.hkToggleFocus = ReadStrMig(hKey, L"shortcuts.toggleFocus", nullptr, L"");
         s.hkCycleProfile = ReadStrMig(hKey, L"shortcuts.cycleProfile", nullptr, L"");
         s.hkToggleMicMute = ReadStrMig(hKey, L"shortcuts.toggleMicMute", nullptr, L"Ctrl+Alt+M");
         s.hkTriggerScreenshot = ReadStrMig(hKey, L"shortcuts.triggerScreenshot", nullptr, L"");
         s.hkTogglePin = ReadStrMig(hKey, L"shortcuts.togglePin", nullptr, L"");
-        s.hkOpenCompanion = ReadStrMig(hKey, L"shortcuts.openCompanion", nullptr, L"Ctrl+Alt+B");
 
         s.companionEnabled = ReadBoolMig(hKey, L"companion.enabled", nullptr, true);
         {
@@ -5386,8 +5363,8 @@ static HttpFetchResult HttpGetHttpsUtf8Ex(
 
     HttpFetchResult res = HttpFetchResult::NetworkUnavailable;
     if (pOpen && pConn && pReq && pSend && pRecv && pQryHdr && pRead && pClose) {
-        HINTERNET_WH hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.193 (Windhawk)", 4, nullptr, nullptr, 0);
-        if (!hSess) hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.193 (Windhawk)", 0, nullptr, nullptr, 0);
+        HINTERNET_WH hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.194 (Windhawk)", 4, nullptr, nullptr, 0);
+        if (!hSess) hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.194 (Windhawk)", 0, nullptr, nullptr, 0);
         if (hSess) {
             if(pTimeouts){
                 const int t=options.lookupTimeout;
@@ -8749,7 +8726,6 @@ enum class HitId {
     CompactPrimary,
     CompactSecondary,
     BackToControlCenter,
-    AppearanceToggleBtn,
     PinButton,
     OverflowMenu,
     // Control Center Favorites & Modules
@@ -8779,7 +8755,6 @@ enum class HitId {
     ShelfRemoveSelected,
     ShelfCardBase,        // + index
     ShelfCardRemoveBase,  // + index
-    ShelfPinBase,         // + index
     // Clipboard Shelf
     ClipAddCurrent,
     ClipClearAll,
@@ -8805,7 +8780,6 @@ enum class HitId {
     // Calendar & Downloads
     CalRefresh,
     CalItemOpenBase,      // + index
-    CalOpenApp,
     DlItemOpenBase,       // + index
     DlItemFolderBase,     // + index
     // v3.6.0 Controls
@@ -8823,7 +8797,6 @@ enum class HitId {
     SwLap,
     SwReset,
     WcToggle24h,
-    WcCyclePreset,
     WcPinZoneBase,        // + index
     FocusToggle,
     // Smart Shelf Unified Search & Filters
@@ -8886,7 +8859,6 @@ enum class HitId {
     // v3.8.1 Living JunkiNotch Visual Rebirth Hit Targets
     CompExprPreviewBase,    // + 0..15 quick expression preview chips
     CompPlayCatBase,        // + 0..3 (Games, Toys, Stories, Rift)
-    CompStoryTriggerIdx,
     WsCardBase,          // + ActivityId
     DockBtnBase,         // + ActivityId
     NoteEditor,
@@ -8906,7 +8878,6 @@ enum class HitId {
     // v3.9.0-dev.4 Weather, Shelf & Clipboard Actions
     WeatherRefresh,
     WeatherUnitToggle,
-    ShelfCopyPaths,
     ClipToLabBase,
     ClipToNoteBase,
     PanelAction, PanelPage,
@@ -11123,6 +11094,7 @@ struct JunkiNotchUiController {
     float waterScale=1,waterFrom=1,waterTarget=1;
     ULONGLONG waterTick=0,drinkTick=0,bellTick=0;
     float drinkScale=1,drinkFrom=1,drinkTarget=1,bellFrom=0,bellPos=0,bellStretch=0;
+    bool dockPrefsLoaded=false;
     bool panelMenuPinned=false,panelHover=false,utilityLoaded=false,waterSettings=false,dailyTask=false,utilityError=false;
     int focusDay=0,focusSeconds=0,focusSessions=0;
     bool focusLoaded=false;
@@ -14498,33 +14470,82 @@ static void NormalizePage(JunkiNotchUiController& u,const ModSettings& cfg){
     u.widgetDetail=-1;u.mediaShowLyrics=u.shelfClips=u.waterSettings=false;
     u.pageLayers.reset();u.renderDirty=true;
 }
-static void ExpandToActivity(JunkiNotchUiController& ui, ActivityId id, bool pin = false, bool pushNav = true) {
-    // Preserve direct Assistant route (Ask / Translate / Tools); other routes share the horizontal host.
-    if(id!=ActivityId::Media && id!=ActivityId::Assistant){
-        ui.shelfClips=false;
-        ui.panelPage=id==ActivityId::Timer?1:id==ActivityId::FileShelf?3:0;
-        ui.waterSettings=false;ui.mediaShowLyrics=false;
-        ui.pageStart=0;ui.pageSlide.Snap(0.f);
-        id=ActivityId::Media;
+// Negative values distinguish the current dock, standalone editors and retired routes.
+static constexpr int kResumeDock = -1, kEditorRoute = -2, kNoRoute = -3;
+static constexpr int kWeatherWidget = 8;
+static constexpr int ActivityPage(ActivityId id) {
+    switch (id) {
+        case ActivityId::ControlCenter: return kResumeDock;
+        case ActivityId::Media: return 0;
+        case ActivityId::Timer: return 1;
+        case ActivityId::FileShelf:
+        case ActivityId::Clipboard: return 3;
+        case ActivityId::Calendar: return 4;
+        case ActivityId::History: return 6;
+        case ActivityId::Weather: return 7;
+        case ActivityId::Notes:
+        case ActivityId::TextLab:
+        case ActivityId::Assistant: return kEditorRoute;
+        default: return kNoRoute;
     }
-    if(id==ActivityId::Media)NormalizePage(ui,GetSettingsCopy());
+}
+
+static bool CanRoute(const JunkiNotchUiController& ui, const ModSettings& cfg, ActivityId id) {
+    const int page = ActivityPage(id);
+    if (page == kResumeDock) return true;
+    if (page == kNoRoute || !FlowModuleEnabled(cfg,id)) return false;
+    return page == kEditorRoute || VisiblePages(ui,cfg).slot(page) >= 0;
+}
+
+static void HandleClickAction(JunkiNotchUiController&,const HitRegion&,float);
+static void LeaveKeyboardMode(JunkiNotchUiController&, bool);
+static bool ExpandToActivity(JunkiNotchUiController& ui, ActivityId id, bool pin = false, bool pushNav = true) {
+    const auto cfg = GetSettingsCopy();
+    if (!CanRoute(ui,cfg,id)) return false;
+    const int page = ActivityPage(id);
+    if (ui.ws.target && (page >= 0 || (page == kEditorRoute && ui.expandedActivity != id))) LeaveKeyboardMode(ui,true);
+    if (page >= 0) {
+        // Reuse dock transitions for shortcuts while the panel is open.
+        if (ui.mode == JunkiNotchVisualMode::Expanded && ui.expandedActivity == ActivityId::Media &&
+            page != ui.panelPage && VisiblePages(ui,cfg).slot(ui.panelPage) >= 0 && !IsReducedMotionActive(cfg)) {
+            HandleClickAction(ui, {HitId::PanelPage, page, {}, true}, 0);
+        } else {
+            ui.panelPage = ui.previousPage = page;
+            ui.pageStart = 0;
+            ui.pageSlide.Snap(0.f);
+            ui.pageLayers.reset();
+        }
+        if (ui.shelfSelecting) ui.EndShelfSelection();
+        ui.shelfClips = id == ActivityId::Clipboard;
+        if (ui.shelfClips) ui.clipScroll = 0;
+        ui.widgetDetail = id == ActivityId::Weather ? kWeatherWidget : -1;
+        ui.taskAgenda = id == ActivityId::Calendar;
+        if (ui.taskAgenda) {
+            ui.taskForm = ui.taskMonthView = false;
+            ui.agendaDay = {};
+            ui.taskOffset = 0;
+        }
+        if (id == ActivityId::History) { ui.SnapToday(); ui.todayDetail = 0; }
+        ui.waterSettings = ui.mediaShowLyrics = false;
+        ui.panelMenuPinned = false;
+        ui.waterStats = 0;
+        id = ActivityId::Media;
+    } else if (page == kResumeDock) {
+        NormalizePage(ui,cfg);
+        id = ActivityId::Media;
+    }
     if(id!=ActivityId::Media){ui.panelHover=false;ui.panelMenuPinned=false;}
     ui.flow.quickOpen=false;ui.flow.transitioning=false;
     if (ui.expandedActivity != id) {
-        if (pushNav && ui.mode == JunkiNotchVisualMode::Expanded) {
-            if (id == ActivityId::ControlCenter) {
-                ui.navStack.clear();
-            } else if (ui.navStack.empty() || ui.navStack.back() != ui.expandedActivity) {
-                if (ui.navStack.size() >= 8) ui.navStack.erase(ui.navStack.begin());
-                ui.navStack.push_back(ui.expandedActivity);
-            }
-        } else if (id == ActivityId::ControlCenter) {
-            ui.navStack.clear();
+        if (pushNav && ui.mode == JunkiNotchVisualMode::Expanded &&
+            (ui.navStack.empty() || ui.navStack.back() != ui.expandedActivity)) {
+            if (ui.navStack.size() >= 8) ui.navStack.erase(ui.navStack.begin());
+            ui.navStack.push_back(ui.expandedActivity);
         }
         ui.inlineSearchActive = false;
         ui.inlineSearchQuery.clear();
         ui.profileRenaming = false;
-        if (ui.expandedActivity == ActivityId::Companion && id != ActivityId::Companion) {
+        if (ui.expandedActivity == ActivityId::Companion) {
             ui.comp.activeGame = MiniGameKind::None;
             ui.comp.gameWaitingInput = false;
             ui.comp.previewExprActive = false;
@@ -14539,39 +14560,12 @@ static void ExpandToActivity(JunkiNotchUiController& ui, ActivityId id, bool pin
         ui.expandedActivity = id;
         ui.spContentFade.t = 1.0f;
     }
-    // Only FlowSelect commits an explicit navigation choice.
-    if (id == ActivityId::Clipboard) {
-        ui.shelfFilter = 0;
-    } else if (id == ActivityId::FileShelf) {
-        ui.shelfFilter = 0;
-    }
-    if (id == ActivityId::WindowSwitcher) {
-        RefreshOpenWindows(ui, ResolveEffectiveSettings(ui, GetSettingsCopy()));
-    } else if (id == ActivityId::Audio || id == ActivityId::Bluetooth || id == ActivityId::Network) {
-        g_hwForceProbe.store(true, std::memory_order_release);
-        auto rt = GetCurrentRuntimeState();
-        HANDLE ev = rt ? rt->hwCmdEvent : g_hwCmdEvent;
-        if (ev) SetEvent(ev);
-    } else if (id == ActivityId::Timer) {
-        ParseAndLoadWorldClocks(ui, ResolveEffectiveSettings(ui, GetSettingsCopy()));
-    } else if (id == ActivityId::Launcher) {
-        if (ui.launcherItems.empty()) {
-            InitLauncherEntries(ui, ResolveEffectiveSettings(ui, GetSettingsCopy()));
-        } else {
-            for (auto& le : ui.launcherItems) {
-                if (!le.iconBitmap && !le.missing && !IsAllowedUriTarget(le.target)) {
-                    auto it = ui.appIconCache.find(le.target);
-                    if (it != ui.appIconCache.end() && it->second) le.iconBitmap = it->second;
-                    else EnqueueShelfWork(3, le.target);
-                }
-            }
-        }
-    }
     ui.mode = JunkiNotchVisualMode::Expanded;
     if (pin) ui.pinned = true;
     KillTimer(ui.hwnd, kTimerHoverExpandId);
     KillTimer(ui.hwnd, kTimerCollapseId);
     ui.renderDirty = true;
+    return true;
 }
 
 static void NavigateBack(JunkiNotchUiController& ui) {
@@ -14579,12 +14573,12 @@ static void NavigateBack(JunkiNotchUiController& ui) {
     while (!ui.navStack.empty()) {
         ActivityId top = ui.navStack.back();
         ui.navStack.pop_back();
-        if (top != ui.expandedActivity) {
+        if (top != ui.expandedActivity && (top == ActivityId::Media || CanRoute(ui,GetSettingsCopy(),top))) {
             dest = top;
             break;
         }
     }
-    ExpandToActivity(ui, dest, false, false);
+    ExpandToActivity(ui, dest==ActivityId::Media?ActivityId::ControlCenter:dest, false, false);
 }
 
 static const wchar_t* FlowActivityToken(ActivityId id) {
@@ -14736,19 +14730,17 @@ static std::vector<ActivityId> FlowBuildOrder(const JunkiNotchUiController& ui, 
     FlowSplitTokens(spec, orderTok);
     std::vector<ActivityId> out;
     auto push = [&](ActivityId id) {
-        if (!FlowModuleEnabled(cfg, id) || hidden(id)) return;
+        if (id == ActivityId::ControlCenter || !CanRoute(ui,cfg,id) || hidden(id)) return;
         if (cfg.navSkipInactive && FlowIsInactive(ui, id)) return;
         for (ActivityId e : out) if (e == id) return;
         out.push_back(id);
     };
     std::vector<std::wstring> fav; FlowSplitTokens(cfg.favorites,fav);for(auto& t:fav)push(FlowParseToken(t));
     for (const auto& tok : orderTok) push(FlowParseToken(tok));
-    push(ActivityId::Workspace);
     push(ActivityId::Weather);
     push(ActivityId::Notes);
     push(ActivityId::TextLab);
     push(ActivityId::Assistant);
-    if (out.empty()) push(ActivityId::ControlCenter);
     if (out.empty()) push(ActivityId::Media);
     return out;
 }
@@ -14779,12 +14771,8 @@ static void FlowBeginVisual(JunkiNotchUiController& ui, const ModSettings& cfg, 
 }
 
 static void FlowSelect(JunkiNotchUiController& ui, const ModSettings& cfg, ActivityId dest, int dir, bool keepExpanded) {
+    if (!CanRoute(ui,cfg,dest)) return;
     if(!cfg.navEnabled){ExpandToActivity(ui,dest,ui.pinned,false);return;}
-    if (!FlowModuleEnabled(cfg, dest)) {
-        std::vector<ActivityId> order = FlowBuildOrder(ui, cfg);
-        if (order.empty()) return;
-        dest = order[0];
-    }
     ActivityId from = (ui.mode == JunkiNotchVisualMode::Expanded) ? ui.expandedActivity : ui.compactPrimary;
     if (from == ActivityId::None) from = ui.flow.selected;
     ui.flow.manual = true;
@@ -24166,7 +24154,6 @@ static void StopWeatherThread() {
 
 
 // All widget HWNDs and drawing resources belong to the JunkiNotch thread.
-static void HandleClickAction(JunkiNotchUiController&,const HitRegion&,float);
 struct DesktopTile {
     HWND hwnd{};
     JunkiNotchUiController* owner{};
@@ -24415,8 +24402,8 @@ static LRESULT TileProcedureImpl(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
             ExpandToActivity(ui, ActivityId::Weather, false);
         } else if (t->kind == 1 && cfg.enableMedia) {
             const bool wasClosed = !LyricsAreaOpen(ui);
+            if (!ExpandToActivity(ui, ActivityId::Media, false)) return 0;
             ui.mediaShowLyrics = true;
-            ExpandToActivity(ui, ActivityId::Media, false);
             if (wasClosed) {
                 MediaState current;
                 { std::lock_guard<std::mutex> lock(g_mediaMutex); current = g_mediaState; }
@@ -25353,7 +25340,7 @@ static bool RunLocalAssistant(JunkiNotchUiController& ui, const ModSettings& cfg
     CharLowerBuffW(s.data(), static_cast<DWORD>(s.size()));
     auto has = [&](const wchar_t* a) { return s == a; };
     auto go = [&](ActivityId id, const wchar_t* msg) {
-        if (!FlowModuleEnabled(cfg, id)) {
+        if (!CanRoute(ui,cfg,id)) {
             ui.ws.reply = L"That activity is disabled.";
             return false;
         }
@@ -25737,7 +25724,7 @@ static void RenderWorkspaceActivities(UiDrawCtx& ctx, const MaterialGeometry& ge
         for(const auto& tok:tokens) {
             bool lyrics=tok==L"lyrics";
             auto id=lyrics?ActivityId::None:FlowParseToken(tok);
-            if (lyrics ? !cfg.enableMedia : (id==ActivityId::Workspace || !FlowModuleEnabled(cfg,id))) continue;
+            if (!CanRoute(ui,cfg,lyrics ? ActivityId::Media : id)) continue;
             if (FlowIndexOf(placed,id)>=0) continue;
             auto n=placed.size();
             placed.push_back(id);
@@ -26869,14 +26856,20 @@ static OsdEvent WaterNotice(const JunkiNotchUiController& u,bool vi){
     e.subtext=(vi?L"Đủ nước! · ":L"Stay hydrated! · ")+std::to_wstring(std::max(0,u.goal-u.water))+L" ml";
     return e;
 }
+static void LoadDockPrefsOnce(JunkiNotchUiController& u) {
+    if (u.dockPrefsLoaded || u.studioSample) return;
+    u.dockPrefsLoaded=true;
+    std::string prefs;
+    if(ReadUtf8FileText(GetModStorageFilePath(L"dock-pair-v1.txt"),prefs))ParseDockPrefs(u,prefs);
+}
+
 static void PanelTick(JunkiNotchUiController& u){
     if(u.studioSample)return;
     SYSTEMTIME now{};GetLocalTime(&now);
     int day=10000*now.wYear+100*now.wMonth+now.wDay,minute=60*now.wHour+now.wMinute;
     if(!u.utilityLoaded){
+        LoadDockPrefsOnce(u);
         u.utilityLoaded=true;
-        std::string prefs;
-        if(ReadUtf8FileText(GetModStorageFilePath(L"dock-pair-v1.txt"),prefs))ParseDockPrefs(u,prefs);
         std::string data;
         if(ReadUtf8FileText(GetModStorageFilePath(L"daily-panel-v1.txt"),data)&&data.size()<131072){
             std::wistringstream in(Utf8ToWide(data));
@@ -33064,22 +33057,27 @@ static bool ParseHotkeySpec(const std::wstring& spec, UINT& outMods, UINT& outVk
     outVk = 0;
     if (spec.empty()) return false;
     std::wstring token;
+    bool valid=true;
     auto processToken = [&](std::wstring t) {
         size_t a = t.find_first_not_of(L" \t");
         size_t b = t.find_last_not_of(L" \t");
-        if (a == std::wstring::npos) return;
+        if (a == std::wstring::npos) {valid=false;return;}
         t = t.substr(a, b - a + 1);
         for (auto& ch : t) ch = towupper(ch);
         if (t == L"CTRL" || t == L"CONTROL") outMods |= MOD_CONTROL;
         else if (t == L"ALT" || t == L"MENU") outMods |= MOD_ALT;
         else if (t == L"SHIFT") outMods |= MOD_SHIFT;
         else if (t == L"WIN" || t == L"SUPER") outMods |= MOD_WIN;
+        else if (outVk) valid=false;
         else if (t.size() == 1 && ((t[0] >= L'A' && t[0] <= L'Z') || (t[0] >= L'0' && t[0] <= L'9'))) outVk = t[0];
         else if (t.size() >= 2 && t[0] == L'F') {
-            int fn = _wtoi(t.c_str() + 1);
+            wchar_t* end=nullptr;
+            long fn=wcstol(t.c_str()+1,&end,10);
+            if (*end || fn<1 || fn>12) valid=false;
             if (fn >= 1 && fn <= 12) outVk = static_cast<UINT>(VK_F1 + fn - 1);
         } else if (t == L"SPACE") outVk = VK_SPACE;
         else if (t == L"TAB") outVk = VK_TAB;
+        else valid=false;
     };
     size_t pos = 0;
     while (pos < spec.size()) {
@@ -33089,7 +33087,7 @@ static bool ParseHotkeySpec(const std::wstring& spec, UINT& outMods, UINT& outVk
         pos = plus + 1;
     }
     // Require at least one modifier so normal keys are never hijacked
-    return (outMods != 0 && outVk != 0);
+    return valid && spec.back()!=L'+' && outMods != 0 && outVk != 0;
 }
 
 namespace RegionText {
@@ -33211,28 +33209,23 @@ static void SyncGlobalHotkeys(JunkiNotchUiController& ui, const ModSettings& cfg
     UnregisterAllHotkeys(ui);
     if (!ui.hwnd || !cfg.enableShortcuts) return;
     struct BindSpec { int id; std::wstring spec; bool modEnabled; };
-    BindSpec binds[17] = {
+    const BindSpec binds[] = {
         {101, cfg.hkToggleJunkiNotch, true},
-        {102, cfg.hkOpenControlCenter, true},
-        {103, cfg.hkOpenMedia, cfg.enableMedia},
-        {104, cfg.hkOpenFileShelf, cfg.enableFileShelf},
-        {105, cfg.hkOpenClipboard, cfg.enableClipboard},
-        {106, cfg.hkOpenTimer, cfg.enableTimer},
+        {103, cfg.hkOpenMedia, CanRoute(ui,cfg,ActivityId::Media)},
+        {104, cfg.hkOpenFileShelf, CanRoute(ui,cfg,ActivityId::FileShelf)},
+        {105, cfg.hkOpenClipboard, CanRoute(ui,cfg,ActivityId::Clipboard)},
+        {106, cfg.hkOpenTimer, CanRoute(ui,cfg,ActivityId::Timer)},
         {107, cfg.hkToggleMicMute, cfg.enableMicrophone},
         {108, cfg.hkTriggerScreenshot, true},
         {109, cfg.hkTogglePin, true},
-        {110, cfg.hkOpenLauncher, cfg.enableLauncher},
-        {111, cfg.hkOpenWindowSwitcher, cfg.enableWindowSwitcher},
         {112, cfg.hkToggleFocus, cfg.focusEnabled},
         {113, cfg.hkCycleProfile, cfg.enableProfiles},
         {115,L"Ctrl+Alt+S",true},
         {116,L"Ctrl+Alt+A",cfg.assistantEnabled},
-        {114, cfg.hkOpenCompanion, cfg.companionEnabled},
         {117,cfg.hkSmartOcr,cfg.enableFileShelf}
     };
     for (const auto& b : binds) {
         if (!b.modEnabled || b.spec.empty()) continue;
-        if(b.id==102||b.id==105||b.id==110||b.id==111||b.id==114)continue;
         UINT mods = 0, vk = 0;
         if (!ParseHotkeySpec(b.spec, mods, vk)) {
             ui.hotkeyStatuses.push_back({b.id, b.spec, false, true});
@@ -33517,7 +33510,7 @@ struct SettingsBase{
  }
  void icon(HDC dc,RECT r,wchar_t c,COLORREF ink,int sz=15){text(dc,r,S(1,c),sz,ink,400,DT_CENTER,L"Segoe Fluent Icons");}
  S shortName(const S& k){
-  static const std::map<S,S> names={{L"toggleIsland",L"Mở hoặc thu gọn JunkiNotch"},{L"openControlCenter",L"Trung tâm điều khiển"},{L"openMedia",L"Mở trình phát"},{L"openFileShelf",L"Mở kệ tệp"},{L"openClipboard",L"Mở bảng tạm"},{L"openTimer",L"Mở bộ đếm giờ"},{L"openLauncher",L"Mở trình khởi chạy"},{L"openWindowSwitcher",L"Chuyển cửa sổ"},{L"toggleFocus",L"Bật hoặc tắt tập trung"},{L"cycleProfile",L"Đổi hồ sơ"},{L"toggleMicMute",L"Bật hoặc tắt micrô"},{L"triggerScreenshot",L"Chụp màn hình"},{L"togglePin",L"Ghim hoặc bỏ ghim"},{L"openCompanion",L"Mở bạn đồng hành"}};
+  static const std::map<S,S> names={{L"toggleIsland",L"Mở hoặc thu gọn JunkiNotch"},{L"openMedia",L"Mở trình phát"},{L"openFileShelf",L"Mở kệ tệp"},{L"openClipboard",L"Mở bảng tạm"},{L"openTimer",L"Mở bộ đếm giờ"},{L"toggleFocus",L"Bật hoặc tắt tập trung"},{L"cycleProfile",L"Đổi hồ sơ"},{L"toggleMicMute",L"Bật hoặc tắt micrô"},{L"triggerScreenshot",L"Chụp màn hình"},{L"togglePin",L"Ghim hoặc bỏ ghim"},};
   auto it=names.find(k.substr(10));return it==names.end()?L"Phím tắt":it->second;
  }
  void commit(){
@@ -33669,9 +33662,12 @@ struct View : SettingsUI::SettingsBase {
  }
  void back(){if(detail==4&&page==11){go(11);return;}if(detail==3&&calendarFromTasks){showDetail(8);return;}if(detail==4){int saved=offset;showDetail(1);offset=saved;}else go(page);}
 
- void savePages(){
+ void savePages(bool refreshBindings=false){
   owner->pageLayers.reset();owner->renderDirty=true;
-  NormalizePage(*owner,GetSettingsCopy());SaveDockPrefs(*owner);repaint();
+  const auto cfg=GetSettingsCopy();
+  NormalizePage(*owner,cfg);SaveDockPrefs(*owner);
+  if(refreshBindings && !owner->studioSample)SyncGlobalHotkeys(*owner,cfg);
+  repaint();
  }
  void reorder(int from,int to){
   if(from<0||from>=8||to<0||to>=8||from==to)return;
@@ -33813,7 +33809,7 @@ struct View : SettingsUI::SettingsBase {
    return;
   }
   if(k==L"drag")return;
-  if(k==L"defaultOrder"){u.dockOrder={0,1,2,3,4,5,6,7};u.hiddenPages=0;savePages();return;}
+  if(k==L"defaultOrder"){u.dockOrder={0,1,2,3,4,5,6,7};u.hiddenPages=0;savePages(true);return;}
   if(k==L"showPage"){
    clearHover();
    const auto cfg=GetSettingsCopy();const auto pages=VisiblePages(u,cfg);
@@ -33824,7 +33820,7 @@ struct View : SettingsUI::SettingsBase {
    }else if(pages.slot(v)<0)u.hiddenPages&=~(1u<<v);
    else if(pages.count>1)u.hiddenPages|=1u<<v;
    transition=L"page."+a.value;switched=GetTickCount64();SetTimer(win,1,15,nullptr);
-   savePages();return;
+   savePages(true);return;
   }
   if(k==L"pair"||k==L"city"||k==L"alert"){
    if(k==L"pair")u.widgetPair[v/2]=(u.widgetPair[v/2]+(v%2?1:kWidgetCount-1))%kWidgetCount;
@@ -34955,7 +34951,8 @@ static void ShowSecondaryContextMenu(
         {ActivityId::FileShelf,      L.fileShelf,   cfg.enableFileShelf},
     };
     for (const auto& m : allMods) {
-        UINT fl = MF_STRING | (m.enabled ? 0 : MF_GRAYED) | (ui.expandedActivity == m.id ? MF_CHECKED : 0);
+        const bool selected = ui.expandedActivity == ActivityId::Media && ui.panelPage == ActivityPage(m.id);
+        UINT fl = MF_STRING | (m.enabled && CanRoute(ui,cfg,m.id) ? 0 : MF_GRAYED) | (selected ? MF_CHECKED : 0);
         AppendMenuW(hMods, fl, 500U + static_cast<UINT>(m.id), m.label);
     }
 
@@ -35005,9 +35002,7 @@ static void ShowSecondaryContextMenu(
         }
         return;
     }
-    if(cmd==407&&cfg.enableAudio){ExpandToActivity(ui,ActivityId::Audio,false);return;}
     if (cmd >= 500 && cmd < 540) {
-        if(cmd==500U+static_cast<UINT>(ActivityId::Media)){ui.panelPage=0;ui.mediaShowLyrics=false;}
         ExpandToActivity(ui, static_cast<ActivityId>(cmd - 500), false);
         ui.renderDirty = true;
     } else if (cmd >= 700 && cmd < 700 + ui.profiles.size()) {
@@ -35454,7 +35449,6 @@ static void HandleClickAction(JunkiNotchUiController& ui, const HitRegion& hit, 
         return;
     }
     if (hit.id == HitId::WsCardBase || hit.id == HitId::DockBtnBase) {
-        if(hit.param==int(ActivityId::Media))ui.panelPage=0;
         if (ui.ws.target) LeaveKeyboardMode(ui, true);
         if (hit.param == -1) {
             HMENU menu = CreatePopupMenu();
@@ -35471,7 +35465,7 @@ static void HandleClickAction(JunkiNotchUiController& ui, const HitRegion& hit, 
             if (cmd && cmd <= order.size()) FlowSelect(ui, cfg, order[cmd - 1], 1, true);
             return;
         }
-        if (hit.param == -2 && cfg.enableMedia) {
+        if (hit.param == -2 && CanRoute(ui,cfg,ActivityId::Media)) {
             const bool wasClosed = !LyricsAreaOpen(ui);
             FlowSelect(ui, cfg, ActivityId::Media, 1, true);
             ui.mediaShowLyrics = true;
@@ -35483,7 +35477,7 @@ static void HandleClickAction(JunkiNotchUiController& ui, const HitRegion& hit, 
             return;
         }
         ActivityId dest = static_cast<ActivityId>(hit.param);
-        if (FlowModuleEnabled(cfg, dest)) {
+        if (CanRoute(ui,cfg,dest)) {
             if (hit.id == HitId::WsCardBase && dest == ActivityId::Media) ui.mediaShowLyrics = false;
             FlowSelect(ui, cfg, dest, 1, true);
         }
@@ -35645,22 +35639,21 @@ static void HandleClickAction(JunkiNotchUiController& ui, const HitRegion& hit, 
                     if(page>=0&&VisiblePages(ui,cfg).slot(page)>=0){
                         ui.pageLayers.reset();ui.previousPage=ui.panelPage=page;ui.pageStart=0;ui.pageSlide.Snap(0.f);
                         ui.mediaShowLyrics=ui.shelfClips=ui.waterSettings=false;ui.waterStats=0;ui.widgetDetail=-1;
-                        ui.activeOsd={};ExpandToActivity(ui,ActivityId::Media,false);
+                        ui.activeOsd={};ExpandToActivity(ui,ActivityId::ControlCenter,false);
                         // The action navigates away before expiry, so explicitly wake the queue.
                         if(ui.hwnd)PostMessageW(ui.hwnd,WM_APP_OSD_EVENT,0,0);
                     }
                     break;
                 }
                 ActivityId dest=OsdDestination(ui.activeOsd.kind);
-                if(FlowModuleEnabled(cfg,dest)) ExpandToActivity(ui,dest,false);
-                else ui.osdExpireMs=0;
+                if(!ExpandToActivity(ui,dest,false)) ui.osdExpireMs=0;
                 break;
             }
             if (ui.mode == JunkiNotchVisualMode::Compact) {
                 ActivityId dest = (ui.framePrimary != ActivityId::None)
                     ? ui.framePrimary
                     : (cfg.enableMedia?ActivityId::Media:ActivityId::ControlCenter);
-                ExpandToActivity(ui, dest, false);
+                ExpandToActivity(ui, CanRoute(ui,cfg,dest) ? dest : ActivityId::ControlCenter, false);
             }
             break;
         case HitId::CompactPrimary:
@@ -35691,7 +35684,7 @@ static void HandleClickAction(JunkiNotchUiController& ui, const HitRegion& hit, 
         }
         case HitId::BackToControlCenter:
             ui.cameraUserStarted=false;
-            if(ui.ws.target==3||ui.ws.target==10)LeaveKeyboardMode(ui,true);
+            if(ui.ws.target)LeaveKeyboardMode(ui,true);
             if(ui.expandedActivity==ActivityId::Media){
                 if(ui.mediaShowLyrics)ui.mediaShowLyrics=false;
                 else {ui.pinned=false;ui.mode=JunkiNotchVisualMode::Compact;LeaveKeyboardMode(ui,true);}
@@ -37986,7 +37979,7 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
                     if(g_mediaState.active)ui->panelPage=0;
                 }
                 ui->mediaShowLyrics=false;
-                ExpandToActivity(*ui,ActivityId::Media,false,false);
+                ExpandToActivity(*ui,ActivityId::ControlCenter,false,false);
                 StepAllAnimations(*ui,true);
                 return 0;
             } else if (wParam == kTimerCollapseId) {
@@ -38789,12 +38782,13 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
             return 0;
         }
         case WM_HOTKEY: {
-            if(wParam==117||wParam==118){if(!ui->workstationLocked)RegionText::begin();return 0;}
+            if(ui->workstationLocked)return 0;
+            if(wParam==117||wParam==118){RegionText::begin();return 0;}
             if(wParam==115){GearSettings::Open(*ui);return 0;}
             ModSettings cfg = GetSettingsCopy();
             int hkId = static_cast<int>(wParam);
             auto enterExpandedKbd = [&](ActivityId dest, bool pinIt) {
-                ExpandToActivity(*ui, dest, pinIt);
+                if (!ExpandToActivity(*ui, dest, pinIt)) return;
                 EnterKeyboardMode(*ui);
                 ui->keyboardFocusVisible = true;
                 ui->focusedHitId = HitId::None;
@@ -38810,11 +38804,10 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
                     } else {
                         ActivityId dest = (ui->compactPrimary != ActivityId::None && ui->compactPrimary != ActivityId::Microphone)
                             ? ui->compactPrimary : ActivityId::ControlCenter;
-                        enterExpandedKbd(dest, false);
+                        enterExpandedKbd(CanRoute(*ui,cfg,dest) ? dest : ActivityId::ControlCenter, false);
                     }
                     break;
-                case 102: enterExpandedKbd(ActivityId::ControlCenter, false); break;
-                case 103: if (cfg.enableMedia){ui->panelPage=0;ui->mediaShowLyrics=false;enterExpandedKbd(ActivityId::Media,false);} break;
+                case 103: enterExpandedKbd(ActivityId::Media,false); break;
                 case 104: if (cfg.enableFileShelf) enterExpandedKbd(ActivityId::FileShelf, false); break;
                 case 105: if (cfg.enableClipboard) enterExpandedKbd(ActivityId::Clipboard, false); break;
                 case 106: if (cfg.enableTimer) enterExpandedKbd(ActivityId::Timer, false); break;
@@ -38829,8 +38822,6 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
                     if (ui->mode == JunkiNotchVisualMode::Expanded) ui->pinned = !ui->pinned;
                     else enterExpandedKbd(ActivityId::ControlCenter, true);
                     break;
-                case 110: if (cfg.enableLauncher) enterExpandedKbd(ActivityId::Launcher, false); break;
-                case 111: if (cfg.enableWindowSwitcher) enterExpandedKbd(ActivityId::WindowSwitcher, false); break;
                 case 112:
                     if (cfg.focusEnabled) {
                         const UiStrings& L = GetStrings(cfg.resolvedLang);
@@ -38859,18 +38850,6 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
                         enterExpandedKbd(ActivityId::Assistant,false);
                         ChangeAssistantMode(*ui,AssistantMode::Ask,cfg);
                         StartEditor(*ui,3);
-                    }
-                    break;
-                case 114:
-                    if (cfg.companionEnabled) {
-                        if (ui->mode == JunkiNotchVisualMode::Expanded && ui->expandedActivity == ActivityId::Companion) {
-                            ui->pinned = false;
-                            ui->cameraUserStarted = false;
-                            ui->mode = JunkiNotchVisualMode::Compact;
-                            LeaveKeyboardMode(*ui, true);
-                        } else {
-                            enterExpandedKbd(ActivityId::Companion, false);
-                        }
                     }
                     break;
             }
@@ -39720,6 +39699,9 @@ static DWORD WINAPI UiThreadProc(LPVOID param) {
     LoadClipboardPersistence(*ui, cfg);
     LoadCompanionPersistence(ui->comp, cfg);
     SyncClipboardListener(*ui, cfg);
+    // Resolve page visibility before reserving any page-specific shortcut.
+    LoadDockPrefsOnce(*ui);
+    NormalizePage(*ui,cfg);
     SyncGlobalHotkeys(*ui, cfg);
 
     QueryPerformanceCounter(&ui->lastFrameQpc);

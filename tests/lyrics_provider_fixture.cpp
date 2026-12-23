@@ -212,6 +212,36 @@ int main(int argc,char** argv){
             g_settings=settings;SetWindowLongPtrW(window,GWLP_USERDATA,0);DestroyWindow(window);
         }
     }
+    {
+        expect("music rail expands smoothly with hover and press",MusicRailHalfHeight(0,0)==2.f&&MusicRailHalfHeight(1,0)==3.f&&MusicRailHalfHeight(1,1)==5.f);
+        expect("rail endpoints clamp exactly",RailFraction(-25,{10,0,110,20})==0.f&&RailFraction(200,{10,0,110,20})==1.f&&RailFraction(60,{10,0,110,20})==.5f);
+        auto owner=std::make_unique<JunkiNotchUiController>();auto& u=*owner;u.mode=JunkiNotchVisualMode::Expanded;u.expandedActivity=ActivityId::Media;u.studioSample=true;ModSettings cfg{};
+        auto oldMedia=g_mediaState;auto oldHw=g_hwState;auto oldCmd=g_pendingMediaCmd;auto oldEvent=g_mediaCmdEvent;auto oldHwEvent=g_hwCmdEvent;auto oldVolume=g_pendingSetVolume.load();
+        g_mediaCmdEvent=CreateEventW(nullptr,FALSE,FALSE,nullptr);g_hwCmdEvent=CreateEventW(nullptr,FALSE,FALSE,nullptr);
+        g_mediaState=MediaState{};g_mediaState.active=g_mediaState.canSeek=g_mediaState.hasTimeline=true;g_mediaState.durationSec=200;g_mediaState.trackGeneration=42;g_mediaState.startSec=5;u.shownTrack=u.dragTrack=42;g_pendingMediaCmd=MediaCommandType::None;
+        u.activeDragId=HitId::MediaSeekBar;CaptureMusicRail(u,{HitId::MediaSeekBar,0,{10,0,110,20},true},cfg);
+        u.hits={{HitId::MediaSeekBar,0,{200,0,400,20},true}};
+        ApplySliderDrag(u,HitId::MediaSeekBar,60);
+        expect("seek preview uses frozen visible bounds without command",u.previewPosition==100&&g_pendingMediaCmd==MediaCommandType::None&&WaitForSingleObject(g_mediaCmdEvent,0)==WAIT_TIMEOUT);
+        ApplySliderDrag(u,HitId::MediaSeekBar,85,0,true);
+        expect("seek release commits one final position",g_pendingMediaCmd==MediaCommandType::SeekSeconds&&g_pendingSeekSec==155&&WaitForSingleObject(g_mediaCmdEvent,0)==WAIT_OBJECT_0);
+        g_pendingMediaCmd=MediaCommandType::None;g_mediaState.trackGeneration=43;
+        ApplySliderDrag(u,HitId::MediaSeekBar,110,0,true);
+        expect("track switch rejects stale seek release",g_pendingMediaCmd==MediaCommandType::None);
+        u.cancelMusicDrag();expect("cancel clears captured rail and stale preview",u.musicDragHit.id==HitId::None&&u.previewUntil==0);
+        u.activeDragId=HitId::VolumeSlider;g_hwState.volume=.5f;
+        CaptureMusicRail(u,{HitId::VolumeSlider,0,{50,0,90,20},true},cfg);
+        u.hits={{HitId::VolumeSlider,0,{10,0,90,20},true}};
+        ApplySliderDrag(u,HitId::VolumeSlider,60);
+        expect("volume tracks actual visible width, not hidden area",std::abs(g_pendingSetVolume.load()-.25f)<.001f&&std::abs(g_hwState.volume-.25f)<.001f);
+        ApplySliderDrag(u,HitId::VolumeSlider,120,0,true);
+        expect("volume drag outside the rail clamps to endpoint",g_pendingSetVolume.load()==1.f);
+        u.cancelMusicDrag();u.activeDragId=HitId::None;
+        g_mediaState=oldMedia;g_hwState=oldHw;g_pendingMediaCmd=oldCmd;g_pendingSetVolume.store(oldVolume);CloseHandle(g_mediaCmdEvent);CloseHandle(g_hwCmdEvent);g_mediaCmdEvent=oldEvent;g_hwCmdEvent=oldHwEvent;
+        JunkiNotchUiController::MusicRail rail;rail.step(true,false,1000,true);rail.step(true,false,1120,true);const auto mid=rail.value;rail.step(false,false,1120,true);
+        expect("volume reveal reversal preserves current pose",mid>0.f&&mid<1.f&&rail.value==mid);
+        rail.step(false,false,1800,true);expect("volume retract finishes at zero after grace",rail.value==0.f);
+    }
     if(argc==2&&std::string(argv[1])=="--live"){
     req.title=L"E85";req.artist=L"Don Toliver";req.album=L"OCTANE";req.durationSec=153;
     bool red=TryAdditionalLyrics(req,true,data,nullptr,0);std::printf("LIVE lrc.red %s (lines=%zu, no contents logged)\n",red?"PASS":"UNVERIFIED",red?data.lines.size():0);

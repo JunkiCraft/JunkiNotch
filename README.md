@@ -1,5 +1,7 @@
 # JunkiNotch
 
+Pro.202: thanh tua nhạc và âm lượng dày lên khi hover/giữ, hồi nhẹ khi thả. Giữ nguyên vùng kéo khi đang nhấn; thanh âm lượng chỉ nhận bấm ở phần nhìn thấy. Thanh tua xem trước vị trí khi kéo, gửi lệnh tua khi thả; không tua nhầm nếu đã đổi bài.
+
 Pro.201 giữ vật liệu nền đã chọn khi bấm chuột phải vùng trống. Đổi vật liệu qua Settings hoặc chọn rõ trong menu; chuột phải lời nhạc vẫn mở các thao tác liên quan. Giữ nguyên sắc độ kính và ánh màu bìa nhạc.
 
 Pro.200 gỡ tính năng Prayer cùng giao diện, widget, nhắc nhở và phần xử lý riêng. Giữ nguyên thứ tự và tùy chọn hiển thị của các trang còn lại khi nâng cấp. Bảy trang trên dock, tám tiện ích JunkiNotch, mười tiện ích desktop.
@@ -34,7 +36,7 @@ Khi bật Glass, thanh thu gọn dùng cùng độ mờ và sắc độ kính v�
 
 Mod Windhawk cho Windows 11 x64. JunkiNotch nằm ở cạnh trên màn hình để bạn điều khiển nhạc, theo dõi lời bài hát, quản lý công việc và mở nhanh các tiện ích.
 
-**Phiên bản thử nghiệm** · 3.9.0-rc.3-pro.201 · JunkiCraft
+**Phiên bản thử nghiệm** · 3.9.0-rc.3-pro.202 · JunkiCraft
 
 
 **HUD và thông báo** có thể hiện tên ngôn ngữ, khu vực và mã VI hoặc EN khi đổi bàn phím. JunkiNotch chỉ kiểm tra mã ngôn ngữ của cửa sổ đang dùng. Tên tai nghe được ẩn trong thông báo Bluetooth. Mở **Chỉ báo khác** để cấu hình micrô và giới hạn thông báo Bluetooth ở tai nghe.

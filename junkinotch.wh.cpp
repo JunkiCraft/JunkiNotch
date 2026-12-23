@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.206
+// @version         3.9.0-rc.3-pro.207
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -13,7 +13,7 @@
 
 // ==WindhawkModReadme==
 /*
-# JunkiNotch 3.9.0-rc.3-pro.206
+# JunkiNotch 3.9.0-rc.3-pro.207
 
 Mod C++23 cho Explorer trên Windows 11 x64. Nhấn Ctrl+Alt+S để mở Settings. Tìm phím tắt trong Giới thiệu, Gemini trong Trợ lý và Google Calendar trong Việc cần làm → Lịch và công việc. Settings lưu tùy chỉnh trong kho dữ liệu của mod. Mọi tùy chỉnh của mod nằm trong menu bánh răng. Cấu hình cũ vẫn được đọc khi nâng cấp.
 
@@ -1082,11 +1082,58 @@ static uint64_t RecoverMusicSource(const std::vector<MediaSessionSummary>& list,
     return match;
 }
 
+// A source change is different from a song change. Keep a presentation-only
+// flip and progress tween on the same clock, never changing the actual timeline.
+struct MusicSourceMotion {
+    static constexpr ULONGLONG outMs=300,inMs=520,coverMs=outMs+inMs,progressMs=1000;
+    uint64_t source=0,track=0;
+    ULONGLONG began=0;
+    float fromWidth=1.f,fromProgress=0.f,lastProgress=0.f;
+    bool smoothProgress=false;
+    ULONGLONG age(ULONGLONG now)const{return began&&now>=began?now-began:0;}
+    bool flipping(ULONGLONG now)const{return began&&age(now)<coverMs;}
+    bool outgoing(ULONGLONG now)const{return flipping(now)&&age(now)<outMs;}
+    float width(ULONGLONG now)const{
+        if(!flipping(now))return 1.f;
+        const float t=float(age(now));constexpr float halfPi=1.57079632679f,edge=.025f;
+        if(t<outMs)return edge+(std::max(edge,fromWidth)-edge)*std::cos(halfPi*t/outMs);
+        return edge+(1.f-edge)*std::sin(halfPi*(t-outMs)/inMs);
+    }
+    bool observe(uint64_t next,uint64_t generation,ULONGLONG now,bool visible,bool reduced){
+        if(!visible||!next){source=track=began=0;smoothProgress=false;lastProgress=0;return false;}
+        const bool swap=source&&source!=next&&!reduced;
+        if(swap){
+            fromWidth=width(now);
+            fromProgress=lastProgress;
+            began=now;smoothProgress=true;
+        }else if(reduced||!source){began=0;smoothProgress=false;}
+        else if(generation!=track)smoothProgress=false;
+        source=next;track=generation;return swap;
+    }
+    float progress(float target,ULONGLONG now,bool direct){
+        target=ClampVal(target,0.f,1.f);
+        if(direct||!began||age(now)>=progressMs)smoothProgress=false;
+        if(!smoothProgress){lastProgress=target;return target;}
+        const float t=ClampVal(float(age(now))/progressMs,0.f,1.f);
+        // Critically damped fixed-duration blend, with exact endpoint and no overshoot.
+        const float ease=(1.f-(1.f+6.f*t)*std::exp(-6.f*t))/(1.f-7.f*std::exp(-6.f));
+        lastProgress=ClampVal(fromProgress+(target-fromProgress)*ease,0.f,1.f);
+        return lastProgress;
+    }
+    bool tick(ULONGLONG now){
+        if(!began)return false;
+        if(age(now)>=progressMs){began=0;smoothProgress=false;}
+        return true;
+    }
+};
+
 struct MusicCaption {
     std::wstring title,artist,source,oldTitle,oldLine;
     uint64_t id=0;
     ULONGLONG changed=0,switched=0;
-    static constexpr unsigned slide=244,hold=1500,fade=208;
+    bool sourceSwap=false;
+    static constexpr unsigned slide=244,sourceSlide=720,hold=2100,fade=260;
+    unsigned duration()const{return sourceSwap?sourceSlide:slide;}
     float sourceAlpha(ULONGLONG now,bool reduced)const{
         if(!switched||now<switched)return 0;
         const auto age=now-switched;
@@ -1105,15 +1152,16 @@ struct MusicCaption {
             oldLine=sourceAlpha(now,false)>.5f?source:artist;
         }else{oldTitle.clear();oldLine.clear();}
         changed=animate?now:0;
+        sourceSwap=swap&&animate;
         if(swap){switched=now;source=app.empty()?L"App":app;}
-        else if(id!=next||name!=title){switched=0;source.clear();}
+        else if(id!=next){switched=0;source.clear();}
         id=next;title=name;artist=by;
     }
     bool tick(ULONGLONG now,bool reduced){
         bool redraw=false;
         if(changed){
             redraw=true;
-            if(reduced||now-changed>=slide){changed=0;oldTitle.clear();oldLine.clear();}
+            if(reduced||now-changed>=duration()){changed=0;sourceSwap=false;oldTitle.clear();oldLine.clear();}
         }
         if(switched&&now-switched>=hold){
             redraw=true;
@@ -5468,7 +5516,7 @@ static HttpFetchResult HttpGetHttpsUtf8Ex(
 
     HttpFetchResult res = HttpFetchResult::NetworkUnavailable;
     if (pOpen && pConn && pReq && pSend && pRecv && pQryHdr && pRead && pClose) {
-        const wchar_t* agent=options.userAgent?options.userAgent:L"JunkiNotch/3.9.0-rc.3-pro.206 (Windhawk)";
+        const wchar_t* agent=options.userAgent?options.userAgent:L"JunkiNotch/3.9.0-rc.3-pro.207 (Windhawk)";
         HINTERNET_WH hSess = pOpen(agent, 4, nullptr, nullptr, 0);
         if (!hSess) hSess = pOpen(agent, 0, nullptr, nullptr, 0);
         if (hSess) {
@@ -11069,6 +11117,7 @@ struct JunkiNotchUiController {
     } noticeSwap;
     ComPtr<ID2D1BitmapBrush> artBrush;
     ComPtr<ID2D1BitmapBrush> outgoingArtBrush;
+    ComPtr<ID2D1BitmapBrush> sourceFlipOldBrush;
 
     // Cached Camera Bitmap & brush
     uint64_t cachedCamSeq = 0;
@@ -11126,6 +11175,7 @@ struct JunkiNotchUiController {
     uint64_t shownTrack=0, dragTrack=0,shownSource=0;
     ULONGLONG coverSwitch=0;
     MusicCaption caption;
+    MusicSourceMotion sourceMotion;
 
     BackdropProvider backdrop;
     HostCompositionUnderlay hostComp;
@@ -12077,6 +12127,7 @@ static void DestroyRenderSurface(JunkiNotchUiController& ui) {
     ui.surfaceDirty = true;
     ui.renderDirty = true;
     ui.outgoingArtBrush.Reset();
+    ui.sourceFlipOldBrush.Reset();ui.sourceMotion={};
     ui.artBrush.Reset();
     ui.artBitmap.Reset();
     ui.camBrush.Reset();
@@ -18876,42 +18927,65 @@ static D2D1_RECT_F MusicCoverPose(D2D1_RECT_F r,ULONGLONG elapsed){
     float dx=(r.right-r.left)*(6.f/62.f)*amount,dy=(r.bottom-r.top)*(2.f/62.f)*amount;
     return {r.left+dx,r.top+dy,r.right-dx,r.bottom-dy};
 }
-static void DrawRoundedAlbumArt(
-    JunkiNotchUiController& ui, const D2D1_RECT_F& rc, float radius, ID2D1Brush* fallbackSurface, ID2D1Brush* fallbackGlyph,float opacity=1.f,bool switching=false) {
-
-    const auto shape=D2D1::RoundedRect(rc,radius,radius);
+static void EnsureMusicArtBrush(JunkiNotchUiController& ui){
     if(ui.artBitmap&&!ui.artBrush){
         auto properties=D2D1::BitmapBrushProperties(D2D1_EXTEND_MODE_CLAMP,D2D1_EXTEND_MODE_CLAMP);
         ui.rt->CreateBitmapBrush(ui.artBitmap.Get(),properties,ui.artBrush.Put());
     }
-    auto draw=[&](ID2D1BitmapBrush* brush,float opacity){
+}
+static void DrawMusicArtFace(JunkiNotchUiController& ui,const D2D1_RECT_F& rc,float radius,
+    ID2D1BitmapBrush* brush,ID2D1Brush* fallbackSurface,ID2D1Brush* fallbackGlyph,float opacity=1.f){
+    const auto shape=D2D1::RoundedRect(rc,radius,radius);
+    if(brush){
         ComPtr<ID2D1Bitmap> image;
         brush->GetBitmap(image.Put());
-        if(!image)return;
-        auto size=image->GetSize();
-        if(size.width<=0||size.height<=0)return;
-        const float scale=std::max((rc.right-rc.left)/size.width,(rc.bottom-rc.top)/size.height);
-        const float x=(rc.left+rc.right-size.width*scale)*.5f;
-        const float y=(rc.top+rc.bottom-size.height*scale)*.5f;
-        brush->SetTransform(D2D1::Matrix3x2F::Scale(scale,scale)*D2D1::Matrix3x2F::Translation(x,y));
-        brush->SetOpacity(opacity);
-        ui.rt->FillRoundedRectangle(shape,brush);
-    };
+        if(image){
+            auto size=image->GetSize();
+            if(size.width>0&&size.height>0){
+                const float scale=std::max((rc.right-rc.left)/size.width,(rc.bottom-rc.top)/size.height);
+                const float x=(rc.left+rc.right-size.width*scale)*.5f;
+                const float y=(rc.top+rc.bottom-size.height*scale)*.5f;
+                brush->SetTransform(D2D1::Matrix3x2F::Scale(scale,scale)*D2D1::Matrix3x2F::Translation(x,y));
+                brush->SetOpacity(opacity);
+                ui.rt->FillRoundedRectangle(shape,brush);
+                return;
+            }
+        }
+    }
+    ui.rt->FillRoundedRectangle(shape,fallbackSurface);
+    DrawMusicGlyph(ui.rt.Get(),fallbackGlyph,(rc.left+rc.right)*.5f,(rc.top+rc.bottom)*.5f,(rc.bottom-rc.top)*.55f);
+}
+static void DrawRoundedAlbumArt(
+    JunkiNotchUiController& ui,const D2D1_RECT_F& rc,float radius,ID2D1Brush* fallbackSurface,
+    ID2D1Brush* fallbackGlyph,float opacity=1.f,bool switching=false){
+    EnsureMusicArtBrush(ui);
     if(switching&&ui.artBrush){
         const auto elapsed=GetTickCount64()-ui.coverSwitch;
-        draw(elapsed<kCoverOut&&ui.outgoingArtBrush?ui.outgoingArtBrush.Get():ui.artBrush.Get(),opacity);
+        DrawMusicArtFace(ui,rc,radius,elapsed<kCoverOut&&ui.outgoingArtBrush?ui.outgoingArtBrush.Get():ui.artBrush.Get(),
+                         fallbackSurface,fallbackGlyph,opacity);
         if(elapsed>=kCoverOut)ui.outgoingArtBrush.Reset();
     }else if(ui.artBrush){
         const float t=ui.artFadeBegan?std::min(float(GetTickCount64()-ui.artFadeBegan)/190.f,1.f):1.f;
         if(t<1.f){
-            if(ui.outgoingArtBrush)draw(ui.outgoingArtBrush.Get(),opacity);
-            else ui.rt->FillRoundedRectangle(shape,fallbackSurface);
+            if(ui.outgoingArtBrush)DrawMusicArtFace(ui,rc,radius,ui.outgoingArtBrush.Get(),fallbackSurface,fallbackGlyph,opacity);
+            else ui.rt->FillRoundedRectangle(D2D1::RoundedRect(rc,radius,radius),fallbackSurface);
         }else ui.outgoingArtBrush.Reset();
-        draw(ui.artBrush.Get(),opacity*t*t*(3.f-2.f*t));
-    }else{
-        ui.rt->FillRoundedRectangle(shape,fallbackSurface);
-        DrawMusicGlyph(ui.rt.Get(),fallbackGlyph,(rc.left+rc.right)*.5f,(rc.top+rc.bottom)*.5f,(rc.bottom-rc.top)*.55f);
-    }
+        DrawMusicArtFace(ui,rc,radius,ui.artBrush.Get(),fallbackSurface,fallbackGlyph,opacity*t*t*(3.f-2.f*t));
+    }else DrawMusicArtFace(ui,rc,radius,nullptr,fallbackSurface,fallbackGlyph,opacity);
+}
+static void DrawMusicSourceFlip(JunkiNotchUiController& ui,const D2D1_RECT_F& rc,float radius,
+    ID2D1Brush* fallbackSurface,ID2D1Brush* fallbackGlyph,ULONGLONG now){
+    EnsureMusicArtBrush(ui);
+    const float x=ui.sourceMotion.width(now);
+    const D2D1_POINT_2F center{(rc.left+rc.right)*.5f,(rc.top+rc.bottom)*.5f};
+    D2D1::Matrix3x2F previous;
+    ui.rt->GetTransform(&previous);
+    // Transform the entire sleeve (including the glyph on missing artwork),
+    // rather than cropping its bitmap into a narrow rectangle.
+    ui.rt->SetTransform(D2D1::Matrix3x2F::Scale(x,.94f+.06f*x,center)*previous);
+    DrawMusicArtFace(ui,rc,radius,ui.sourceMotion.outgoing(now)?ui.sourceFlipOldBrush.Get():ui.artBrush.Get(),
+                     fallbackSurface,fallbackGlyph);
+    ui.rt->SetTransform(previous);
 }
 
 // ============================================================================
@@ -29748,6 +29822,15 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
     }
     const bool expandedMusic=ui.expandedActivity==ActivityId::Media&&ui.mode==JunkiNotchVisualMode::Expanded&&
         !ui.panelPage&&!ui.pageStart&&!ui.mediaShowLyrics;
+    const auto sourceNow=GetTickCount64();
+    const bool wasOutgoing=ui.sourceMotion.outgoing(sourceNow);
+    const bool sourceChanged=ui.sourceMotion.observe(media.identity,media.trackGeneration,sourceNow,
+            expandedMusic&&media.active,IsReducedMotionActive(cfg));
+    if(sourceChanged){
+        // Preserve the face actually visible during rapid A->B->C presses.
+        if(!wasOutgoing)ui.sourceFlipOldBrush=ui.artBrush;
+        ui.coverSwitch=0;ui.artFadeBegan=0;
+    }else if(!ui.sourceMotion.outgoing(sourceNow))ui.sourceFlipOldBrush.Reset();
     if(!expandedMusic||!media.active||!cfg.artwork||IsReducedMotionActive(cfg))ui.coverSwitch=0;
     if(!preview&&expandedMusic&&media.active)
         ui.caption.set(media.identity,media.title,media.artist,media.appName,GetTickCount64(),IsReducedMotionActive(cfg));
@@ -29755,7 +29838,7 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
     if(!cfg.artwork){
         ui.artBitmap.Reset();
         ui.artBrush.Reset();
-        ui.outgoingArtBrush.Reset();
+        ui.outgoingArtBrush.Reset();ui.sourceFlipOldBrush.Reset();
         ui.cachedArtGen=-1;
         ui.artFadeBegan=0;
     }else if(!preview&&media.artGen!=ui.cachedArtGen){
@@ -29765,14 +29848,15 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
         ui.outgoingArtBrush.Reset();
         if(animate)ui.outgoingArtBrush=std::move(ui.artBrush);
         else ui.artBrush.Reset();
-        const bool swap=animate&&expandedMusic&&ui.shownSource&&media.identity&&
-            (ui.shownSource!=media.identity||ui.caption.changed)&&ui.outgoingArtBrush;
+        const bool sourceFlipping=ui.sourceMotion.flipping(sourceNow);
+        const bool swap=animate&&expandedMusic&&!sourceFlipping&&ui.shownSource&&media.identity&&
+            ui.caption.changed&&ui.outgoingArtBrush;
         ui.coverSwitch=swap?GetTickCount64():0;
-        ui.artFadeBegan=animate&&!swap?GetTickCount64():0;
+        ui.artFadeBegan=animate&&!swap&&!sourceFlipping?GetTickCount64():0;
     }
     if(IsReducedMotionActive(cfg)){
         ui.artFadeBegan=0;
-        ui.outgoingArtBrush.Reset();
+        ui.outgoingArtBrush.Reset();ui.sourceFlipOldBrush.Reset();
     }
 
     if (ui.mode == JunkiNotchVisualMode::Expanded &&
@@ -31203,8 +31287,11 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
                         const auto artRc=D2D1::RectF(bodyL+16.f-5.f*requestedPane,viewTop,bodyL+16.f-5.f*requestedPane+artSz,viewTop+artSz);
                         const float infoL=artRc.right+16.f;
                         if(!coverInMotion){
-                            const auto pose=ui.coverSwitch?MusicCoverPose(artRc,GetTickCount64()-ui.coverSwitch):artRc;
-                            DrawRoundedAlbumArt(ui,pose,12.f,brSub,brAcc,1.f,ui.coverSwitch!=0);
+                            if(ui.sourceMotion.flipping(sourceNow))DrawMusicSourceFlip(ui,artRc,12.f,brSub,brAcc,sourceNow);
+                            else{
+                                const auto pose=ui.coverSwitch?MusicCoverPose(artRc,GetTickCount64()-ui.coverSwitch):artRc;
+                                DrawRoundedAlbumArt(ui,pose,12.f,brSub,brAcc,1.f,ui.coverSwitch!=0);
+                            }
                         }
                         if(media.identity&&media.sessions.size()>1&&ContainsMusicSource(media.sessions,media.identity))
                             RegisterHit(ui,HitId::MediaSessionCycle,0,artRc,true);
@@ -31244,12 +31331,12 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
                                 body.rt->DrawTextW(value.data(),UINT32(value.size()),face,
                                     D2D1::RectF(infoL,y,infoRight,y+height),mc.brScratch.Get(),D2D1_DRAW_TEXT_OPTIONS_CLIP);
                             };
-                            const float out=std::max(0.f,1.f-age/164.f);
-                            const float enter=std::max(0.f,1.f-age/MusicCaption::slide);
+                            const float out=std::max(0.f,1.f-age/(cap.sourceSwap?520.f:164.f));
+                            const float enter=std::max(0.f,1.f-age/cap.duration());
                             const float travel=enter*enter;
                             const float artistAlpha=ui.highContrastActive?1.f:.49f;
                             if(out>0){
-                                const float lift=9.f*(1-out*out);
+                                const float lift=(cap.sourceSwap?12.f:9.f)*(1-out*out);
                                 line(cap.oldTitle,title,titleY-lift,20.f,out);
                                 line(cap.oldLine,meta,mid-lift,17.f,artistAlpha*out);
                             }
@@ -31384,10 +31471,14 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
                         const float pressure=MusicRailPressure(ctx,HitId::MediaSeekBar);
                         const float base=ui.mediaShowLyrics?LiquidDesign::kTrackHeight*.5f:2.f;
                         const float halfTrack=MusicRailHalfHeight(ui.musicSeekRail.value,pressure,base);
-                        DrawMusicRail(ctx,progL,progR,barY,float(ratio),ui.musicSeekRail.value,pressure,
+                        // Source switch only: timestamps, commands and lyric sync retain the real position.
+                        const bool immediate=ui.mediaShowLyrics||IsReducedMotionActive(cfg)||!media.hasTimeline||
+                            ui.activeDragId==HitId::MediaSeekBar||sourceNow<ui.previewUntil;
+                        const float paintedRatio=ui.sourceMotion.progress(float(ratio),sourceNow,immediate);
+                        DrawMusicRail(ctx,progL,progR,barY,paintedRatio,ui.musicSeekRail.value,pressure,
                                       ui.mediaShowLyrics?brFill:brText,base);
                         if (media.hasTimeline && media.canSeek) {
-                            const float fillX=progL+float((progR-progL)*ratio);
+                            const float fillX=progL+(progR-progL)*paintedRatio;
                             if(ui.mediaShowLyrics||ui.highContrastActive){
                                 const float radius=std::max(halfTrack,ui.mediaShowLyrics?4.2f:2.5f);
                                 ui.rt->FillEllipse(D2D1::Ellipse({fillX,barY},radius,radius),brText);
@@ -37606,6 +37697,11 @@ static void StepAllAnimations(JunkiNotchUiController& ui, bool forceRender = fal
         if(GetTickCount64()-ui.coverSwitch>=kCoverOut+kCoverIn)ui.coverSwitch=0;
         ui.renderDirty=true;
     }
+    const bool sourceFrame=ui.sourceMotion.tick(GetTickCount64());
+    if(sourceFrame){
+        ui.renderDirty=true;
+        if(!ui.sourceMotion.outgoing(GetTickCount64()))ui.sourceFlipOldBrush.Reset();
+    }
     const bool captionFrame=ui.caption.tick(GetTickCount64(),IsReducedMotionActive(cfg));
     if(captionFrame||clock.moving())ui.renderDirty=true;
     clock.step(dt,IsReducedMotionActive(cfg),cfg.motionStyle);
@@ -37968,7 +38064,7 @@ static void StepAllAnimations(JunkiNotchUiController& ui, bool forceRender = fal
         [](const Spring& lens){return !lens.IsSettled(.012f);});
     // Visible lyric transitions and active sweeps use the animation timer, not the backdrop timer.
     if (ui.morph.active() || ui.PageNeedsFrame() || lyricsAnimating || pendingSelection || clock.moving() || !controls.play.state.IsSettled(.002f) || !controls.timer.state.IsSettled(.002f) || !controls.mute.state.IsSettled(.002f) || !controls.mic.state.IsSettled(.002f) || !controls.pin.state.IsSettled(.002f) || !controls.focus.state.IsSettled(.002f) || ui.previewUntil || ui.bubbleGraceUntil || ui.rollingTitle || stillMoving || ui.flow.transitioning || ui.flow.quickOpen ||
-        foregroundTween || captionFrame || ui.caption.changed || ui.coverSwitch || (ui.artFadeBegan&&GetTickCount64()-ui.artFadeBegan<200)) cadence = 2;
+        foregroundTween || sourceFrame || captionFrame || ui.caption.changed || ui.coverSwitch || (ui.artFadeBegan&&GetTickCount64()-ui.artFadeBegan<200)) cadence = 2;
     else if(restingMotion&&ui.idleGreeting&&sinceHello<IdleGreeting::smileEnd+800)cadence=2;
     else if(waitingForEyes)cadence=1;
     else if(restingMotion&&rest&&!greeting&&cfg.eyesIdleSleepSec>0&&restMs>sleepDelay+2450)cadence=0;

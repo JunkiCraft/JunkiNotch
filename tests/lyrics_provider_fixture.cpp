@@ -310,6 +310,85 @@ int main(int argc,char** argv){
         expect("next-source click selects verified loaded player",g_pendingMediaCmd==MediaCommandType::SelectSession&&g_requestedSession==3&&WaitForSingleObject(g_mediaCmdEvent,0)==WAIT_OBJECT_0);
         CloseHandle(g_mediaCmdEvent);g_mediaCmdEvent=event;g_mediaState=before;g_pendingMediaCmd=prevCmd;g_requestedSession=prevRequested;g_selectionEpoch.store(prevEpoch);
     }
+    {
+        MusicSourceMotion f;
+        expect("first playback does not flip",!f.observe(1,11,1000,true,false)&&f.progress(.8f,1000,false)==.8f);
+        expect("same source song change stays immediate",!f.observe(1,12,1010,true,false)&&f.progress(.75f,1010,false)==.75f);
+        expect("next source begins at old cover width and prior fill",f.observe(2,13,1020,true,false)&&f.width(1020)==1.f&&f.progress(.1f,1020,false)==.75f);
+        const float a=f.width(1120),b=f.width(1220),c=f.width(1320);
+        expect("cover turns edge-on before displaying new face",a>b&&b>c&&c<.03f&&f.outgoing(1319)&&!f.outgoing(1320));
+        expect("new sleeve unfolds smoothly",f.width(1420)>c&&f.width(1620)>f.width(1420)&&f.width(1840)==1.f);
+        const float mid=f.progress(.1f,1520,false);
+        expect("source progress animates without overshoot",mid>.1f&&mid<.75f&&f.progress(.1f,2020,false)==.1f);
+        f.tick(2020);expect("source transition releases animation at endpoint",!f.began&&!f.smoothProgress);
+        f.observe(3,14,2100,true,false);const auto width=f.width(2230);
+        f.observe(4,15,2230,true,false);expect("rapid next source preserves visual width",std::abs(f.width(2230)-width)<.0001f);
+        expect("manual seek interrupts only progress easing",f.progress(.6f,2240,true)==.6f&&f.flipping(2240));
+        expect("reduced motion immediately restores width",!f.observe(5,16,2300,true,true)&&f.width(2300)==1.f&&f.progress(.2f,2300,true)==.2f);
+        f.observe(6,17,2400,true,false);f.observe(6,17,2500,false,false);
+        expect("closing player cancels source animation",!f.began&&f.source==0);
+        MusicCaption cap;cap.set(1,L"First",L"Artist",L"Player A",1000,false);
+        cap.set(1,L"Second",L"Artist",L"Player A",1100,false);expect("ordinary track caption duration unchanged",cap.duration()==MusicCaption::slide);
+        cap.set(2,L"Other",L"Artist 2",L"Player B",1200,false);
+        expect("source caption has longer separate transition",cap.sourceSwap&&cap.duration()==MusicCaption::sourceSlide&&cap.sourceAlpha(1300,false)==1.f);
+        expect("source label holds then fades to artist",cap.sourceAlpha(1200+MusicCaption::hold+130,false)>0.f&&cap.sourceAlpha(1200+MusicCaption::hold+MusicCaption::fade,false)==0.f);
+    }
+    {
+        auto render=std::make_unique<JunkiNotchUiController>();
+        HDC dc=CreateCompatibleDC(nullptr);void* bits=nullptr;BITMAPINFO bmi{};
+        bmi.bmiHeader={sizeof(BITMAPINFOHEADER),128,-96,1,32,BI_RGB,0,0,0,0,0};
+        HBITMAP dib=CreateDIBSection(dc,&bmi,DIB_RGB_COLORS,&bits,nullptr,0);
+        HGDIOBJ old=dc&&dib?SelectObject(dc,dib):nullptr;
+        bool ok=dc&&dib&&bits&&old&&old!=HGDI_ERROR;
+        if(ok)ok=SUCCEEDED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,render->d2dFactory.Put()));
+        const auto props=D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_SOFTWARE,
+            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96);
+        if(ok)ok=SUCCEEDED(render->d2dFactory->CreateDCRenderTarget(&props,render->rt.Put()));
+        RECT bounds{0,0,128,96};if(ok)ok=SUCCEEDED(render->rt->BindDC(dc,&bounds));
+        ComPtr<ID2D1SolidColorBrush> surface,glyph;ComPtr<ID2D1Bitmap> red,blue;
+        if(ok){
+            std::array<uint32_t,32*32> r{},b{};r.fill(0xffff0000u);b.fill(0xff0000ffu);
+            // Distinct bright edges prove transforming the whole image, not cropping
+            // the sides out as its visible width shrinks.
+            for(int y=0;y<32;y++){r[y*32]=r[y*32+1]=0xff00ff00u;b[y*32]=b[y*32+1]=0xff00ff00u;}
+            const auto bp=D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED));
+            ok=SUCCEEDED(render->rt->CreateBitmap({32,32},r.data(),128,bp,red.Put()))&&
+               SUCCEEDED(render->rt->CreateBitmap({32,32},b.data(),128,bp,blue.Put()))&&
+               SUCCEEDED(render->rt->CreateSolidColorBrush(D2D1::ColorF(.25f,.25f,.25f),surface.Put()))&&
+               SUCCEEDED(render->rt->CreateSolidColorBrush(D2D1::ColorF(1,1,1,1),glyph.Put()));
+        }
+        if(ok){
+            auto bp=D2D1::BitmapBrushProperties(D2D1_EXTEND_MODE_CLAMP,D2D1_EXTEND_MODE_CLAMP);
+            ok=SUCCEEDED(render->rt->CreateBitmapBrush(red.Get(),bp,render->sourceFlipOldBrush.Put()));
+            render->artBitmap=blue;render->sourceMotion.observe(1,11,990,true,false);render->sourceMotion.observe(2,12,1000,true,false);
+        }
+        struct Sample{int width=0,left=128,right=-1;uint32_t center=0;};
+        auto frame=[&](ULONGLONG now){
+            Sample sample;
+            render->rt->BeginDraw();render->rt->Clear(D2D1::ColorF(0,0,0,1));
+            DrawMusicSourceFlip(*render,{32,16,96,80},10.f,surface.Get(),glyph.Get(),now);
+            ok&=SUCCEEDED(render->rt->EndDraw());GdiFlush();
+            const auto* pixels=static_cast<const uint32_t*>(bits);
+            sample.center=pixels[48*128+63];
+            for(int x=0;x<128;x++)if(((pixels[48*128+x]&0xffu)>8u||((pixels[48*128+x]>>8)&0xffu)>8u||((pixels[48*128+x]>>16)&0xffu)>8u)){++sample.width;sample.left=std::min(sample.left,x);sample.right=std::max(sample.right,x);}
+            return sample;
+        };
+        if(ok){
+            const auto start=frame(1000),turning=frame(1200),edge=frame(1300),opening=frame(1500),end=frame(1820);
+            expect("rendered old sleeve compresses to edge, then new sleeve opens",
+                ok&&start.width>=62&&turning.width>edge.width&&edge.width<=6&&opening.width>edge.width&&end.width>=62);
+            expect("rendered flip keeps artwork center and displays correct face",
+                (start.center&0x00ff0000u)>0x00800000u&&(end.center&0xffu)>0x80u&&
+                std::abs(start.left+start.right-127)<=2&&std::abs(turning.left+turning.right-127)<=2&&
+                std::abs(opening.left+opening.right-127)<=2);
+            render->artBrush.Reset();render->artBitmap.Reset();
+            const auto fallback=frame(1820);
+            expect("missing destination artwork uses fallback without blank panel",ok&&fallback.width>=62);
+        }else expect("create actual source flip render surface",false);
+        render->sourceFlipOldBrush.Reset();render->artBrush.Reset();render->artBitmap.Reset();render->rt.Reset();
+        if(old&&old!=HGDI_ERROR)SelectObject(dc,old);
+        if(dib)DeleteObject(dib);if(dc)DeleteDC(dc);
+    }
     if(argc==2&&std::string(argv[1])=="--sessions"){
         winrt::init_apartment(winrt::apartment_type::multi_threaded);
         auto stop=CreateEventW(nullptr,TRUE,FALSE,nullptr);

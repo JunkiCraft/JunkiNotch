@@ -1,0 +1,48 @@
+#include "../junkinotch.wh.cpp"
+#include <cassert>
+#include <cstdio>
+int main(){
+    SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    winrt::init_apartment(winrt::apartment_type::single_threaded);
+    auto owner=std::make_unique<JunkiNotchUiController>();
+    auto& u=*owner;u.studioSample=true;u.studioRasterScale=1;
+    g_rtState=u.runtimeState=std::make_shared<ModRuntimeState>();
+    g_settings=ModSettings{};
+    using namespace GearSettings;
+    view=std::make_unique<View>();auto& v=*view;v.owner=&u;v.page=4;v.focusIndex=1;
+    WNDCLASSW wc{};wc.lpfnWndProc=GearSettings::proc;wc.hInstance=GetModuleHandleW(nullptr);wc.lpszClassName=L"JunkiLyricsSourceQA";
+    assert(RegisterClassW(&wc));
+    HWND h=CreateWindowExW(0,wc.lpszClassName,L"QA",WS_POPUP,0,0,654,584,nullptr,nullptr,wc.hInstance,nullptr);assert(h);
+    const std::array keys{L"lyrics.onlineAuto",L"lyrics.betterLyrics",L"lyrics.unison",L"lyrics.lrcRed",L"lyrics.qq",L"lyrics.lrclib",L"lyrics.kugou",L"lyrics.megalobiz"};
+    for(auto k:keys)StudioData::current[k]=L"1";
+    int failures=0;
+    for(float scale:{1.f,1.25f,1.5f}){
+        v.dpi=scale;SetWindowPos(h,nullptr,0,0,v.px(654),v.px(584),SWP_NOZORDER|SWP_NOACTIVATE);
+        for(auto lang:{UiLang::En,UiLang::Vi}){
+            g_settings.resolvedLang=lang;v.go(4);v.draw();
+            auto i=std::find_if(v.targets.begin(),v.targets.end(),[](const auto& x){return x.key==L"detail"&&x.value==L"16";});
+            if(i==v.targets.end()){++failures;continue;}const auto target=*i;v.apply(target);Sleep(350);v.draw();
+            bool ok=v.detail==16;
+            for(const auto* key:keys){
+                auto row=std::find_if(v.targets.begin(),v.targets.end(),[&](const auto& target){return target.key==key;});
+                if(row==v.targets.end()){ok=false;continue;}
+                const RECT r=row->r;
+                const auto index=v.find({(r.left+r.right)/2,(r.top+r.bottom)/2});
+                ok&=r.left>=0&&r.right<=v.px(654)&&r.top>=0&&r.bottom<=v.px(584)&&index>=0&&v.targets[index].key==key;
+            }
+            if(scale==1.f&&lang==UiLang::Vi){
+                HBITMAP bmp=(HBITMAP)GetCurrentObject(v.frame.dc,OBJ_BITMAP);BITMAP bm{};GetObjectW(bmp,sizeof bm,&bm);GdiFlush();
+                BITMAPINFO bi{};bi.bmiHeader={40,bm.bmWidth,-bm.bmHeight,1,32,BI_RGB,0,0,0,0,0};
+                std::vector<BYTE> buf(4*bm.bmWidth*bm.bmHeight);
+                if(GetDIBits(v.frame.dc,bmp,0,bm.bmHeight,buf.data(),&bi,DIB_RGB_COLORS)){
+                    BITMAPFILEHEADER fh{0x4d42,DWORD(54+buf.size()),0,0,54};
+                    auto f=fopen("lyrics-source-fixture.bmp","wb");
+                    if(f){fwrite(&fh,14,1,f);fwrite(&bi.bmiHeader,40,1,f);fwrite(buf.data(),buf.size(),1,f);fclose(f);}
+                }
+            }
+            v.back();ok&=v.page==4&&v.detail==0;
+            printf("%s Lyrics Source layout %d%% %s\n",ok?"PASS":"FAIL",int(scale*100),lang==UiLang::Vi?"VI":"EN");failures+=!ok;
+        }
+    }
+    DestroyWindow(h);view.reset();return failures?1:0;
+}

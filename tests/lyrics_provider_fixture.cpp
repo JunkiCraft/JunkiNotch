@@ -48,8 +48,8 @@ int main(int argc,char** argv){
             if(status==LyricsStatus::Unsynced)d.plainLines.push_back(L"test");
             return d;
         };
-        LyricsRequest autoReq{};autoReq.allowOnline=true;autoReq.better=true;autoReq.lrcRed=true;autoReq.megalobiz=true;
-        std::vector<P> calls;std::vector<P> order{P::Better,P::Lrclib,P::Red,P::QQ,P::Kugou,P::Mega};
+        LyricsRequest autoReq{};autoReq.allowOnline=true;autoReq.better=true;autoReq.unison=true;autoReq.qq=true;autoReq.kugou=true;autoReq.lrcRed=true;autoReq.megalobiz=true;
+        std::vector<P> calls;std::vector<P> order{P::Better,P::Unison,P::Red,P::QQ,P::Lrclib,P::Kugou,P::Mega};
         LyricsTrackData best;
         bool cool=false,transient=false,alive=true;int publishes=0;
         auto live=[&]{return alive;};
@@ -66,22 +66,22 @@ int main(int argc,char** argv){
         calls.clear();best={};publishes=0;transient=false;cool=false;
         auto wordFetch=[&](P p){calls.push_back(p);LyricsProviderResponse r;if(p==P::Red)r.data=make(LyricsStatus::Synced,true);return r;};
         RunAutomaticLyrics(autoReq,best,cool,wordFetch,live,pub,transient);
-        expect("stops once verified word timing found",calls==std::vector<P>{P::Better,P::Lrclib,P::Red}&&LyricQuality(best)==5);
+        expect("stops once verified word timing found",calls==std::vector<P>{P::Better,P::Unison,P::Red}&&LyricQuality(best)==5);
         calls.clear();best={};transient=false;cool=false;
         auto rateFetch=[&](P p){calls.push_back(p);LyricsProviderResponse r;if(p==P::Better){r.backoffBetter=true;r.transient=true;r.data=make(LyricsStatus::RateLimited);}if(p==P::Mega)r.data=make(LyricsStatus::Synced);return r;};
         RunAutomaticLyrics(autoReq,best,cool,rateFetch,live,pub,transient);
-        expect("rate-limited host skipped; independent sources still tried",calls==std::vector<P>{P::Better,P::Lrclib,P::Red,P::Mega}&&cool&&LyricQuality(best)==4);
-        calls.clear();best={};cool=false;transient=false;autoReq.better=false;autoReq.lrcRed=false;autoReq.megalobiz=false;
+        expect("rate-limited host skipped; independent sources still tried",calls==std::vector<P>{P::Better,P::Unison,P::Red,P::Lrclib,P::Mega}&&cool&&LyricQuality(best)==4);
+        calls.clear();best={};cool=false;transient=false;autoReq.better=false;autoReq.unison=false;autoReq.qq=false;autoReq.kugou=false;autoReq.lrcRed=false;autoReq.megalobiz=false;
         RunAutomaticLyrics(autoReq,best,cool,fetch,live,pub,transient);
         expect("disabled sources never contacted",calls==std::vector<P>{P::Lrclib});
         autoReq.allowOnline=false;calls.clear();best={};RunAutomaticLyrics(autoReq,best,cool,fetch,live,pub,transient);
         expect("offline automatic sends no requests",calls.empty());
-        autoReq.allowOnline=true;autoReq.better=true;autoReq.lrcRed=true;autoReq.megalobiz=true;calls.clear();best={};cool=false;publishes=0;
+        autoReq.allowOnline=true;autoReq.better=true;autoReq.unison=true;autoReq.qq=true;autoReq.kugou=true;autoReq.lrcRed=true;autoReq.megalobiz=true;calls.clear();best={};cool=false;publishes=0;
         auto cancelled=[&](P p){calls.push_back(p);alive=false;LyricsProviderResponse r;r.data=make(LyricsStatus::Synced,true);return r;};
         expect("song change prevents old result publishing",!RunAutomaticLyrics(autoReq,best,cool,cancelled,live,pub,transient)&&calls.size()==1&&publishes==0&&LyricQuality(best)==0);
         alive=true;calls.clear();best=make(LyricsStatus::Synced);cool=false;publishes=0;
         RunAutomaticLyrics(autoReq,best,cool,fetch,live,pub,transient);
-        expect("existing synced line never displaced by error or tentative",calls==std::vector<P>{P::Better,P::Red,P::QQ}&&LyricQuality(best)==4&&publishes==0);
+        expect("existing synced line never displaced by error or tentative",calls==std::vector<P>{P::Better,P::Unison,P::Red,P::QQ}&&LyricQuality(best)==4&&publishes==0);
         calls.clear();best={};cool=false;publishes=0;
         auto tentative=[&](P p){calls.push_back(p);LyricsProviderResponse a;if(p==P::QQ)a.data=make(LyricsStatus::PossibleMatch);return a;};
         expect("uncertain QQ survives only as manual candidate",!RunAutomaticLyrics(autoReq,best,cool,tentative,live,pub,transient)&&calls==order&&LyricQuality(best)==2&&publishes==0);
@@ -90,12 +90,41 @@ int main(int argc,char** argv){
         expect("confirmed instrumental stops lookup",RunAutomaticLyrics(autoReq,best,cool,instr,live,pub,transient)&&calls.size()==1&&best.status==LyricsStatus::Instrumental);
     }
 
+
+    {
+        LyricsRequest u;u.title=L"Synthetic Song";u.artist=L"Synthetic Artist";u.album=L"Synthetic Album";u.trackKey=L"unison-fixture";u.durationSec=100;u.allowOnline=true;u.unison=true;
+        auto envelope=[&](std::string format,std::string lyrics,std::string artist="Synthetic Artist",std::string video="ABCDEFGHIJK",std::string contributor=std::string(64,'a')){
+            return "{\"success\":true,\"data\":{\"song\":\"Synthetic Song\",\"artist\":\""+artist+
+                "\",\"album\":\"Synthetic Album\",\"videoId\":\""+video+"\",\"format\":\""+format+
+                "\",\"lyrics\":\""+lyrics+"\",\"submitter\":{\"keyId\":\""+contributor+"\",\"displayName\":\"Synthetic curator\"}}}";
+        };
+        LyricsTrackData d;
+        expect("Unison verified plain and both credit links",ParseUnisonLyrics(envelope("plain","synthetic first\\nsynthetic second"),u,d)&&d.status==LyricsStatus::Unsynced&&d.sourceUrl==L"https://unison.betterlyrics.org/song/ABCDEFGHIJK"&&!d.sourceCreditName.empty()&&d.sourceCreditUrl.starts_with(L"https://unison.betterlyrics.org/curator/"));
+        expect("Unison line LRC",ParseUnisonLyrics(envelope("lrc","[00:10.00]test first\\n[01:20.00]test last"),u,d)&&d.status==LyricsStatus::Synced&&LyricQuality(d)==4);
+        expect("Unison rejects other artist",!ParseUnisonLyrics(envelope("plain","synthetic", "Other Artist"),u,d));
+        expect("Unison rejects unsafe video id",!ParseUnisonLyrics(envelope("plain","synthetic","Synthetic Artist","../bad"),u,d));
+        expect("Unison rejects invalid contributor id",!ParseUnisonLyrics(envelope("plain","synthetic","Synthetic Artist","ABCDEFGHIJK","not-a-key"),u,d));
+        expect("Unison rejects missing approval envelope",!ParseUnisonLyrics(R"({"success":false})",u,d));
+        const std::string ttml=R"xml(<tt xmlns="http://www.w3.org/ns/ttml"><body><div><p begin="00:10.000" end="00:20.000">Synthetic line <span>one</span></p><p begin="01:20.000" end="01:25.000">Synthetic line two</p></div></body></tt>)xml";
+        auto line=ParseProviderTtml(ttml,u);
+        expect("line-only TTML preserves lines without inventing word stamps",ValidLineTimeline(line,u)&&line.lines.size()==2&&!line.lines[0].hasWordTimes&&LyricQuality(line)==4);
+        expect("TTML rejects DTD",ParseLineTtml(R"xml(<!DOCTYPE tt SYSTEM 'file:///private'><tt><body><p begin='1s' end='2s'>test</p></body></tt>)xml",u.trackKey).lines.empty());
+        bool transient=false;u.allowOnline=false;expect("Unison disabled offline",!TryUnisonLyrics(u,d,nullptr,0,transient));
+        LyricsRequest mask{};mask.allowOnline=true;mask.lrclib=false;mask.unison=true;mask.qq=true;
+        expect("independent source flags in cache identity",LyricsProviderMask(mask)==72u);
+        expect("no LRCLIB request if disabled",!ProviderEligible(LyricProvider::Lrclib,mask,0,false)&&ProviderEligible(LyricProvider::QQ,mask,0,false));
+    }
+
     if(argc==2&&std::string(argv[1])=="--live"){
     req.title=L"E85";req.artist=L"Don Toliver";req.album=L"OCTANE";req.durationSec=153;
     bool red=TryAdditionalLyrics(req,true,data,nullptr,0);std::printf("LIVE lrc.red %s (lines=%zu, no contents logged)\n",red?"PASS":"UNVERIFIED",red?data.lines.size():0);
     req.title=L"Bohemian Rhapsody";req.artist=L"Queen";req.album=L"A Night at the Opera";req.durationSec=355;
     bool mega=TryAdditionalLyrics(req,false,data,nullptr,0);std::printf("LIVE Megalobiz %s (lines=%zu, no contents logged)\n",mega?"PASS":"UNVERIFIED",mega?data.lines.size():0);
-    failures+=!red;failures+=!mega;
+    LyricsRequest unison{};unison.trackKey=L"unison-live";unison.title=L"Explorer";unison.artist=L"Justice, Connan Mockasin";unison.album=L"Hyperdrama";unison.durationSec=249;unison.allowOnline=true;unison.unison=true;
+    bool transient=false;LyricsTrackData uni;
+    const bool unisonOk=TryUnisonLyrics(unison,uni,nullptr,0,transient);
+    std::printf("LIVE Unison %s (lines=%zu, credit=%s)\n",unisonOk?"PASS":"UNVERIFIED",unisonOk?uni.lines.size():0,unisonOk&&!uni.sourceCreditUrl.empty()?"yes":"no");
+    failures+=!red;failures+=!mega;failures+=!unisonOk;
     }
     CoUninitialize();
     return failures?1:0;

@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.191
+// @version         3.9.0-rc.3-pro.192
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -13,7 +13,7 @@
 
 // ==WindhawkModReadme==
 /*
-# JunkiNotch 3.9.0-rc.3-pro.191
+# JunkiNotch 3.9.0-rc.3-pro.192
 
 Mod C++23 cho Explorer trên Windows 11 x64. Nhấn Ctrl+Alt+S để mở Settings. Tìm phím tắt trong Giới thiệu, Gemini trong Trợ lý và Google Calendar trong Việc cần làm → Lịch và công việc. Settings lưu tùy chỉnh trong kho dữ liệu của mod. Khi giá trị gốc trong Windhawk thay đổi, thiết lập mới được ưu tiên.
 
@@ -944,6 +944,7 @@ constexpr UINT_PTR kTimerHideNativeOsd     = 4;
 constexpr UINT_PTR kTimerScreenshotStepId  = 5;
 constexpr UINT_PTR kTimerScreenshotRestId  = 6;
 constexpr UINT_PTR kTimerTooltipId         = 7;
+constexpr UINT_PTR kTimerGlassRefreshId = 192;
 constexpr UINT_PTR kTimerAppBurstId        = 168;
 
 constexpr int kCanvasPaddingX = 64;
@@ -6035,8 +6036,8 @@ static HttpFetchResult HttpGetHttpsUtf8Ex(
 
     HttpFetchResult res = HttpFetchResult::NetworkUnavailable;
     if (pOpen && pConn && pReq && pSend && pRecv && pQryHdr && pRead && pClose) {
-        HINTERNET_WH hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.191 (Windhawk)", 4, nullptr, nullptr, 0);
-        if (!hSess) hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.191 (Windhawk)", 0, nullptr, nullptr, 0);
+        HINTERNET_WH hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.192 (Windhawk)", 4, nullptr, nullptr, 0);
+        if (!hSess) hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.192 (Windhawk)", 0, nullptr, nullptr, 0);
         if (hSess) {
             if(pTimeouts){
                 const int t=options.lookupTimeout;
@@ -10223,6 +10224,7 @@ static const std::wstring& SettingsVersionLabel() {
 }
 
 struct HostCompositionUnderlay {
+    bool refreshGlass = false;
     bool glassRequested = false;
     HWND underlayHwnd = nullptr;
     PDISPATCHERQUEUECONTROLLER dqc = nullptr;
@@ -19072,6 +19074,7 @@ static void DestroyHostCompositionUnderlay(JunkiNotchUiController& ui) {
     hc.clipGeoKey = 0;
     hc.appliedSigma = -1.0f;
     hc.appliedSaturation = -1.0f;
+    hc.refreshGlass = false;
     hc.glassRequested = false;
     hc.mirroredHwnd = nullptr;
     hc.mirroredRgnSerial = 0;
@@ -19198,12 +19201,13 @@ static bool EnsureHostCompositionUnderlay(
                 hc.bgVisual.Size({static_cast<float>(ui.canvasPxW), static_cast<float>(ui.canvasPxH)});
                 hc.root.Children().InsertAtTop(hc.bgVisual);
 
-                hc.hostBrush = hc.compositor.CreateHostBackdropBrush();
                 if (glass) {
                     // One compositor-owned backdrop for the entire silhouette.
                     // Keep the edge antialiasing in the geometric clip, not in HWND tiles.
-                    hc.bgVisual.Brush(hc.hostBrush);
+                    // Bind after the host is visible and positioned on its actual monitor.
+                    hc.refreshGlass = true;
                 } else {
+                    hc.hostBrush = hc.compositor.CreateHostBackdropBrush();
                     auto blurEff = winrt::make_self<JunkiNotchBlurEffectDef>();
                     blurEff->stdDev = 3.0f;
                     blurEff->source = wuc::CompositionEffectSourceParameter(L"backdrop");
@@ -19243,6 +19247,7 @@ static bool EnsureHostCompositionUnderlay(
                 return false;
             }
             hc.ready = true;
+            if (glass) SetTimer(ui.hwnd, kTimerGlassRefreshId, 1800, nullptr);
             hc.unavailable = false;
         } catch (...) {
             hc.unavailable = true;
@@ -19253,7 +19258,7 @@ static bool EnsureHostCompositionUnderlay(
     }
 
     if (!IsActiveRuntime(ui.runtimeState) || !hc.ready || hc.unavailable ||
-        !hc.underlayHwnd || !hc.compositor || !hc.hostBrush || (!glass && !hc.blurBrush)) {
+        !hc.underlayHwnd || !hc.compositor || (!glass && (!hc.hostBrush || !hc.blurBrush))) {
         return false;
     }
 
@@ -19331,6 +19336,17 @@ static bool EnsureHostCompositionUnderlay(
             hc.mirroredRgnSerial = 0;
         }
         MirrorInputRegionToUnderlay(ui);
+        // A host brush may stay black across shell startup or a display change
+        // even when it is still a valid object. Keep the clip, target and queue.
+        if (glass && hc.refreshGlass) {
+            BOOL enable = TRUE;
+            winrt::check_hresult(DwmSetWindowAttribute(hc.underlayHwnd,
+                DWMWA_USE_HOSTBACKDROPBRUSH, &enable, sizeof(enable)));
+            auto next = hc.compositor.CreateHostBackdropBrush();
+            hc.bgVisual.Brush(next);
+            hc.hostBrush = next;
+            hc.refreshGlass = false;
+        }
         return true;
     } catch (...) {
         hc.unavailable = true;
@@ -38806,6 +38822,14 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
             return 1;
 
         case WM_TIMER:
+            if (wParam == kTimerGlassRefreshId) {
+                KillTimer(hwnd, kTimerGlassRefreshId);
+                if (ui->hostComp.glassRequested) {
+                    ui->hostComp.refreshGlass = true;
+                    if (ui->hostComp.visible) RenderJunkiNotch(*ui, true);
+                }
+                return 0;
+            }
             if(wParam==kTimerAppBurstId){
                 KillTimer(hwnd,kTimerAppBurstId);
                 auto& burst=ui->appBurst;
@@ -39751,6 +39775,7 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
                 ui->renderDirty = true;
                 StepAllAnimations(*ui, true);
             } else if (wParam == WTS_SESSION_UNLOCK) {
+                if (ui->hostComp.glassRequested) SetTimer(hwnd, kTimerGlassRefreshId, 400, nullptr);
                 ui->workstationLocked = false;
                 ui->cameraUserStarted = false; // Never auto-resume camera on unlock
                 SyncCapturePolicyForUi(*ui, cfg);
@@ -39817,9 +39842,11 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
             return 0;
         }
 
+        case WM_DWMCOMPOSITIONCHANGED:
         case WM_SETTINGCHANGE:
         case WM_SYSCOLORCHANGE:
         case WM_THEMECHANGED: {
+            if (ui->hostComp.glassRequested) SetTimer(hwnd, kTimerGlassRefreshId, 400, nullptr);
             ui->systemPrefsDirty = true;
             InvalidateMaterialCaches(*ui, true);
             RenderJunkiNotch(*ui, true);
@@ -40015,6 +40042,7 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
 
         case WM_POWERBROADCAST:
             if (wParam == PBT_APMRESUMEAUTOMATIC || wParam == PBT_APMRESUMESUSPEND) {
+                if (ui->hostComp.glassRequested) SetTimer(hwnd, kTimerGlassRefreshId, 400, nullptr);
                 ModSettings cfg = GetSettingsCopy();
                 if (ui->timerRunning) {
                     // Use monotonic GetTickCount64() elapsed time across suspend (immune to system UTC clock jumps);
@@ -40252,6 +40280,7 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
 
         case WM_DISPLAYCHANGE:
         case WM_DPICHANGED: {
+            if (ui->hostComp.glassRequested) SetTimer(hwnd, kTimerGlassRefreshId, 400, nullptr);
             HideInteractiveInputWindow(*ui);
             ui->hits.clear(); ui->lastGeom={};
             ui->inputFrame=0;ui->mouseInside=false;ui->bubbleGraceUntil=0;
@@ -40278,6 +40307,7 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
         case WM_DESTROY:
             if(RegionText::overlay)DestroyWindow(RegionText::overlay);
             DestroyDesktopWidget();
+            KillTimer(hwnd, kTimerGlassRefreshId);
             DestroyHostCompositionUnderlay(*ui);
             DestroyWindowCaptureProvider(*ui);
             KillTimer(hwnd, kTimerHoverExpandId);

@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.192
+// @version         3.9.0-rc.3-pro.193
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -13,9 +13,9 @@
 
 // ==WindhawkModReadme==
 /*
-# JunkiNotch 3.9.0-rc.3-pro.192
+# JunkiNotch 3.9.0-rc.3-pro.193
 
-Mod C++23 cho Explorer trên Windows 11 x64. Nhấn Ctrl+Alt+S để mở Settings. Tìm phím tắt trong Giới thiệu, Gemini trong Trợ lý và Google Calendar trong Việc cần làm → Lịch và công việc. Settings lưu tùy chỉnh trong kho dữ liệu của mod. Khi giá trị gốc trong Windhawk thay đổi, thiết lập mới được ưu tiên.
+Mod C++23 cho Explorer trên Windows 11 x64. Nhấn Ctrl+Alt+S để mở Settings. Tìm phím tắt trong Giới thiệu, Gemini trong Trợ lý và Google Calendar trong Việc cần làm → Lịch và công việc. Settings lưu tùy chỉnh trong kho dữ liệu của mod. Mọi tùy chỉnh của mod nằm trong menu bánh răng. Cấu hình cũ vẫn được đọc khi nâng cấp.
 
 - Rê vào dãy chấm ở đáy bảng để hiện Music, Pomodoro, Water, Shelf, To-do, Prayer, Today và Widgets. Lăn trên dock hoặc vùng trống để chuyển trang. Bánh răng mở Settings. Ask và Translate nằm trong Widgets khi bật Assistant. Prayer dùng giờ máy với Weather hoặc múi giờ của thành phố Indonesia. Chọn phương pháp tính và chỉnh riêng từng giờ trong Settings → Prayer. Mặc định là MWL. Giờ hiển thị là ước tính. Dùng ‹ › dưới mỗi thẻ để chọn một trong chín widget. Bấm thẻ để mở trang. Today hiển thị thông báo trong ngày, lịch tuần và việc chưa hoàn tất.
 - Lớp mờ Glass phủ cả hai góc dưới để chữ phía sau không lọt qua mép cong. Settings và About hiển thị phiên bản do Windhawk cung cấp. Thanh thu gọn giữ nguyên lớp kính.
@@ -90,631 +90,6 @@ Mod C++23 cho Explorer trên Windows 11 x64. Nhấn Ctrl+Alt+S để mở Settin
 Dữ liệu thời tiết từ Open-Meteo (CC BY 4.0), địa danh từ GeoNames. Nội dung hiển thị có thể xuất hiện trong ảnh chụp màn hình.
 */
 // ==/WindhawkModReadme==
-
-// ==WindhawkModSettings==
-/*
-- general:
-  - language: auto
-    $name: Interface language / Ngôn ngữ giao diện
-    $options:
-      - auto: Auto (System UI language)
-      - en: English
-      - vi: Tiếng Việt
-  - monitorIndex: 0
-    $name: Target monitor index (0 = Primary) / Màn hình hiển thị (0 = Chính)
-    $description: 0 uses the primary monitor; 1, 2, ... selects a specific display.
-  - confirmLock: false
-    $name: Require second click to lock workstation / Xác nhận 2 lần khi khóa máy
-  - showToolbars: true
-    $name: Enable Control Center & activity back navigation / Bật điều hướng Điều khiển
-  $name: General
-- appearance:
-  - islandStyle: notch
-    $name: JunkiNotch geometry style
-    $options:
-      - notch: JunkiNotch (flush top edge)
-      - pill: Floating Pill
-  - themeAppearance: dark
-    $name: Appearance tone
-    $options:
-      - dark: Dark
-      - light: Light
-      - auto: Auto (Windows / backdrop luminance with hysteresis)
-  - idleBehavior: notch
-    $name: Idle presentation
-    $options:
-      - notch: Clean idle Notch / Pill
-      - minimal: Minimal clock & battery
-      - autohide: Autohide 4px edge lip
-  - accentColor: "#0A84FF"
-    $name: Accent color (HEX #RRGGBB)
-  - reducedMotion: auto
-    $name: Reduced motion preference / Giảm chuyển động
-    $options:
-      - auto: Auto (Follow Windows setting)
-      - on: Always On
-      - off: Always Off
-  $name: Appearance
-- materials:
-  - theme: liquid_glass
-    $name: Material surface theme / Chất liệu bề mặt
-    $options:
-      - liquid_glass: Liquid Glass
-      - acrylic: Acrylic
-      - mica: Mica
-      - solid: Solid
-  - blurStrength: 100
-    $name: Blur intensity / Cường độ làm mờ (%, 40-200)
-  - liveBackdrop: true
-    $name: Enable dynamic translucent backdrop / Bật nền xuyên thấu động (Acrylic & Liquid Glass)
-    $description: Keeps real-time desktop content behind Acrylic and Liquid Glass using natural desktop composition.
-  - islandOpacity: 100
-    $name: Surface opacity / Độ đục bề mặt (%, 75-100)
-  $name: Materials / Chất liệu
-- geometry:
-  - sizingMode: auto
-    $name: Expanded sizing mode
-    $options:
-      - auto: Automatic (content-adaptive per module)
-      - fixed: Fixed (use expandedWidth & expandedHeight)
-  - compactWidth: 204
-    $name: Compact width (DIP, 140-340)
-  - compactHeight: 34
-    $name: Compact height (DIP, 26-48)
-  - expandedWidth: 496
-    $name: Expanded width (DIP, 420-640)
-  - expandedHeight: 202
-    $name: Expanded height (DIP, 170-260)
-  - topOffset: 0
-    $name: Top offset (DIP, 0-40; Pill min 8)
-  $name: Geometry
-- animation:
-  - reducedMotion: false
-    $name: Reduced motion (also respects Windows reduced-motion setting)
-  - crossfadeMs: 140
-    $name: Activity crossfade duration (ms, 60-300)
-  $name: Animation & Motion
-- interaction:
-
-  - collapseDelayMs: 380
-    $name: Collapse delay after leave / Độ trễ thu gọn sau khi rời chuột (ms, 100-1200)
-  - hideInFullscreen: true
-    $name: Hide automatically in fullscreen apps / Tự ẩn khi toàn màn hình
-  - controlCenterFavorites: "media,timer,shelf,launcher,windows,audio,sysmon,webcam"
-    $name: Control Center favorite modules / Mô-đun yêu thích (comma-separated)
-    $description: "Tokens: media, timer, shelf, clipboard, launcher, windows, audio, bluetooth, network, history, profiles, sysmon, webcam, calendar, downloads, companion."
-  $name: Interaction & Control Center
-- navigation:
-  - enabled: true
-    $name: Enable vertical activity scroll / Bật cuộn dọc giữa các hoạt động
-    $description: Off restores v3.8.3 click navigation. Wheel outside the JunkiNotch is never captured.
-  - compactScroll: true
-    $name: Scroll switches compact activities / Cuộn đổi hoạt động khi thu gọn
-  - expandedScroll: true
-    $name: Scroll switches expanded activities / Cuộn đổi hoạt động khi mở rộng
-  - reverseScroll: false
-    $name: Reverse scroll direction / Đảo chiều cuộn
-  - loopActivities: true
-    $name: Loop the activity list / Lặp danh sách
-  - skipInactive: false
-    $name: Skip inactive activities / Bỏ qua hoạt động đang trống
-  - rememberLastActivity: true
-    $name: Remember last activity / Nhớ hoạt động vừa chọn
-  - showIndicators: true
-    $name: Show activity position ticks / Hiện vạch vị trí
-  - indicatorsAutoHide: true
-    $name: Fade indicators when idle / Làm mờ vạch khi không tương tác
-  - transitionStyle: morph
-    $name: Activity transition / Kiểu chuyển hoạt động
-    $options:
-      - morph: Vertical morph
-      - slide: Vertical slide
-      - fade: Fade
-      - instant: Instant
-  - transitionDurationMs: 220
-    $name: Transition duration (ms, 120-350)
-  - scrollSensitivity: normal
-    $name: Scroll sensitivity / Độ nhạy cuộn
-    $options:
-      - low: Low
-      - normal: Normal
-      - high: High
-  - indicatorVisibility: hover
-    $name: Indicator visibility / Độ hiện vạch
-    $options:
-      - hover: On hover and while navigating
-      - always: Always
-      - navigating: Only while navigating
-      - hidden: Hidden
-  - quickSwitcherEnabled: true
-    $name: Quick activity switcher / Trình chuyển nhanh
-  - quickSwitcherModifier: alt
-    $name: Quick switcher modifier / Phím giữ khi cuộn danh sách
-    $options:
-      - alt: Alt
-      - shift: Shift
-      - ctrl: Ctrl
-  - activityOrder: "media,control_center,timer,shelf,clipboard,sysmon,calendar,downloads,companion"
-    $name: Activity order / Thứ tự hoạt động
-    $description: "Tokens: media, control_center, timer, shelf, clipboard, sysmon, calendar, downloads, companion, audio, mic, network, bluetooth, webcam, launcher, windows, history, profiles."
-  - hiddenActivities: ""
-    $name: Hidden activities / Hoạt động ẩn khỏi cuộn
-  - selectionMode: smart_auto
-    $name: Activity selection / Cách giữ hoạt động
-    $description: Manual keeps your choice. Smart Auto returns to live priorities after you stop interacting. Follow stays with one activity while it is live.
-    $options:
-      - manual: Manual
-      - smart_auto: Smart Auto
-      - follow: Follow activity
-  - autoResumeSec: 12
-    $name: Smart Auto resume delay (seconds, 3-120)
-  - followActivity: media
-    $name: Follow activity token / Hoạt động được theo
-    $description: Used when selection mode is Follow. Same tokens as activity order.
-  $name: Flow Navigation / Điều hướng hoạt động
-- workspace:
-  - enabled: false
-    $name: Workspace Home / Trang không gian làm việc
-    $description: Optional home that links existing activities. Control Center stays available.
-  - cards: "media,lyrics,timer,weather,shelf,clipboard,notes,textlab,control_center"
-    $name: Home cards in priority order / Thứ tự thẻ
-    $description: The first four available entries appear on Home. Remove a token to hide its card.
-  - dockEnabled: true
-    $name: Activity dock on expanded pages / Thanh hoạt động khi mở rộng
-  - dockStyle: adaptive
-    $name: Activity dock style (uses Flow order)
-    $options:
-    - adaptive: Adaptive
-    - minimal: Minimal
-    - hidden: Hidden
-  - autosaveNotes: true
-    $name: Autosave after editing / Tự lưu ghi chú
-  - notesEnabled: false
-    $name: Quick Notes
-  - textLabEnabled: false
-    $name: Text Lab
-  - assistantEnabled: false
-    $name: Local command assistant / Trợ lý lệnh cục bộ
-  - companionReactions: true
-    $name: Companion reactions inside workspace cards
-  $name: JunkiNotch Workspace
-- weather:
-  - enabled: true
-    $name: Weather Hub
-    $description: Requests only after a city is set. Uses the Open-Meteo geocoding and forecast APIs. No API key. Location is only the city string you type.
-  - city: ""
-    $name: City name / Tên thành phố
-  - useCelsius: true
-    $name: Celsius (off = Fahrenheit)
-  $name: Weather
-- widgets:
-  - countEvent: 0
-    $name: Countdown (0 New Year, 1 Christmas, 2 Ramadan estimate)
-  - secondCity: 1
-    $name: Second city index in world clock zones
-  - firstCity: 0
-    $name: First city index in world clock zones
-  - enabled: false
-    $name: Enable independent desktop widgets
-    $description: Choose widgets below. Each layout uses virtual desktop X Y in pixels and width height in DIPs. Drag in edit mode.
-  - media: false
-    $name: Media
-  - mediaLayout: "48 96 280 100"
-    $name: Media layout
-  - lyrics: false
-    $name: Lyrics
-  - lyricsLayout: "48 212 280 100"
-    $name: Lyrics layout
-  - clock: false
-    $name: Clock
-  - clockLayout: "48 328 280 100"
-    $name: Clock layout
-  - weather: false
-    $name: Weather
-  - weatherLayout: "48 444 280 100"
-    $name: Weather layout
-  - focus: false
-    $name: Focus
-  - focusLayout: "48 560 280 100"
-    $name: Focus layout
-  - seconds: false
-    $name: Show seconds
-  - clock12: false
-    $name: 12-hour clock
-  - translucent: false
-    $name: Translucent dark material / Nền mờ widget
-  - editMode: false
-    $name: Widget edit mode / Kéo để đặt vị trí
-  - clickThrough: false
-    $name: Widget click-through / Cho chuột xuyên qua widget
-  $name: Desktop Widgets / Widget màn hình chính
-- media:
-  - enabled: true
-    $name: Enable Media Player (Windows SMTC) / Bật Trình phát nhạc
-  - hoverOpen: true
-    $name: Open the active music panel on hover / Rê chuột để mở bảng nhạc đang phát
-  - realAudioVisualizer: false
-    $name: Opt-in real WASAPI loopback visualizer / Sóng nhạc WASAPI thật
-    $description: Captures loopback audio RMS/spectrum only while playing & visible. Off by default.
-  - visualizerStyle: bars
-    $name: Visualizer style / Kiểu hiển thị sóng nhạc
-    $options:
-      - bars: Frequency bars / Thanh tần số
-      - waveform: Compact waveform / Dạng sóng gọn
-      - spectrum: Expanded 12-band spectrum / Phổ âm 12 băng
-      - bloom: Music Bloom ribbons & beat halo / Dải lụa Music Bloom
-      - off: Off (playback dot only) / Tắt
-  - allowOpenSourceApp: true
-    $name: Allow clicking source app name to focus it / Cho phép bấm mở ứng dụng nguồn
-  $name: Media Player & Visualizer V3
-- fileShelf:
-  - enabled: true
-    $name: Enable File Shelf V2 (OLE drag & drop)
-  - maxItems: 24
-    $name: Maximum stored file references (8-64)
-  - persistRefs: true
-    $name: Persist file references across Explorer restarts
-  $name: File Shelf V2
-- clipboard:
-  - enabled: true
-    $name: Enable Clipboard Shelf workspace
-  - autoCapture: false
-    $name: Opt-in automatic clipboard capture listener
-    $description: Off by default. Even when on, password/protected formats are always skipped.
-  - persistLocal: false
-    $name: Persist non-sensitive clipboard items locally
-  - maxItems: 20
-    $name: Maximum clipboard items (5-50)
-  $name: Clipboard Shelf
-- timer:
-  - enabled: true
-    $name: Enable Timer & Pomodoro V2
-  - focusMinutes: 25
-    $name: Pomodoro focus duration (min, 5-90)
-  - shortBreakMinutes: 5
-    $name: Short break duration (min, 1-30)
-  - longBreakMinutes: 15
-    $name: Long break duration (min, 5-60)
-  - cyclesBeforeLongBreak: 4
-    $name: Focus cycles before long break (2-8)
-  - autoAdvancePomodoro: false
-    $name: Auto-start next Pomodoro phase
-  - playSound: true
-    $name: Play completion sound / Phát âm thanh khi hết giờ
-  - showDateTime: true
-    $name: Show date and time beside the status ring
-  - clock24Hour: true
-    $name: 24-hour format for World Clock / Đồng hồ thế giới 24 giờ
-  - worldClockZones: "UTC|UTC;Eastern Standard Time|New York;GMT Standard Time|London;Tokyo Standard Time|Tokyo"
-    $name: World Clock time zones (TZ_KEY|Label;...) / Múi giờ Đồng hồ thế giới
-  - focusEnabled: true
-    $name: Enable JunkiNotch Focus Mode / Bật chế độ Tập trung
-  - focusSuppressNonEssentialOsd: true
-    $name: Suppress low-priority OSDs during Focus / Tắt OSD phụ khi Tập trung
-  - focusReduceHoverExpand: true
-    $name: Reduce automatic hover expansion during Focus / Giảm tự bung khi rê chuột lúc Tập trung
-  - focusCalmCompact: true
-    $name: Show calm Focus badge in compact state / Hiện huy hiệu Tập trung gọn
-  - focusLinkWithPomodoro: true
-    $name: Auto-enable Focus during Pomodoro work phases / Tự bật Tập trung theo phiên Pomodoro
-  $name: Time Hub (Timer, Pomodoro, Stopwatch, Clock & Focus)
-- audio:
-  - enabled: true
-    $name: Enable Audio Device Switcher & control
-  - showInputDevices: true
-    $name: Show recording/input devices in Audio panel
-  $name: Audio Control
-- microphone:
-  - enabled: true
-    $name: Enable Microphone endpoint mute/level control
-  - showCompactMuteIndicator: true
-    $name: Show compact badge when microphone endpoint is muted
-  - enableMuteOsd: true
-    $name: Show temporary OSD on microphone mute toggle
-  $name: Microphone Control
-- systemMonitor:
-  - enabled: true
-    $name: Enable System Monitor (only polls while open)
-  - pollIntervalMs: 1000
-    $name: Sampling interval while visible (ms, 500-5000)
-  - showNetwork: true
-    $name: Show live Network throughput
-  - showDisk: true
-    $name: Show Disk activity
-  - showGpu: false
-    $name: Opt-in GPU utilization via PDH counters
-  $name: System Monitor
-- webcam:
-  - enabled: true
-    $name: Enable Webcam Mirror (explicit user activation only)
-  - mirrorHorizontal: true
-    $name: Mirror video horizontally by default
-  - maxFps: 24
-    $name: Preview frame rate limit (10-30 FPS)
-  $name: Webcam Mirror
-- calendar:
-  - monthDefault: false
-    $name: Open task calendar in month view
-  - todayMondayFirst: true
-    $name: Start Today weeks on Monday
-  - mondayFirst: false
-    $name: Start task weeks on Monday
-  - taskSnooze: 10
-    $name: Snooze task reminders in minutes
-  - taskEndAlert: true
-    $name: Notify at task end
-  - taskStartAlert: true
-    $name: Notify at task start
-  - enabled: false
-    $name: Enable Calendar Live Activity (inactive until configured)
-  - icsPath: ""
-    $name: Local .ics calendar file path
-  - lookAheadHours: 24
-    $name: Upcoming events look-ahead window (hours, 1-168)
-  - compactCountdownMinutes: 45
-    $name: Show compact countdown within (min, 5-180)
-  - reminderMinutes: 10
-    $name: Fire OSD reminder before event (min, 0-60)
-  - refreshMinutes: 10
-    $name: Calendar file refresh interval (min, 1-60)
-  $name: Calendar (.ics)
-- downloads:
-  - enabled: false
-    $name: Enable Download Live Activity
-  - watchFolder: ""
-    $name: Watch folder override (empty = Windows Downloads folder)
-  - enableCompanionFeed: false
-    $name: Opt-in companion JSON feed in mod storage (downloads_feed.json)
-  - showCompletionOsd: true
-    $name: Show OSD when an active download finishes
-  $name: Downloads Live Activity
-- notifications:
-  - clockRing: 0
-    $name: Clock ring (0 auto, 1 water, 2 tasks, 3 off)
-  - showPreview: true
-    $name: Show alert, Today and task previews
-  - islandAlerts: true
-    $name: Show JunkiNotch reminders and activity notifications
-  - enableVolumeOsd: true
-    $name: Enable Volume & Mute OSD
-  - enableBrightnessOsd: true
-    $name: Enable Brightness OSD
-  - enablePowerOsd: true
-    $name: Enable Charging & Low Battery OSD
-  - inputLanguage: false
-    $name: Show input language changes
-  - headsetOnly: false
-    $name: Limit Bluetooth popups to headsets
-  - prayerEarly: false
-    $name: Remind 10 minutes before prayer
-  - prayerSound: false
-    $name: Play sound for prayer reminders
-  - prayerPause: false
-    $name: Pause playing media at prayer time
-  - prayerMethod: 0
-    $name: Prayer method (0 MWL, 1 Auto, 2–12 regional presets)
-  - prayerShift0: 0
-    $name: Fajr shift in minutes (-30 to 30)
-  - prayerShift1: 0
-    $name: Dhuhr shift in minutes (-30 to 30)
-  - prayerShift2: 0
-    $name: Asr shift in minutes (-30 to 30)
-  - prayerShift3: 0
-    $name: Maghrib shift in minutes (-30 to 30)
-  - prayerShift4: 0
-    $name: Isha shift in minutes (-30 to 30)
-  - enableCapsLockOsd: true
-    $name: Enable Caps Lock OSD
-  - capsLockPersistentIndicator: false
-    $name: Show subtle persistent CAPS indicator while active
-  - capsLockDurationMs: 1200
-    $name: Caps Lock OSD duration (ms, 600-3500)
-  - enableTrackOsd: true
-    $name: Show brief Track Change OSD when paused/compact
-  - hideNativeOsd: true
-    $name: Suppress Windows 11 native Volume/Brightness flyout
-    $description: Only suppresses when JunkiNotch replacement OSD can be displayed.
-  - osdDurationMs: 1900
-    $name: Default OSD lifetime / Thời lượng OSD mặc định (ms, 800-5000)
-  - lowBatteryThreshold: 20
-    $name: Low battery alert threshold / Ngưỡng cảnh báo pin yếu (%, 5-40)
-  $name: Notifications & OSD
-- launcher:
-  - enabled: true
-    $name: Enable App Launcher / Bật Trình khởi chạy ứng dụng
-  - defaultView: grid
-    $name: Launcher layout view / Kiểu hiển thị Launcher
-    $options:
-      - grid: Compact icon grid / Lưới biểu tượng
-      - list: Searchable list / Danh sách
-  - items: ""
-    $name: Custom launcher entries (Name|Target;...) / Mục Launcher tùy chỉnh
-  $name: App Launcher
-- windowSwitcher:
-  - enabled: true
-    $name: Enable Window Switcher / Bật Trình chuyển cửa sổ
-  - currentDesktopOnly: true
-    $name: Filter windows to current virtual desktop / Chỉ hiện cửa sổ trên desktop ảo hiện tại
-  $name: Window Switcher
-- bluetooth:
-  - enabled: true
-    $name: Enable Bluetooth device activity / Bật hoạt động thiết bị Bluetooth
-  - showConnectionOsd: true
-    $name: Show OSD on Bluetooth connect/disconnect / Hiện OSD khi kết nối/ngắt Bluetooth
-  $name: Bluetooth Activity
-- network:
-  - enabled: true
-    $name: Enable Network live activity / Bật hoạt động Mạng
-  - showStatusOsd: true
-    $name: Show OSD on network status transitions / Hiện OSD khi đổi trạng thái mạng
-  - showSsid: true
-    $name: Display Wi-Fi network name (SSID) / Hiển thị tên Wi-Fi (SSID)
-  $name: Network Activity
-- history:
-  - enabled: true
-    $name: Enable JunkiNotch Activity History / Bật Lịch sử hoạt động JunkiNotch
-  - maxItems: 40
-    $name: Maximum stored events (10-100) / Số sự kiện lưu tối đa
-  - persistLocal: false
-    $name: Opt-in local persistence of JunkiNotch history / Lưu lịch sử cục bộ (tùy chọn)
-  $name: Activity History
-- profiles:
-  - activeProfile: standard
-    $name: Active Workspace Profile / Hồ sơ không gian làm việc
-    $options:
-      - standard: Standard / Chuẩn
-      - work: Work / Công việc
-      - focus: Focus / Tập trung
-      - gaming: Gaming / Chơi game
-      - streaming: Presentation / Trình chiếu
-  $name: Workspace Profiles
-- shortcuts:
-  - smartOcr: "Ctrl+Alt+T"
-    $name: Smart OCR (select a screen region)
-  - enabled: true
-    $name: Enable configurable Global Hotkeys / Bật phím tắt toàn cục
-  - toggleIsland: "Ctrl+Alt+I"
-    $name: Hotkey — Toggle JunkiNotch expand/collapse
-  - openControlCenter: "Ctrl+Alt+C"
-    $name: Hotkey — Open Control Center
-  - openMedia: ""
-    $name: Hotkey — Open Media Player
-  - openFileShelf: ""
-    $name: Hotkey — Open Smart Shelf
-  - openClipboard: ""
-    $name: Hotkey — Open Clipboard view
-  - openTimer: ""
-    $name: Hotkey — Open Time Hub
-  - openLauncher: ""
-    $name: Hotkey — Open App Launcher
-  - openWindowSwitcher: ""
-    $name: Hotkey — Open Window Switcher
-  - toggleFocus: ""
-    $name: Hotkey — Toggle JunkiNotch Focus Mode
-  - cycleProfile: ""
-    $name: Hotkey — Cycle Workspace Profile
-  - toggleMicMute: "Ctrl+Alt+M"
-    $name: Hotkey — Toggle Microphone Mute
-  - triggerScreenshot: ""
-    $name: Hotkey — Trigger Screenshot
-  - togglePin: ""
-    $name: Hotkey — Toggle Pin state
-  - openCompanion: "Ctrl+Alt+B"
-    $name: Hotkey — Open Companion Studio / Mở Xưởng Companion
-  $name: Global Shortcuts
-- performance:
-  - mode: auto
-    $name: Performance profile / Hồ sơ hiệu năng
-    $options:
-      - auto: Automatic (Quality priority) / Tự động (Ưu tiên chất lượng)
-      - quality: Quality
-      - balanced: Balanced
-      - performance: Performance
-  - diagnosticBackdrop: false
-    $name: Diagnostic deterministic backdrop mode (offline QA)
-  $name: Performance & Diagnostics
-- eyes:
-  - enabled: true
-    $name: Enable Living Eyes companion / Bật đôi mắt biểu cảm
-  - mouseTracking: true
-    $name: Follow mouse cursor (Windows cursor API only) / Theo dõi con trỏ chuột
-  - gazeSensitivity: 100
-    $name: Cursor gaze sensitivity / Độ nhạy ánh nhìn (%, 20-200)
-  - musicReactive: true
-    $name: Music-reactive eye expressions / Biểu cảm theo nhịp nhạc
-  - activityReactive: true
-    $name: Activity & system event expressions / Biểu cảm theo sự kiện
-  - animationIntensity: 100
-    $name: Eye animation intensity / Cường độ chuyển động mắt (%, 25-150)
-  - idleSleepSec: 12
-    $name: Idle seconds before Sleepy -> Sleeping (0 = disable) / Giây nghỉ trước khi ngủ
-  $name: Living Eyes Companion / Đôi mắt biểu cảm
-- lyrics:
-  - compactEnabled: true
-    $name: Show synced lyric in collapsed Compact JunkiNotch / Hiện lời khi thu gọn
-  - betterLyrics: false
-    $name: Better Lyrics when online (sends title, artist, album, duration) / Tra mốc từ trực tuyến
-  - karaokeHighlight: true
-    $name: Smooth word/progress karaoke highlight / Tô sáng chữ Karaoke
-  - offsetMs: 0
-    $name: Lyrics synchronization offset (ms, -5000..5000) / Bù trễ lời bài hát
-  - source: local
-    $name: Lyrics lookup source / Nguồn tìm lời bài hát
-    $options:
-      - local: Local LRC folders only / Chỉ thư mục LRC cục bộ
-      - lrclib_local: Local LRC + LRCLIB online fallback / Cục bộ + LRCLIB trực tuyến
-  - localFolder: ""
-    $name: Local .ttml, .elrc, .qrc, .vtt and .lrc folder / Thư mục lời nhạc cục bộ
-  - compactMaxWidth: 1200
-    $name: Maximum Compact Lyrics width (DIP, 280-1600) / Chiều rộng tối đa khi thu gọn
-  - compactPriority: yield_critical
-    $name: Priority when Timer/Downloads run / Ưu tiên hiển thị thu gọn
-    $options:
-      - yield_critical: Yield to Timer, Downloads & critical alerts
-      - auto: Balanced (show dual or compact lyric smoothly)
-      - always_with_media: Prefer lyric whenever Media is primary
-  $name: Live Lyrics Engine / Lời bài hát trực tiếp
-- companion:
-  - enabled: true
-    $name: Enable Living Companion Universe / Bật Hệ sinh thái Companion
-  - preset: playful
-    $name: Companion experience preset / Hồ sơ trải nghiệm Companion
-    $options:
-      - minimal: Minimal (eyes only) / Tối giản (chỉ mắt)
-      - playful: Playful Companion / Companion sinh động
-      - music: Music Companion / Companion âm nhạc
-      - cinematic: Cinematic Smart JunkiNotch / JunkiNotch điện ảnh
-      - quiet_focus: Quiet Focus / Tập trung yên tĩnh
-  - archetype: pixel
-    $name: Companion character archetype / Nhân vật đồng hành
-    $options:
-      - pixel: Pixel (Curious Tinkerer)
-      - luna: Luna (Starry Night Owl)
-      - spark: Spark (Rhythm Acrobat)
-      - mochi: Mochi (Cozy Softie)
-      - nova: Nova (Pocket Explorer)
-      - mint: Mint (Botanical Dreamer)
-  - personality: curious
-    $name: Autonomous personality bias / Tính cách chủ đạo
-    $options:
-      - playful: Playful / Tinh nghịch
-      - curious: Curious / Tò mò
-      - calm: Calm / Điềm tĩnh
-      - dramatic: Dramatic / Biểu cảm mạnh
-      - shy: Shy / Rụt rè
-      - energetic: Energetic / Năng động
-      - sleepy: Sleepy / Mơ màng
-  - autonomy: 75
-    $name: Autonomous activity frequency (%, 0-100) / Tần suất tự hoạt động
-  - handsEnabled: true
-    $name: Enable articulated Companion hands / Bật đôi tay khớp động
-  - toysEnabled: true
-    $name: Enable interactive toys & physics / Bật đồ chơi & vật lý 2D
-  - mischiefEnabled: true
-    $name: Enable harmless mischief & mini-games / Bật trò tinh nghịch & mini-game
-  - storiesEnabled: true
-    $name: Enable multi-stage procedural stories / Bật truyện tương tác 7 hồi
-  - worldsEnabled: true
-    $name: Enable Mini Worlds inside JunkiNotch / Bật Thế giới thu nhỏ
-  - pocketRiftEnabled: true
-    $name: Enable optical Pocket Rift portal / Bật Khe nứt không gian
-  - livingMaterialEnabled: false
-    $name: Opt-in Living Material contour flex / Vật liệu co giãn theo nhịp (tùy chọn)
-  - musicBloomEnabled: true
-    $name: Enable Music Bloom & Concert visual effects / Bật Music Bloom & Hòa nhạc
-  - concertEnabled: true
-    $name: Enable Companion Music Concert roles / Bật 9 vai diễn Hòa nhạc
-  - rareEventsEnabled: true
-    $name: Enable rare timed seasonal/ambient events / Bật 15 sự kiện hiếm
-  - socialEnabled: true
-    $name: Enable multi-companion visits / Bật tương tác bạn đồng hành
-  - reduceAnimationsInFocus: true
-    $name: Calm Companion during Focus Mode / Làm dịu khi bật Focus
-  - persistState: true
-    $name: Save Companion preferences & memories locally / Lưu trạng thái Companion cục bộ
-  $name: Living JunkiNotch Companion
-*/
-// ==/WindhawkModSettings==
 
 #include <windhawk_utils.h>
 
@@ -1446,7 +821,6 @@ struct ModSettings {
     LanguageSetting language = LanguageSetting::Auto;
     UiLang resolvedLang = UiLang::En;
     int monitorIndex = 0;
-    bool confirmLock = false;
     bool showToolbars = true;
     // appearance
     JunkiNotchStyle islandStyle = JunkiNotchStyle::Notch;
@@ -2104,7 +1478,6 @@ static std::atomic<bool> g_isShuttingDown{false};
 
 static std::mutex g_settingsMutex;
 static ModSettings g_settings;
-static std::atomic<uint64_t> g_settingsVersion{1};
 
 static std::mutex g_mediaMutex;
 static MediaState g_mediaState;
@@ -3917,8 +3290,8 @@ static std::atomic<bool> g_cameraDesired{false};
 // ============================================================================
 
 #include <map>
-// Windhawk exposes typed getters but no setters for the YAML page.
-// Persist only edited fields with their source value. A changed host field wins.
+// The built-in Settings window owns edits. Read legacy registry defaults for upgrades.
+// Keep the Studio/1 file format for rollback. Only explicit edits write this file.
 namespace StudioData {
 using S=std::wstring;
 using Delta=std::map<S,std::pair<S,S>>;
@@ -3952,18 +3325,13 @@ static void begin(){
  }
  diff.swap(tmp);valid=true;
 }
-static bool dirty=false;
 static S read(const S& k,const S& src){
  if(!loading)return src;
  base[k]=src;
  auto it=diff.find(k);
- if(it!=diff.end()){
-  if(it->second.first==src)return current[k]=it->second.second;
-  diff.erase(it);dirty=true;
- }
- return current[k]=src;
+ return current[k]=it==diff.end()?src:it->second.second;
 }
-static void finish(){loading=false;if(dirty && valid && save(diff))dirty=false;}
+static void finish(){loading=false;}
 }
 
 
@@ -3997,23 +3365,9 @@ public:
     }
 
     static std::wstring BaseStrMig(HKEY hKey, const wchar_t* v31Key, const wchar_t* v30Key, const wchar_t* v31Def) {
-        PCWSTR v = Wh_GetStringSetting(v31Key);
-        if (v && v[0] != L'\0') {
-            std::wstring out(v);
-            Wh_FreeStringSetting(v);
-            return out;
-        }
-        if (v) Wh_FreeStringSetting(v);
         std::wstring regVal;
         if (TryReadRegStr(hKey, v31Key, regVal)) return regVal;
         if (v30Key) {
-            PCWSTR v30 = Wh_GetStringSetting(v30Key);
-            if (v30 && v30[0] != L'\0') {
-                std::wstring out(v30);
-                Wh_FreeStringSetting(v30);
-                return out;
-            }
-            if (v30) Wh_FreeStringSetting(v30);
             if (TryReadRegStr(hKey, v30Key, regVal)) return regVal;
         }
         return v31Def ? std::wstring(v31Def) : std::wstring();
@@ -4068,7 +3422,6 @@ StudioData::begin();
         else s.resolvedLang = (PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_VIETNAMESE) ? UiLang::Vi : UiLang::En;
 
         s.monitorIndex = ClampVal(ReadIntMig(hKey, L"general.monitorIndex", L"monitorIndex", 0), 0, 16);
-        s.confirmLock = ReadBoolMig(hKey, L"general.confirmLock", nullptr, false);
         s.showToolbars = ReadBoolMig(hKey, L"general.showToolbars", nullptr, true);
 
         // --- Appearance ---
@@ -4147,9 +3500,6 @@ StudioData::begin();
             std::wstring storedSource;
             bool sourceChosen = TryReadRegStr(hKey, L"lyrics.source", storedSource) && !storedSource.empty();
             if (StudioData::diff.count(L"lyrics.source")) sourceChosen = true;
-            PCWSTR hostSource = Wh_GetStringSetting(L"lyrics.source");
-            if (hostSource && hostSource[0] && wcscmp(hostSource, L"local") != 0) sourceChosen = true;
-            if (hostSource) Wh_FreeStringSetting(hostSource);
             std::wstring ls = ReadStrMig(hKey, L"lyrics.source", nullptr, L"local");
             s.lyricsSource = (ls == L"lrclib_local" || ls == L"lrclib_and_local")
                 ? LyricsSourceMode::LrclibAndLocal : LyricsSourceMode::LocalOnly;
@@ -6036,8 +5386,8 @@ static HttpFetchResult HttpGetHttpsUtf8Ex(
 
     HttpFetchResult res = HttpFetchResult::NetworkUnavailable;
     if (pOpen && pConn && pReq && pSend && pRecv && pQryHdr && pRead && pClose) {
-        HINTERNET_WH hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.192 (Windhawk)", 4, nullptr, nullptr, 0);
-        if (!hSess) hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.192 (Windhawk)", 0, nullptr, nullptr, 0);
+        HINTERNET_WH hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.193 (Windhawk)", 4, nullptr, nullptr, 0);
+        if (!hSess) hSess = pOpen(L"JunkiNotch/3.9.0-rc.3-pro.193 (Windhawk)", 0, nullptr, nullptr, 0);
         if (hSess) {
             if(pTimeouts){
                 const int t=options.lookupTimeout;
@@ -9230,20 +8580,8 @@ static void StepSpring(Spring& s, float dt, float k, float c) {
 }
 
 // ============================================================================
-// Design Tokens, Adaptive Activities & FrameScheduler Architecture (v3.1.0)
+// Adaptive activities and frame scheduling
 // ============================================================================
-
-struct DesignTokens {
-    static constexpr float kSpaceXs  = 4.0f;
-    static constexpr float kSpaceSm  = 8.0f;
-    static constexpr float kSpaceMd  = 12.0f;
-    static constexpr float kSpaceLg  = 16.0f;
-    static constexpr float kRadiusSm = 6.0f;
-    static constexpr float kRadiusMd = 8.0f;
-    static constexpr float kRadiusLg = 10.0f;
-    static constexpr float kHeaderH  = 24.0f;
-    static constexpr float kHitMin   = 24.0f;
-};
 
 namespace LiquidDesign {
 struct Palette {
@@ -9411,12 +8749,10 @@ enum class HitId {
     CompactPrimary,
     CompactSecondary,
     BackToControlCenter,
-    ThemeCycleBtn,
     AppearanceToggleBtn,
     PinButton,
     OverflowMenu,
     // Control Center Favorites & Modules
-    CcMoreToggle,
     CcModuleBtnBase,      // + ActivityId
     // Media V2
     MediaPrev,
@@ -9431,10 +8767,6 @@ enum class HitId {
     BrightnessSlider,
     MicMuteToggle,
     MicSlider,
-    // Shortcuts
-    QuickSnip,
-    QuickMute,
-    QuickLock,
     // Audio Device Switcher
     AudioRowBase,         // + index
     AudioMuteBase,        // + index
@@ -9456,11 +8788,9 @@ enum class HitId {
     ClipRemoveBase,       // + index
     ClipOpenUrlBase,      // + index
     // Timer / Pomodoro V2
-    TimerModeTimer,
     TimerModePomodoro,
     TimerToggle,
     TimerReset,
-    TimerCancel,
     TimerSkipPhase,
     TimerAdjustMinus,
     TimerAdjustPlus,
@@ -9483,7 +8813,6 @@ enum class HitId {
     CcBtChip,
     CcNetChip,
     CcProfileChip,
-    MediaVizToggle,
     // Audio Unified Subviews & Per-App Mixer
     AudioTabBase,         // + 0=Mixer, 1=Devices, 2=Mic
     MixerSliderBase,      // + index
@@ -9771,13 +9100,8 @@ struct MaterialPalette {
 };
 
 namespace UiTokens {
-    [[maybe_unused]] constexpr float kSpace4  = 4.0f;
-    [[maybe_unused]] constexpr float kSpace8  = 8.0f;
-    [[maybe_unused]] constexpr float kSpace12 = 12.0f;
     constexpr float kRadiusSm = 6.0f;
-    [[maybe_unused]] constexpr float kRadiusMd = 8.0f;
     constexpr float kIconSm  = 14.0f;
-    [[maybe_unused]] constexpr float kIconMd  = 16.0f;
 }
 
 struct MicaCacheKey {
@@ -11323,10 +10647,7 @@ struct JunkiNotchUiController {
     ActivityId compactSecondary = ActivityId::None;
     JunkiNotchVisualMode preOsdMode = JunkiNotchVisualMode::Compact;
     ActivityId preOsdActivity = ActivityId::ControlCenter;
-    bool ccShowMore = false;
     bool workstationLocked = false;
-    bool lockConfirmPending = false;
-    ULONGLONG lockConfirmExpireMs = 0;
     bool screenshotHiding = false;
     JunkiNotchVisualMode preScreenshotMode = JunkiNotchVisualMode::Compact;
 
@@ -11655,7 +10976,6 @@ struct JunkiNotchUiController {
     float vizSpectrum[12]{};
     float vizPeaks[12]{};
     float vizWave[24]{};
-    int vizStyleOverride = -1; // -1=settings, else VisualizerStyle
 
     // Springs (geometry + independent content crossfade/slide)
     Spring spBodyY, spBubble;
@@ -13699,7 +13019,7 @@ enum class IconGlyph {
     Copy
 };
 
-[[maybe_unused]] static void DrawVectorIcon(
+static void DrawVectorIcon(
     ID2D1RenderTarget* rt, const MaterialResourceCache& mc, IconGlyph glyph,
     ID2D1Brush* brush, float cx, float cy, float sizeDip, float extraVal = 1.0f) {
 
@@ -14012,7 +13332,7 @@ enum class IconGlyph {
     }
 }
 
-[[maybe_unused]] static float MeasureTextDip(
+static float MeasureTextDip(
     IDWriteFactory* dw, IDWriteTextFormat* tf, const wchar_t* text, float maxW = 520.0f) {
     if (!dw || !tf || !text || !text[0]) return 0.0f;
     ComPtr<IDWriteTextLayout> layout;
@@ -14060,11 +13380,11 @@ struct UiDrawCtx {
     }
 };
 
-[[maybe_unused]] static void UiSectionDivider(const UiDrawCtx& ctx, float x0, float x1, float y) {
+static void UiSectionDivider(const UiDrawCtx& ctx, float x0, float x1, float y) {
     ctx.rt->DrawLine(D2D1::Point2F(x0, y), D2D1::Point2F(x1, y), ctx.mc.brSeparator.Get(), 0.75f);
 }
 
-[[maybe_unused]] static void UiIconButton(
+static void UiIconButton(
     const UiDrawCtx& ctx, const D2D1_RECT_F& rc, IconGlyph icon, HitId id, int param = 0,
     bool selected = false, bool enabled = true, bool circular = true, float iconDip = 16.0f,
     bool accentBg = false) {
@@ -14094,7 +13414,7 @@ struct UiDrawCtx {
     RegisterHit(ctx.ui, id, param, rc, enabled);
 }
 
-[[maybe_unused]] static void UiTextButton(
+static void UiTextButton(
     const UiDrawCtx& ctx, const D2D1_RECT_F& rc, const wchar_t* label, HitId id, int param = 0,
     IconGlyph leading = IconGlyph::None, bool primaryAccent = false, bool destructive = false, bool enabled = true) {
 
@@ -14130,7 +13450,7 @@ struct UiDrawCtx {
     RegisterHit(ctx.ui, id, param, rc, enabled);
 }
 
-[[maybe_unused]] static void UiSegmentedControl(
+static void UiSegmentedControl(
     const UiDrawCtx& ctx, const D2D1_RECT_F& rc,
     const wchar_t* const* labels, const HitId* ids, int count, int selectedIdx) {
 
@@ -14163,7 +13483,7 @@ struct UiDrawCtx {
     }
 }
 
-[[maybe_unused]] static void UiProgressIndicator(
+static void UiProgressIndicator(
     const UiDrawCtx& ctx, const D2D1_RECT_F& barRc, float frac01,
     bool indeterminate = false, ULONGLONG animMs = 0, ID2D1Brush* customFill = nullptr) {
 
@@ -14188,7 +13508,7 @@ struct UiDrawCtx {
     }
 }
 
-[[maybe_unused]] static void UiSlider(
+static void UiSlider(
     const UiDrawCtx& ctx, const D2D1_RECT_F& rowRc, float val01,
     IconGlyph leftIcon, HitId iconHit, HitId sliderHit,
     bool enabled = true, const wchar_t* rightText = nullptr, float iconArg = 1.0f) {
@@ -14239,7 +13559,7 @@ struct UiDrawCtx {
     }
 }
 
-[[maybe_unused]] static void UiListRow(
+static void UiListRow(
     const UiDrawCtx& ctx, const D2D1_RECT_F& rc, IconGlyph icon,
     const wchar_t* title, const wchar_t* subtitle, const wchar_t* rightMeta,
     HitId id, int param = 0, bool selected = false, bool activeDot = false) {
@@ -14293,7 +13613,7 @@ struct UiDrawCtx {
     RegisterHit(ctx.ui, id, param, rc, true);
 }
 
-[[maybe_unused]] static void UiDeviceRow(
+static void UiDeviceRow(
     const UiDrawCtx& ctx, const D2D1_RECT_F& rc, bool isCapture, int formFactor,
     const wchar_t* name, float vol01, bool muted, bool isDefault,
     HitId rowHit, HitId muteHit, int idx) {
@@ -14339,7 +13659,7 @@ struct UiDrawCtx {
     RegisterHit(ctx.ui, rowHit, idx, rowSelectHit, true);
 }
 
-[[maybe_unused]] static float UiActivityHeader(
+static float UiActivityHeader(
     const UiDrawCtx& ctx, const D2D1_RECT_F& contentRc, const wchar_t* title,
     bool showBack, bool isPinned, const HwState* optBattery = nullptr) {
 
@@ -14402,7 +13722,7 @@ struct UiDrawCtx {
     return contentRc.top + headerH + 6.0f;
 }
 
-[[maybe_unused]] static void UiEmptyState(
+static void UiEmptyState(
     const UiDrawCtx& ctx, const D2D1_RECT_F& rc, IconGlyph icon,
     const wchar_t* title, const wchar_t* subtitle,
     const wchar_t* ctaLabel = nullptr, HitId ctaHit = HitId::None, bool ctaAccent = false) {
@@ -15717,12 +15037,6 @@ static void FlowTick(JunkiNotchUiController& ui, const ModSettings& cfg) {
 static void TickTimerAndShortcuts(JunkiNotchUiController& ui, const ModSettings& cfg) {
     ULONGLONG now = GetTickCount64();
     const UiStrings& L = GetStrings(cfg.resolvedLang);
-
-    // Clear expired two-step lock confirmation
-    if (ui.lockConfirmPending && now >= ui.lockConfirmExpireMs) {
-        ui.lockConfirmPending = false;
-        ui.renderDirty = true;
-    }
 
     // Pomodoro / Timer countdown (millisecond-precise monotonic elapsed while running; UTC deadline for sleep/restart recovery)
     if (ui.timerRunning) {
@@ -26999,132 +26313,6 @@ static void WorkspaceReaction(UiDrawCtx& ctx,const D2D1_RECT_F& area,bool playin
     rt->PopAxisAlignedClip();
 }
 
-[[maybe_unused]] static void DrawAmbientClock(JunkiNotchUiController& ui,const ModSettings& cfg,const HwState& hw,
-    MaterialResourceCache& mc,D2D1_COLOR_F ink,float cx,float cy,float width,float height,ID2D1Brush* text,ID2D1Brush* secondary){
-    using namespace NativeMorphEngine;
-    auto& clock=ui.living;
-    float p=ClampVal(clock.morph.x,0.f,1.f);
-    if(!cfg.eyesEnabled)p=1;
-    else if(p>0 && p<1)p=.5f+std::asin(2*p-1.f)/3.14159265f;
-    auto bounds=D2D1::RectF(cx-27,cy-12,cx+27,cy+12);
-    auto ctx=ComputeCharacterSceneContext(ui,CharacterScaleMode::CompactIdle,bounds,bounds);
-    auto& es=ui.eyes;
-    auto& pose=es.currentPose;
-    // Idle renders the same animated Bezier contours used to seed the split.
-    // Hold the last open expression through the split, release back to gaze on return.
-    const float eyeWeight=ClampVal(1.f-p*6.f,0.f,1.f);
-    if(p<=0 || clock.eye[0].empty() || clock.eye[1].empty() || (clock.morph.t==0 && eyeWeight>0)){
-        for(int k=0;k<2;k++){
-            auto& side=k?pose.right:pose.left;
-            auto& geo=k?es.rightGeo:es.leftGeo;
-            auto& sig=k?es.rightGeoSig:es.leftGeoSig;
-            float blink=ClampVal(es.blinkOpen-(k?es.rightBlinkOffset:0.f),.07f,1.f);
-            float ew=ctx.ew0*1.08f*ClampVal(side.widthF,.55f,1.4f);
-            float eh=ctx.eh0*1.05f*ClampVal(side.heightF,.12f,1.3f)*blink;
-            auto path=EnsureClosedBezierEyeGeometry(ui.d2dFactory.Get(),geo,sig,ew,eh,side.topLid,side.bottomLid,
-                side.archSmile,side.cheekPush,side.browArch,k?side.innerTopDrop:side.outerTopDrop,k?side.outerTopDrop:side.innerTopDrop);
-            if(!path)continue;
-            if(clock.eyeKey[k]!=sig || clock.local[k].empty()){
-                auto loops=flatten(path);
-                if(loops.empty())continue;
-                clock.local[k]=std::move(loops.front());clock.eyeKey[k]=sig;
-            }
-            auto pos=k?ctx.rightEyeCenter:ctx.leftEyeCenter;
-            auto matrix=D2D1::Matrix3x2F::Scale(ctx.squashX,ctx.squashY)*
-                D2D1::Matrix3x2F::Rotation(ctx.headTiltDeg+(k?1:-1)*side.slantDeg)*
-                D2D1::Matrix3x2F::Translation(pos.x-cx,pos.y-cy);
-            auto& v=clock.eye[k];
-            if(v.empty())v=clock.local[k];
-            for(size_t j=0;j<v.size();++j)v[j]=mix(v[j],matrix.TransformPoint(clock.local[k][j]),p==0?1.f:eyeWeight);
-        }
-    }
-    SYSTEMTIME st{};GetLocalTime(&st);
-    bool military=ui.hasClock24Override?ui.clock24HourOverride:cfg.clock24Hour;
-    int hh=military?int(st.wHour):((st.wHour+11)%12+1);
-    int numbers[]={hh/10,hh%10,st.wMinute/10,st.wMinute%10};
-    float size=ClampVal(19.f*ui.textScaleFactor,16.f,std::min(23.f,float(cfg.compactHeight)*.78f));
-    bool ready=p<=0 || clock.load(ui.dwriteFactory.Get(),ui.d2dFactory.Get(),size);
-    if(!ready){
-        wchar_t buf[12];swprintf_s(buf,L"%02d:%02d",hh,st.wMinute);
-        ui.tfTitle->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
-        ui.rt->DrawTextW(buf,5,ui.tfTitle.Get(),D2D1::RectF(cx-44,cy-12,cx+44,cy+12),text);
-        return;
-    }
-    if(clock.eye[0].empty() || clock.eye[1].empty())return;
-    ComPtr<ID2D1PathGeometry> mesh;ComPtr<ID2D1GeometrySink> sink;
-    if(FAILED(ui.d2dFactory->CreatePathGeometry(mesh.Put()))||FAILED(mesh->Open(sink.Put())))return;
-    sink->SetFillMode(D2D1_FILL_MODE_WINDING);
-    if(p<=0){
-        for(auto& eye:clock.eye)emit(sink.Get(),eye);
-        for(auto& d:clock.digit)d.seed.clear();
-    }else{
-        for(int k=0;k<4;++k){
-            Digit& d=clock.digit[k];
-            if(numbers[k]!=d.value){
-                d.select(numbers[k],clock.glyph[numbers[k]],!d.seed.empty() && !IsReducedMotionActive(cfg));
-            }
-            auto& eye=clock.eye[k/2];
-            if(d.seed.empty() || (p<.17f && clock.morph.t==0)){
-                d.seed=eye;align(d.seed,d.to.front(),true);
-            }
-            float slot=(k<2?-1:1)*((k==0||k==3?1.5f:.5f)*clock.cell+size*.16f);
-            float split=1-(1-p)*(1-p);
-            auto paths=d.current();
-            for(size_t j=0;j<paths.size();++j){
-                auto& v=paths[j];P mid=center(v);
-                // Outer rings duplicate one winding at the eye, then diverge.
-                // Counters grow in the moving local frame after the digits separate.
-                float shape=j?ClampVal((p-.35f)/.65f,0.f,1.f):p;
-                P start=center(d.seed);
-                P anchor=mix(start,{slot+mid.x,mid.y},split);
-                for(size_t n=0;n<v.size();++n){
-                    P offset=j?P{}:P{d.seed[n].x-start.x,d.seed[n].y-start.y};
-                    P delta=mix(offset,{v[n].x-mid.x,v[n].y-mid.y},shape);
-                    v[n]={anchor.x+delta.x,anchor.y+delta.y};
-                }
-                if(!j || shape>0)emit(sink.Get(),v);
-            }
-        }
-        for(auto v:clock.glyph[10].outline){
-            P c=center(v);
-            float t=ClampVal((p-.18f)/.82f,0.f,1.f);
-            for(auto& pt:v)pt=mix({0,c.y*.15f},pt,t);
-            if(t>0)emit(sink.Get(),v);
-        }
-    }
-    if(FAILED(sink->Close()))return;
-    D2D1_MATRIX_3X2_F old;ui.rt->GetTransform(&old);
-    ui.rt->SetTransform(D2D1::Matrix3x2F::Translation(cx,cy)*old);
-    ui.rt->FillGeometry(mesh.Get(),text);
-    ui.rt->SetTransform(old);
-    float a=ClampVal(clock.sides.x,0.f,1.f)*ClampVal((width-176.f)/84.f,0.f,1.f);
-    if(a<.01f || height>cfg.compactHeight+18)return;
-    ink.a*=a;mc.brScratch->SetColor(ink);
-    float lane=width*.5f-18-(1-a)*12;
-    auto label=[&](const std::wstring& str,float x,float span){
-        ui.tfLabel->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
-        ui.tfLabel->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-        ui.rt->DrawTextW(str.c_str(),UINT32(str.size()),ui.tfLabel.Get(),D2D1::RectF(x,cy-11,x+span,cy+11),mc.brScratch.Get(),D2D1_DRAW_TEXT_OPTIONS_CLIP);
-    };
-    if(cfg.hoverBattery && hw.hasBattery && hw.batteryPercent>=0 && hw.batteryPercent<=100){
-        label(std::to_wstring(hw.batteryPercent)+L"%",cx+lane-40,42);
-        DrawBatteryIcon(ui.rt.Get(),mc.brScratch.Get(),hw.charging?secondary:mc.brScratch.Get(),cx+lane-62,cy-5,17,10,hw.batteryPercent,hw.charging);
-    }
-    if(cfg.hoverWeather && cfg.weatherEnabled && !cfg.weatherCity.empty()){
-        int code=0;double temp=0;bool ok=false;
-        if (ui.studioSample) { ok=true; code=2; temp=22; }
-        else {std::lock_guard<std::mutex> guard(g_weatherMutex);
-         ok=g_weather.hasData && !g_weather.stale && g_weather.place==cfg.weatherCity && GetTickCount64()-g_weather.fetchedMs<21600000;
-         if(ok){code=g_weather.code;temp=g_weather.tempC;}}
-        if(ok && std::isfinite(temp)){
-            bool c=UseWeatherCelsius(ui,cfg);
-            label(std::to_wstring(int(std::round(c?temp:temp*1.8+32)))+(c?L"°C":L"°F"),cx-lane+15,47);
-            DrawVectorIcon(ui.rt.Get(),mc,WeatherIconGlyph(code),mc.brScratch.Get(),cx-lane+6,cy,15);
-        }
-    }
-}
-
-
 struct JunkiNotchPreviewFrame {
     ModSettings settings;
     MediaState media;
@@ -30456,8 +29644,7 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
     ID2D1Brush* brGrn  = mc.brGreen.Get();
     ID2D1Brush* brRed  = mc.brRed.Get();
     ID2D1Brush* brAmb  = mc.brAmber.Get();
-    const VisualizerStyle curViz = (ui.vizStyleOverride >= 0 && ui.vizStyleOverride <= 4)
-        ? static_cast<VisualizerStyle>(ui.vizStyleOverride) : cfg.visualizerStyle;
+    const VisualizerStyle curViz = cfg.visualizerStyle;
 
     const bool flowDual = ui.flow.transitioning && ui.flow.fromId != ActivityId::None &&
         ui.flow.fromId != ui.flow.toId && cfg.navTransitionStyle != NavTransitionStyle::Instant &&
@@ -31714,7 +30901,7 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
                         D2D1_RECT_F mArtRc{bodyL, viewTop, bodyL + miniArt, viewTop + miniArt};
                         DrawRoundedAlbumArt(ui, mArtRc, 5.0f, brSub, brAcc);
 
-                        // Offset controls stay at the right. Source selection lives in Windhawk.
+                        // Offset controls stay at the right. Source selection lives in Music and lyrics.
                         float offRight = bodyR;
                         UiTextButton(ctx, D2D1::RectF(offRight - 24.0f, viewTop + 2.0f, offRight, viewTop + 22.0f),
                                      L"+", HitId::LyricsOffsetPlus, 0, IconGlyph::None, false, false, true);
@@ -34111,7 +33298,7 @@ static void ExecuteScreenshotTool() {
     }
 }
 
-static void CycleJunkiNotchTheme(JunkiNotchUiController& ui, bool showOsdIfCompact) {
+static void CycleJunkiNotchTheme(JunkiNotchUiController& ui) {
     ModSettings cfg = GetSettingsCopy();
     JunkiNotchTheme cur = ResolveEffectiveTheme(ui, cfg);
     JunkiNotchTheme next = JunkiNotchTheme::LiquidGlass;
@@ -34143,7 +33330,7 @@ static void CycleJunkiNotchTheme(JunkiNotchUiController& ui, bool showOsdIfCompa
            static_cast<unsigned long long>(ui.perfCounters.liquidCacheHits),
            static_cast<unsigned long long>(ui.perfCounters.liquidCacheHits + ui.perfCounters.liquidCacheMisses));
 
-    if (showOsdIfCompact && ui.mode != JunkiNotchVisualMode::Expanded && ui.mode != JunkiNotchVisualMode::DropTarget) {
+    if (ui.mode != JunkiNotchVisualMode::Expanded && ui.mode != JunkiNotchVisualMode::DropTarget) {
         OsdEvent ev;
         ev.kind = OsdKind::ThemeChange;
         ev.flag = true;
@@ -34358,7 +33545,6 @@ struct SettingsBase{
     changed=ok&&changes!=StudioData::diff;
     if(changed){
      g_settings=SettingsStore::Load();
-     ++g_settingsVersion;
     }
    }
   }
@@ -35726,7 +34912,7 @@ static bool Key(MSG& m){
 }
 }
 
-[[maybe_unused]] static void ShowSecondaryContextMenu(
+static void ShowSecondaryContextMenu(
     JunkiNotchUiController& ui, const ModSettings& cfg, const D2D1_RECT_F& anchorRc) {
 
     if (!ui.hwnd) return;
@@ -35853,14 +35039,13 @@ static bool Key(MSG& m){
     } else if (cmd == 402) {
         StartScreenshotWorkflow(ui);
     } else if (cmd == 403) {
-        ui.lockConfirmPending = false;
         ui.pinned = false;
         ui.mode = JunkiNotchVisualMode::Compact;
         LockWorkStation();
     }
 }
 
-[[maybe_unused]] static void ShowMediaSessionMenu(
+static void ShowMediaSessionMenu(
     JunkiNotchUiController& ui, const ModSettings& cfg, const D2D1_RECT_F& anchorRc) {
 
     if (!ui.hwnd) return;
@@ -36513,10 +35698,6 @@ static void HandleClickAction(JunkiNotchUiController& ui, const HitRegion& hit, 
                 ui.renderDirty=true;
             }else NavigateBack(ui);
             break;
-        case HitId::CcMoreToggle:
-            ui.ccShowMore = !ui.ccShowMore;
-            ui.renderDirty = true;
-            break;
         case HitId::CcModuleBtnBase: {
             ActivityId target = static_cast<ActivityId>(hit.param);
             ExpandToActivity(ui, target, false);
@@ -36577,9 +35758,6 @@ static void HandleClickAction(JunkiNotchUiController& ui, const HitRegion& hit, 
         case HitId::MediaSessionPicker:
             ShowMediaSessionMenu(ui, cfg, hit.rect);
             break;
-        case HitId::ThemeCycleBtn:
-            CycleJunkiNotchTheme(ui, false);
-            break;
         case HitId::MediaPrev:
             {
                 std::lock_guard<std::mutex> lock(g_mediaCmdMutex);
@@ -36617,7 +35795,6 @@ static void HandleClickAction(JunkiNotchUiController& ui, const HitRegion& hit, 
             ApplySliderDrag(ui, hit.id, dipX);
             break;
         case HitId::VolumeIcon:
-        case HitId::QuickMute:
             g_pendingToggleMute.store(1);
             SetEvent(g_hwCmdEvent);
             break;
@@ -36778,21 +35955,6 @@ static void HandleClickAction(JunkiNotchUiController& ui, const HitRegion& hit, 
             if (!p.empty()) EnqueueShelfWork(2, p);
             break;
         }
-        case HitId::QuickSnip:
-            StartScreenshotWorkflow(ui);
-            break;
-        case HitId::QuickLock:
-            if (cfg.confirmLock && !ui.lockConfirmPending) {
-                ui.lockConfirmPending = true;
-                ui.lockConfirmExpireMs = GetTickCount64() + 3000;
-                ui.renderDirty = true;
-            } else {
-                ui.lockConfirmPending = false;
-                ui.pinned = false;
-                ui.mode = JunkiNotchVisualMode::Compact;
-                LockWorkStation();
-            }
-            break;
         case HitId::ShelfPrev:
             if (ui.shelfScroll > 0) ui.shelfScroll--;
             break;
@@ -36893,19 +36055,6 @@ static void HandleClickAction(JunkiNotchUiController& ui, const HitRegion& hit, 
                 }
             }
             break;
-        case HitId::TimerModeTimer:
-            ui.pomodoroMode = false;
-            ui.timerRunning = false;
-            ui.timerCompleted = false;
-            ui.timerCancelled = false;
-            ui.timerMonoStartMs = 0;
-            ui.timerDeadlineUtc100Ns = 0;
-            ui.timerRemainingSec = ui.timerPresetSec;
-            ui.timerRemainingMs = static_cast<int64_t>(ui.timerPresetSec) * 1000LL;
-            ui.timerBaseRemainingSec = ui.timerPresetSec;
-            ui.timerBaseRemainingMs = ui.timerRemainingMs;
-            SaveUiTimerState(ui);
-            break;
         case HitId::TimerModePomodoro:
             ui.pomodoroMode = true;
             ui.timerPhase = 0;
@@ -36968,18 +36117,6 @@ static void HandleClickAction(JunkiNotchUiController& ui, const HitRegion& hit, 
             ui.timerRemainingSec = ui.pomodoroMode ? GetPomodoroPhaseDurationSec(ui.timerPhase, cfg) : ui.timerPresetSec;
             ui.timerRemainingMs = static_cast<int64_t>(ui.timerRemainingSec) * 1000LL;
             ui.timerBaseRemainingSec = ui.timerRemainingSec;
-            ui.timerBaseRemainingMs = ui.timerRemainingMs;
-            SaveUiTimerState(ui);
-            break;
-        case HitId::TimerCancel:
-            ui.timerRunning = false;
-            ui.timerCompleted = false;
-            ui.timerCancelled = true;
-            ui.timerMonoStartMs = 0;
-            ui.timerDeadlineUtc100Ns = 0;
-            ui.timerRemainingSec = ui.timerPresetSec;
-            ui.timerRemainingMs = static_cast<int64_t>(ui.timerPresetSec) * 1000LL;
-            ui.timerBaseRemainingSec = ui.timerPresetSec;
             ui.timerBaseRemainingMs = ui.timerRemainingMs;
             SaveUiTimerState(ui);
             break;
@@ -37058,13 +36195,6 @@ static void HandleClickAction(JunkiNotchUiController& ui, const HitRegion& hit, 
         case HitId::CcProfileChip:
             ExpandToActivity(ui, ActivityId::Profiles, false);
             break;
-        case HitId::MediaVizToggle: {
-            int cur = (ui.vizStyleOverride >= 0 && ui.vizStyleOverride <= 4)
-                ? ui.vizStyleOverride : static_cast<int>(cfg.visualizerStyle);
-            ui.vizStyleOverride = (cur + 1) % 5;
-            ui.renderDirty = true;
-            break;
-        }
         case HitId::MediaInlineLyrics: {
             const bool wasClosed=!LyricsAreaOpen(ui);
             ui.mediaLaneChosen=true;
@@ -37812,13 +36942,12 @@ static void StepAllAnimations(JunkiNotchUiController& ui, bool forceRender = fal
     int prevTimerSec = ui.timerRemainingSec;
     JunkiNotchVisualMode prevMode = ui.mode;
     ActivityId prevOsdRestored = ui.expandedActivity;
-    bool prevLockPending = ui.lockConfirmPending;
     TickTimerAndShortcuts(ui, cfg);
     ULONGLONG nowTick = GetTickCount64();
     const bool lyricsAnimating = EvaluateActiveLyric(ui, cfg, media, nowTick);
     UpdateCompactActivitySlots(ui, cfg, media, hw);
     if (ui.timerRemainingSec != prevTimerSec || ui.mode != prevMode ||
-        ui.expandedActivity != prevOsdRestored || ui.lockConfirmPending != prevLockPending) {
+        ui.expandedActivity != prevOsdRestored) {
         ui.renderDirty = true;
     }
 
@@ -38303,8 +37432,7 @@ static void StepAllAnimations(JunkiNotchUiController& ui, bool forceRender = fal
                        !ui.hiddenByFullscreen && !ui.workstationLocked;
     EnsureWasapiVizState(wantRealViz);
 
-    const auto barsStyle=ui.vizStyleOverride>=0&&ui.vizStyleOverride<=4?
-        static_cast<VisualizerStyle>(ui.vizStyleOverride):cfg.visualizerStyle;
+    const auto barsStyle=cfg.visualizerStyle;
     const bool panelBars=ui.mode==JunkiNotchVisualMode::Expanded&&ui.expandedActivity==ActivityId::Media&&
         !ui.mediaShowLyrics&&(ui.panelPage||ui.mediaPaneReveal.x<.62f)&&barsStyle!=VisualizerStyle::Off&&
         !(ui.panelPage==4&&ui.taskAgenda);
@@ -39483,7 +38611,7 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
                 }
                 return 0;
             }
-            CycleJunkiNotchTheme(*ui, true);
+            CycleJunkiNotchTheme(*ui);
             StepAllAnimations(*ui, true);
             return 0;
         }
@@ -39769,7 +38897,6 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
                 SyncCapturePolicyForUi(*ui, cfg);
                 HideInteractiveInputWindow(*ui);
                 ui->screenshotHiding = false;
-                ui->lockConfirmPending = false;
                 ui->pinned = false;
                 ui->mode = JunkiNotchVisualMode::Compact;
                 ui->renderDirty = true;
@@ -39804,7 +38931,6 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
             ui->hasQuickSizing = false;
             ui->hasClock24Override = false;
             ui->hasLauncherViewOverride = false;
-            ui->vizStyleOverride = -1;
             if (!baseCfg.activeProfileId.empty()) ui->activeProfileId = baseCfg.activeProfileId;
             ModSettings cfg = ResolveEffectiveSettings(*ui, baseCfg);
             if(!cfg.showPreview||!cfg.islandAlerts||!cfg.enableHistory)ForgetTodayPreviews(*ui);
@@ -40706,7 +39832,6 @@ BOOL Wh_ModInit() {
     {
         std::lock_guard<std::mutex> lock(g_settingsMutex);
         g_settings = SettingsStore::Load();
-        g_settingsVersion++;
     }
 
     uint64_t nextGen = ++g_runtimeGen;
@@ -40793,15 +39918,6 @@ BOOL Wh_ModInit() {
     }
 
     return TRUE;
-}
-
-void Wh_ModSettingsChanged() {
-    {
-        std::lock_guard<std::mutex> lock(g_settingsMutex);
-        g_settings = SettingsStore::Load();
-        g_settingsVersion++;
-    }
-    NotifySettingsChanged();
 }
 
 static void NotifySettingsChanged() {

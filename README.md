@@ -1,5 +1,7 @@
 # JunkiNotch
 
+Từ Pro.193, mở cài đặt bằng **Ctrl + Alt + S** hoặc nút bánh răng trên dock. JunkiNotch vẫn đọc cấu hình cũ khi nâng cấp.
+
 Pro.192 kết nối lại nền Glass sau khi thanh hiện trên màn hình, khi đổi màn hình và khi máy thức dậy. Lớp mờ dùng chung đường bo với thanh.
 
 Pro.191 xử lý song song các pixel khi làm mờ chuyển động và gộp các hàng của vùng bấm trước khi gửi cho Windows.
@@ -16,7 +18,7 @@ Khi bật Glass, thanh thu gọn dùng cùng độ mờ và sắc độ kính v�
 
 Mod Windhawk cho Windows 11 x64. JunkiNotch nằm ở cạnh trên màn hình để bạn điều khiển nhạc, theo dõi lời bài hát, quản lý công việc và mở nhanh các tiện ích.
 
-**Phiên bản thử nghiệm** · 3.9.0-rc.3-pro.192 · JunkiCraft
+**Phiên bản thử nghiệm** · 3.9.0-rc.3-pro.193 · JunkiCraft
 
 **Prayer** dùng giờ máy với vị trí Thời tiết hoặc giờ địa phương cho chín thành phố Indonesia. Mặc định là MWL. Auto dùng Kemenag RI cho danh sách Indonesia và MWL cho Thời tiết. Kết quả là ước tính theo [tham số AlAdhan](https://api.aladhan.com/v1/methods), hãy đối chiếu lịch địa phương. Có thể chỉnh từng giờ ±10 phút trong Settings (giữ các giá trị cũ vượt giới hạn cho đến khi bạn đưa về khoảng này), bật nhắc trước 10 phút, âm thanh và tạm dừng nhạc khi đến giờ. Tạm dừng chỉ áp dụng khi bật nhắc đúng giờ. Pro.176 yêu cầu Windows phát âm báo SystemAsterisk. Trong thử nghiệm trên Explorer, thông báo vẫn hiện và nhạc tạm dừng nhưng chuông có thể không phát.
 
@@ -58,7 +60,7 @@ For [Windhawk PR #9020](https://github.com/ramensoftware/windhawk-mods/pull/9020
 cl /std:c++20 /EHsc /utf-8 /DUNICODE /D_UNICODE /DJUNKINOTCH_CATALOG bridge.cpp /Fe:JunkiNotchBridge.exe /link /SUBSYSTEM:WINDOWS user32.lib windowsapp.lib
 ```
 
-Với bản gửi lên kho Windhawk, dùng lệnh trên để biên dịch helper hỗ trợ tiến trình riêng. Nếu đang dùng bản phát triển Pro.176 chạy trong Explorer, bỏ `/DJUNKINOTCH_CATALOG` để dùng Bridge 1.0.169.0 với Explorer. Chỉ đăng ký một bản helper tại một thời điểm.
+Với bản gửi lên kho Windhawk, dùng lệnh trên để biên dịch helper hỗ trợ tiến trình riêng. Nếu đang dùng bản phát triển chạy trong Explorer, bỏ `/DJUNKINOTCH_CATALOG` để dùng Bridge 1.0.169.0 với Explorer. Chỉ đăng ký một bản helper tại một thời điểm.
 
 Trên máy phát triển cho phép đăng ký gói chưa đóng gói, chạy `Add-AppxPackage -Register .\AppxManifest.xml` trong Windows PowerShell tại cùng thư mục. Giữ thư mục này tại chỗ sau khi đăng ký.
 

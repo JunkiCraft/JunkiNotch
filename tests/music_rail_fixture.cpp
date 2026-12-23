@@ -16,6 +16,10 @@ int main(){
     DrawMusicRail(ctx,20,280,60,.5f,1,0,mc.brTextPrimary.Get());
     DrawMusicRail(ctx,20,280,100,.5f,1,1,mc.brTextPrimary.Get());
     ui->musicVolumeRail.value=.5f;DrawMusicVolumeRail(ctx,hw,20,280,140);
+    MediaState media{};media.identity=3;
+    for(uint64_t i=1;i<=4;++i){MediaSessionSummary item{};item.identity=i;item.title=L"Track";item.paused=true;media.sessions.push_back(item);}
+    DrawMusicSourceDots(ctx,media,150,165);
+    media.identity=4;DrawMusicSourceDots(ctx,media,150,175);
     if(FAILED(target->EndDraw()))return 4;
     std::vector<BYTE> pixels(w*h*4);if(FAILED(bitmap->CopyPixels(nullptr,w*4,UINT(pixels.size()),pixels.data())))return 5;
     int count[3]{};for(int n=0;n<3;n++)for(int y=20+40*n-10;y<20+40*n+10;y++)if(pixels[(y*w+50)*4]>200)count[n]++;
@@ -25,5 +29,12 @@ int main(){
     std::printf("%s volume hit follows visible animated width\n",hit?"PASS":"FAIL");
     BITMAPFILEHEADER fh{0x4d42,DWORD(54+pixels.size()),0,0,54};BITMAPINFOHEADER bi{40,LONG(w),-LONG(h),1,32,BI_RGB,DWORD(pixels.size()),0,0,0,0};
     auto file=fopen("rail-motion-fixture.bmp","wb");if(file){fwrite(&fh,14,1,file);fwrite(&bi,40,1,file);fwrite(pixels.data(),pixels.size(),1,file);fclose(file);}
-    return count[0]==4&&count[1]==6&&count[2]==10&&hit?0:6;
+    const auto pixel=[&](int x,int y){return int(pixels[(y*w+x)*4]);};
+    const int dim=pixel(141,165),active=pixel(153,165);
+    const auto nearThird=[&](int val){return std::abs((val-10)*3-(active-10))<=8;};
+    const bool one=active>220&&dim>65&&dim<105&&nearThird(dim)&&pixel(147,165)==dim&&pixel(159,165)==dim;
+    const bool changed=pixel(159,175)>220&&pixel(153,175)==dim&&pixel(141,175)==dim&&pixel(147,175)==dim;
+    std::printf("%s one selected media-source dot; active=%d inactive=%d\n",one?"PASS":"FAIL",active,dim);
+    std::printf("%s only newly selected dot illuminates\n",changed?"PASS":"FAIL");
+    return count[0]==4&&count[1]==6&&count[2]==10&&hit&&one&&changed?0:6;
 }

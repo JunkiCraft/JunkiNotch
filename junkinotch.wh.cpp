@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.207
+// @version         3.9.0-rc.3-pro.208
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -13,7 +13,7 @@
 
 // ==WindhawkModReadme==
 /*
-# JunkiNotch 3.9.0-rc.3-pro.207
+# JunkiNotch 3.9.0-rc.3-pro.208
 
 Mod C++23 cho Explorer trên Windows 11 x64. Nhấn Ctrl+Alt+S để mở Settings. Tìm phím tắt trong Giới thiệu, Gemini trong Trợ lý và Google Calendar trong Việc cần làm → Lịch và công việc. Settings lưu tùy chỉnh trong kho dữ liệu của mod. Mọi tùy chỉnh của mod nằm trong menu bánh răng. Cấu hình cũ vẫn được đọc khi nâng cấp.
 
@@ -5516,7 +5516,7 @@ static HttpFetchResult HttpGetHttpsUtf8Ex(
 
     HttpFetchResult res = HttpFetchResult::NetworkUnavailable;
     if (pOpen && pConn && pReq && pSend && pRecv && pQryHdr && pRead && pClose) {
-        const wchar_t* agent=options.userAgent?options.userAgent:L"JunkiNotch/3.9.0-rc.3-pro.207 (Windhawk)";
+        const wchar_t* agent=options.userAgent?options.userAgent:L"JunkiNotch/3.9.0-rc.3-pro.208 (Windhawk)";
         HINTERNET_WH hSess = pOpen(agent, 4, nullptr, nullptr, 0);
         if (!hSess) hSess = pOpen(agent, 0, nullptr, nullptr, 0);
         if (hSess) {
@@ -26853,6 +26853,22 @@ struct JunkiNotchPreviewFrame {
     HwState hardware;
 };
 
+// Source dots are not secondary text. Keep the active source near white
+// and the other dots at one third of its contrast, matching the reference.
+// The primary palette also adapts the dots to light themes.
+static void DrawMusicSourceDots(const UiDrawCtx& c,const MediaState& media,float x,float y){
+    const int n=std::min(5,int(media.sessions.size()));
+    int first=0;
+    for(int j=n;j<int(media.sessions.size());++j)
+        if(media.sessions[j].identity==media.identity)first=j-n+1;
+    for(int i=0;i<n;++i){
+        const bool selected=media.sessions[first+i].identity==media.identity;
+        auto ink=c.ui.highContrastActive&&!selected?c.pal.textSecondary:c.pal.textPrimary;
+        if(!selected&&!c.ui.highContrastActive)ink.a*=1.f/3.f;
+        c.mc.brScratch->SetColor(ink);
+        c.rt->FillEllipse(D2D1::Ellipse({x+6.f*(i-(n-1)*.5f),y},1.55f,1.55f),c.mc.brScratch.Get());
+    }
+}
 static float MusicRailHalfHeight(float hover,float pressure,float base=2.f){
     return base+ClampVal(hover,0.f,1.f)+2.f*ClampVal(pressure,0.f,1.f);
 }
@@ -31299,12 +31315,7 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
                         if(playerTravel>.92f && media.sessions.size()>1){
                             const float mx=artRc.left+artSz*.5f;
                             const float my=artRc.bottom+6.f;
-                            const int n=std::min(5,int(media.sessions.size()));
-                            int first=0;
-                            for(int j=n;j<int(media.sessions.size());++j)
-                                if(media.sessions[j].identity==media.identity)first=j-n+1;
-                            for(int i=0;i<n;++i)
-                                ui.rt->FillEllipse(D2D1::Ellipse({mx+6.f*(i-(n-1)*.5f),my},1.55f,1.55f),media.sessions[first+i].identity==media.identity?brText:brSec);
+                            DrawMusicSourceDots(ctx,media,mx,my);
                             RegisterHit(ui,HitId::MediaSessionPicker,0,{mx-18.f,my-5.f,mx+18.f,my+8.f},true);
                         }
                         if(playerRight-infoL>24.f){

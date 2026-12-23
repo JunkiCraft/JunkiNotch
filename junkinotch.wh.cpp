@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.205
+// @version         3.9.0-rc.3-pro.204
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -13,7 +13,7 @@
 
 // ==WindhawkModReadme==
 /*
-# JunkiNotch 3.9.0-rc.3-pro.205
+# JunkiNotch 3.9.0-rc.3-pro.204
 
 Mod C++23 cho Explorer trên Windows 11 x64. Nhấn Ctrl+Alt+S để mở Settings. Tìm phím tắt trong Giới thiệu, Gemini trong Trợ lý và Google Calendar trong Việc cần làm → Lịch và công việc. Settings lưu tùy chỉnh trong kho dữ liệu của mod. Mọi tùy chỉnh của mod nằm trong menu bánh răng. Cấu hình cũ vẫn được đọc khi nâng cấp.
 
@@ -1058,7 +1058,7 @@ struct MusicCaption {
     std::wstring title,artist,source,oldTitle,oldLine;
     uint64_t id=0;
     ULONGLONG changed=0,switched=0;
-    static constexpr unsigned slide=250,hold=1500,fade=208;
+    static constexpr unsigned slide=244,hold=1500,fade=208;
     float sourceAlpha(ULONGLONG now,bool reduced)const{
         if(!switched||now<switched)return 0;
         const auto age=now-switched;
@@ -5418,7 +5418,7 @@ static HttpFetchResult HttpGetHttpsUtf8Ex(
 
     HttpFetchResult res = HttpFetchResult::NetworkUnavailable;
     if (pOpen && pConn && pReq && pSend && pRecv && pQryHdr && pRead && pClose) {
-        const wchar_t* agent=options.userAgent?options.userAgent:L"JunkiNotch/3.9.0-rc.3-pro.205 (Windhawk)";
+        const wchar_t* agent=options.userAgent?options.userAgent:L"JunkiNotch/3.9.0-rc.3-pro.204 (Windhawk)";
         HINTERNET_WH hSess = pOpen(agent, 4, nullptr, nullptr, 0);
         if (!hSess) hSess = pOpen(agent, 0, nullptr, nullptr, 0);
         if (hSess) {
@@ -11626,8 +11626,8 @@ struct JunkiNotchUiController {
             if(value==end){changed=0;return false;}
             // Delay the first reveal and bridge the gap between the speaker and the rail.
             // Keep an exit grace period for the gap beside the speaker.
-            const int delay=speaker?(open?0:260):0;
-            const float ms=speaker?(open?190.f:180.f):(open?115.f:165.f);
+            const int delay=speaker?(open?(from==0?45:0):320):0;
+            const float ms=speaker?(open?240.f:200.f):(open?125.f:180.f);
             const float t=ClampVal((float(now-changed)-delay)/ms,0.f,1.f);
             const float ease=speaker&&open?1.f-(1.f-t)*(1.f-t):t*t*(3.f-2.f*t);
             value=t>=1.f?end:from+(end-from)*ease;
@@ -11635,31 +11635,6 @@ struct JunkiNotchUiController {
             return t>0.f&&t<1.f;
         }
     } musicSeekRail,musicVolumeRail,musicVolumeHover;
-    // Keep the real position and lyric cursor authoritative. Only the painted fill
-    // follows large seeks with a short, monotonic ease, never across tracks.
-    struct MusicProgressMotion {
-        uint64_t generation=0;
-        ULONGLONG sampled=0;
-        float value=0.f,target=0.f;
-        bool initialized=false,moving=false;
-        float step(uint64_t track,float fraction,ULONGLONG now,bool snap){
-            fraction=ClampVal(fraction,0.f,1.f);
-            if(snap||!initialized||generation!=track){
-                generation=track;sampled=now;value=target=fraction;initialized=true;moving=false;
-                return value;
-            }
-            if(std::abs(fraction-target)>.018f)moving=true;
-            target=fraction;
-            const float elapsed=float(now>=sampled?now-sampled:0);
-            sampled=now;
-            if(!moving||std::abs(target-value)<.0015f){value=target;moving=false;}
-            else{
-                const float ms=std::min(elapsed,32.f);
-                value+=(target-value)*(1.f-std::exp(-ms/55.f));
-            }
-            return value;
-        }
-    } musicProgress;
     Spring pageSlide;
     struct PagePose {float x,alpha;};
     PagePose pageIn{112.f,0.f},pageExit{0.f,1.f};
@@ -15741,8 +15716,8 @@ static void ComputeAdaptiveActivitySize(
                         outW = 486.0f;
                         outH = 238.0f;
                     } else {
-                        outW = inlinePane?528.f:396.f;
-                        outH = inlinePane?176.f:172.f;
+                        outW = inlinePane?560.f:396.f;
+                        outH = inlinePane?186.f:172.f;
                     }
                 } else {
                     outW = 396.f;
@@ -26781,10 +26756,10 @@ static float RailFraction(float x,const D2D1_RECT_F& rc){
     return ClampVal((x-rc.left)/std::max(1.f,rc.right-rc.left),0.f,1.f);
 }
 static void DrawMusicRail(const UiDrawCtx& c,float left,float right,float y,float fraction,
-                          float hover,float pressure,ID2D1Brush* fill,float base=2.f,float hoverGrowth=1.f,float pressGrowth=2.f){
+                          float hover,float pressure,ID2D1Brush* fill,float base=2.f){
     const float width=right-left;
     if(width<=0.f)return;
-    const float half=base+hoverGrowth*ClampVal(hover,0.f,1.f)+pressGrowth*ClampVal(pressure,0.f,1.f);
+    const float half=MusicRailHalfHeight(hover,pressure,base);
     auto track=c.pal.textPrimary;
     track.a*=c.pal.isLight?.18f:.255f;
     c.mc.brScratch->SetColor(track);
@@ -26805,7 +26780,7 @@ static void DrawMusicVolumeRail(const UiDrawCtx& c,const HwState& hw,float left,
     if(ui.hasMusicDrag(HitId::VolumeSlider)){x=ui.musicDragHit.rect.left;right=ui.musicDragHit.rect.right;}
     if(right-x<=0.f)return;
     DrawMusicRail(c,x,right,y,hw.muted?0.f:hw.volume,ui.musicVolumeHover.value,
-                  MusicRailPressure(c,HitId::VolumeSlider),c.mc.brTextPrimary.Get(),3.f,.5f,.5f);
+                  MusicRailPressure(c,HitId::VolumeSlider),c.mc.brTextPrimary.Get());
     // Only the portion that is actually visible can be clicked. Capture freezes its mapping.
     if(right-x>=8.f)RegisterHit(ui,HitId::VolumeSlider,0,{x,y-11,right,y+11},true);
 }
@@ -30750,7 +30725,7 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
             const float padX = 16.0f;
             // Lay out at full height even when the outer silhouette is still opening.
             const float musicMix=ui.expandedActivity==ActivityId::Media&&media.active&&!ui.panelPage&&!ui.mediaShowLyrics?ClampVal(ui.mediaPaneReveal.x,0.f,1.f):0.f;
-            const float musicH=172.f+4.f*musicMix;
+            const float musicH=172.f+14.f*musicMix;
             // Dock reveal adds 30 DIP below the transport, including in Reduced Motion.
             const bool playerLayout=!ui.panelPage&&ui.expandedActivity==ActivityId::Media&&
                 media.active&&!ui.mediaShowLyrics;
@@ -31171,11 +31146,11 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
                     const float span=bodyR-bodyL;
                     const float playerW=std::min(span,364.f-110.f*requestedPane);
                     const float paneWidth=std::max(0.f,span-playerW);
-                    const bool split=paneWidth>156.f&&requestedPane>.22f;
+                    const bool split=paneWidth>172.f&&requestedPane>.22f;
                     const float playerRight=bodyR-paneWidth;
                     // Anchor the lyric text near the final divider while the player contracts.
                     const float lyricLeft=playerRight+26.f;
-                    const float laneT=ClampVal((paneWidth-156.f)/82.f,0.f,1.f);
+                    const float laneT=ClampVal((paneWidth-172.f)/98.f,0.f,1.f);
                     const float laneAlpha=laneT*laneT*(3.f-2.f*laneT);
                     auto fadeLane=[&](float opacity){
                         if(opacity>=.995f)return false;
@@ -31233,19 +31208,19 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
                                 body.rt->DrawTextW(value.data(),UINT32(value.size()),face,
                                     D2D1::RectF(infoL,y,infoRight,y+height),mc.brScratch.Get(),D2D1_DRAW_TEXT_OPTIONS_CLIP);
                             };
-                            const float out=ClampVal(1.f-age/105.f,0.f,1.f);
-                            const float enter=ClampVal(1.f-(age-70.f)/(MusicCaption::slide-70.f),0.f,1.f);
+                            const float out=std::max(0.f,1.f-age/164.f);
+                            const float enter=std::max(0.f,1.f-age/MusicCaption::slide);
                             const float travel=enter*enter;
                             const float artistAlpha=ui.highContrastActive?1.f:.49f;
                             if(out>0){
-                                const float lift=5.f*(1-out*out);
+                                const float lift=9.f*(1-out*out);
                                 line(cap.oldTitle,title,titleY-lift,20.f,out);
                                 line(cap.oldLine,meta,mid-lift,17.f,artistAlpha*out);
                             }
                             const float visible=1.f-travel;
-                            line(media.title,title,titleY+6.f*travel,20.f,visible);
-                            if(source>0)line(cap.source,meta,mid+5.f*travel,17.f,source*visible*(ui.highContrastActive?1.f:.88f));
-                            line(media.artist,meta,mid+5.f*travel+3.f*source,17.f,artistAlpha*visible*(1-source));
+                            line(media.title,title,titleY+10.f*travel,20.f,visible);
+                            if(source>0)line(cap.source,meta,mid+9.f*travel,17.f,source*visible*(ui.highContrastActive?1.f:.88f));
+                            line(media.artist,meta,mid+9.f*travel+3.f*source,17.f,artistAlpha*visible*(1-source));
                             });
                         }
                         // Move controls with the lower contour while it is growing.
@@ -31276,14 +31251,8 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
                                 if(faded)ui.rt->PopLayer();
                             }
                             const float volumeStart=std::max(center+spread+18.f,volume.left-64.f);
-                            if(requestedPane<.53f&&hw.audioReady&&volume.left-volumeStart>26.f){
-                                const bool faded=fadeLane(1.f-ui.DockReveal(requestedPane/.53f));
-                                const bool saved=ui.flow.suppressHits;
-                                if(requestedPane>=.05f)ui.flow.suppressHits=true;
+                            if(requestedPane<.05f&&hw.audioReady&&volume.left-volumeStart>26.f)
                                 DrawMusicVolumeRail(ctx,hw,volumeStart,volume.left,buttonY);
-                                ui.flow.suppressHits=saved;
-                                if(faded)ui.rt->PopLayer();
-                            }
                         }
                         if(split&&laneAlpha>.001f&&playerTravel>.64f){
                             const bool faded=fadeLane(laneAlpha);
@@ -31292,7 +31261,7 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
                             // Lay out once at the destination width. Scale only during entry
                             // so adjacent lines keep the same breaks until the lane settles.
                             const float laneW=bodyR-lyricLeft;
-                            const float fit=std::min(1.f,laneW/216.f);
+                            const float fit=std::min(1.f,laneW/244.f);
                             const bool scaled=fit<.999f;
                             D2D1::Matrix3x2F prevLane{};
                             if(scaled){
@@ -31379,12 +31348,10 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
                         const float pressure=MusicRailPressure(ctx,HitId::MediaSeekBar);
                         const float base=ui.mediaShowLyrics?LiquidDesign::kTrackHeight*.5f:2.f;
                         const float halfTrack=MusicRailHalfHeight(ui.musicSeekRail.value,pressure,base);
-                        const float paintedRatio=ui.musicProgress.step(media.trackGeneration,float(ratio),GetTickCount64(),
-                            IsReducedMotionActive(cfg)||!media.hasTimeline);
-                        DrawMusicRail(ctx,progL,progR,barY,paintedRatio,ui.musicSeekRail.value,pressure,
+                        DrawMusicRail(ctx,progL,progR,barY,float(ratio),ui.musicSeekRail.value,pressure,
                                       ui.mediaShowLyrics?brFill:brText,base);
                         if (media.hasTimeline && media.canSeek) {
-                            const float fillX=progL+(progR-progL)*paintedRatio;
+                            const float fillX=progL+float((progR-progL)*ratio);
                             if(ui.mediaShowLyrics||ui.highContrastActive){
                                 const float radius=std::max(halfTrack,ui.mediaShowLyrics?4.2f:2.5f);
                                 ui.rt->FillEllipse(D2D1::Ellipse({fillX,barY},radius,radius),brText);
@@ -32813,20 +32780,10 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
                 }
             }
             if(!pageOut&&!flowOut&&compactPlayer&&playerTravel>.91f&&h>100.f&&cfg.dockEnabled){
-                // Lyrics is a focused player: fade page dots and side arrows with
-                // the same width-driven phase. Keyboard navigation remains available.
-                const float navAlpha=(!targetPage&&media.active&&!ui.keyboardModeActive)?
-                    1.f-ui.DockReveal(musicMix/.70f):1.f;
-                if(navAlpha>.002f){
-                    const bool wasSuppressed=ui.flow.suppressHits;
-                    ui.flow.suppressHits=wasSuppressed||ui.mode!=JunkiNotchVisualMode::Expanded||navAlpha<.85f;
-                    const bool faded=navAlpha<.998f&&mc.surfaceLayer;
-                    if(faded)ui.rt->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(),nullptr,
-                        D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,D2D1::Matrix3x2F::Identity(),navAlpha),mc.surfaceLayer.Get());
-                    DrawPanelPages(ctx,cx,topY,bottom,w);
-                    if(faded)ui.rt->PopLayer();
-                    ui.flow.suppressHits=wasSuppressed;
-                }
+                const bool wasSuppressed=ui.flow.suppressHits;
+                ui.flow.suppressHits=ui.mode!=JunkiNotchVisualMode::Expanded;
+                DrawPanelPages(ctx,cx,topY,bottom,w);
+                ui.flow.suppressHits=wasSuppressed;
             }
             if (!flowOut && cfg.dockEnabled && ui.expandedActivity!=ActivityId::Media && !IsAskPanel(ui)&&!IsTranslation(ui)) {
                 DrawActivityDock(ctx, bodyL, bodyR, contentRc.bottom - 30.0f, cfg);
@@ -37664,8 +37621,6 @@ static void StepAllAnimations(JunkiNotchUiController& ui, bool forceRender = fal
         ui.panelPage==0&&!ui.mediaShowLyrics&&!ui.flow.suppressHits;
     const bool seekSurface=ui.mode==JunkiNotchVisualMode::Expanded&&ui.expandedActivity==ActivityId::Media&&
         !ui.panelPage&&!ui.flow.suppressHits;
-    if(!seekSurface)ui.musicProgress.initialized=ui.musicProgress.moving=false;
-    ui.renderDirty|=seekSurface&&ui.musicProgress.moving;
     const bool seekHot=ui.activeDragId==HitId::MediaSeekBar||ui.hoveredId==HitId::MediaSeekBar;
     const bool volumeTrackHot=ui.activeDragId==HitId::VolumeSlider||ui.hoveredId==HitId::VolumeSlider;
     const bool volumeHot=ui.mediaVolumeOpen||volumeTrackHot||ui.hoveredId==HitId::MediaVolumeReveal;
@@ -37784,7 +37739,7 @@ static void StepAllAnimations(JunkiNotchUiController& ui, bool forceRender = fal
         ui.renderDirty=true;
     }
     const bool dockMoving=ui.AdvanceDockHeat(menuAvailable&&menuTarget>0.f,reduceIcons,dt);
-    bool selectionMoving=ui.todayScroll.x!=ui.todayScroll.t||shelfLanding||seekMoving||volumeMoving||volumeHoverMoving||ui.musicProgress.moving||ui.pomoTrackMoving||dockMoving||arrowsMoving||ui.bellTick!=0||ui.drinkTick!=0||ui.waterTick!=0||ui.pomoTick!=0||ui.panelMenuProgress!=menuTarget||ui.PageNeedsFrame();
+    bool selectionMoving=ui.todayScroll.x!=ui.todayScroll.t||shelfLanding||seekMoving||volumeMoving||volumeHoverMoving||ui.pomoTrackMoving||dockMoving||arrowsMoving||ui.bellTick!=0||ui.drinkTick!=0||ui.waterTick!=0||ui.pomoTick!=0||ui.panelMenuProgress!=menuTarget||ui.PageNeedsFrame();
     for(auto& lens:ui.segmentLenses){
         ui.renderDirty|=LiquidDesign::Approach(lens,lens.t,dt,24.f,reduceIcons);
         selectionMoving|=!lens.IsSettled(.012f);

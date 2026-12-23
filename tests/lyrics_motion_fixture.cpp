@@ -14,14 +14,14 @@ int main(){
     u.lyricsTrackKey=MakeTrackLyricsKey(m);u.lyricTrackGeneration=m.trackGeneration;u.lyricSourceEpoch=m.sourceEpoch;u.shownTrack=m.trackGeneration;u.lyricsData.trackKey=u.lyricsTrackKey;u.lyricsData.trackGeneration=m.trackGeneration;u.lyricsData.sourceEpoch=m.sourceEpoch;u.lyricsData.status=LyricsStatus::Synced;u.lyricsData.lines={{0,10,L"Synthetic line one",{},false,-1},{10,20,L"Synthetic line two",{},false,-1},{20,32,L"Synthetic line three",{},false,-1},{32,44,L"Synthetic line four",{},false,-1}};u.lyricActiveIdx=2;u.lyricNextIdx=3;
     float w,h,r,a;ComputeTargetGeometry(u,c,m,w,h,r,a);u.spW.Snap(w);u.spH.Snap(h);u.spBotR.Snap(r);u.spAlpha.Snap(a);
     constexpr int fw=600,fh=210;std::ofstream video("lyrics-reversal.bgra",std::ios::binary);
-    bool stable=true,notBlank=true,hits=true,lyricsPreserved=true;int toggles=0;float prevWidth=u.spW.x,maxStep=0,minHeight=u.spH.x,maxHeight=u.spH.x;
+    bool stable=true,notBlank=true,hits=true,lyricsPreserved=true;int toggles=0;float prevWidth=u.spW.x,maxStep=0;
     for(int n=0;n<100;n++){
         if(n<45&&n%5==0){
             HandleClickAction(u,{HitId::MediaInlineLyrics,0,{},true},0);++toggles;
         }
         ComputeTargetGeometry(u,c,m,w,h,r,a);u.spW.t=w;u.spH.t=h;u.spBotR.t=r;u.spAlpha.t=a;u.mediaPaneReveal.t=u.mediaInlineLyrics?1.f:0.f;
         AdvanceJunkiNotchShape(u,c,1.f/60,true,true);AdvanceInlineLyricsPose(u,c,m,1.f/60,false);
-        const auto g=ComputeMaterialGeometry(u,c);maxStep=std::max(maxStep,std::abs(g.w-prevWidth));prevWidth=g.w;minHeight=std::min(minHeight,g.h);maxHeight=std::max(maxHeight,g.h);
+        const auto g=ComputeMaterialGeometry(u,c);maxStep=std::max(maxStep,std::abs(g.w-prevWidth));prevWidth=g.w;
         stable&=g.cx==u.canvasDipW*.5f&&g.topY==0.f&&u.mode==JunkiNotchVisualMode::Expanded;
         RenderJunkiNotch(u,false,&in);GdiFlush();if(!u.dibBits||u.canvasPxW<fw||u.canvasPxH<fh)return 3;
         auto* px=static_cast<const uint32_t*>(u.dibBits);notBlank&=(px[u.canvasPxW*20+int(g.cx)]>>24)>180;
@@ -29,12 +29,9 @@ int main(){
         lyricsPreserved&=u.lyricsData.status==LyricsStatus::Synced&&u.lyricsData.lines.size()==4;
         for(int y=0;y<fh;y++)video.write(reinterpret_cast<const char*>(px+u.canvasPxW*y+int(g.cx)-fw/2),fw*4);
     }
-    const bool navHidden=std::none_of(u.pendingHits.begin(),u.pendingHits.end(),[](const auto& hit){return hit.id==HitId::PanelPage;});
-    std::printf("%s lyrics mode hides page navigation hit targets\n",navHidden?"PASS":"FAIL");
     const bool done=toggles==9&&u.mediaInlineLyrics&&std::abs(u.spW.x-u.spW.t)<.2f&&std::abs(u.mediaPaneReveal.x-1.f)<.002f;
     std::printf("%s rendered 100 frames, center/top anchored and no blank panel\n",stable&&notBlank?"PASS":"FAIL");
     std::printf("%s every render has one visible lyrics toggle hit and retained lyrics\n",hits&&lyricsPreserved?"PASS":"FAIL");
     std::printf("%s nine reversals settle into final open pose, max width step %.2f DIP\n",done&&maxStep<24.f?"PASS":"FAIL",maxStep);
-    std::printf("%s lyrics toggle keeps panel height within %.2f DIP\n",maxHeight-minHeight<5.f?"PASS":"FAIL",maxHeight-minHeight);
-    return stable&&notBlank&&hits&&lyricsPreserved&&done&&maxStep<24.f&&maxHeight-minHeight<5.f&&navHidden?0:1;
+    return stable&&notBlank&&hits&&lyricsPreserved&&done&&maxStep<24.f?0:1;
 }

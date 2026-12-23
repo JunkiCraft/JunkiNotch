@@ -188,6 +188,30 @@ int main(int argc,char** argv){
         expect("retired page cannot route",!PageAvailable(5,cfg)&&ActivityPage(ActivityId::Weather)==7&&ActivityPage(ActivityId::History)==6);
         u.panelPage=5;NormalizePage(u,cfg);expect("retired current page normalized",IsDockPage(u.panelPage));
     }
+    {
+        HWND window=CreateWindowExW(0,L"STATIC",L"Fixture",WS_POPUP,0,0,320,200,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
+        expect("right-click fixture window created",window!=nullptr);
+        if(window){
+            auto owner=std::make_unique<JunkiNotchUiController>();auto& u=*owner;u.studioSample=true;u.frameScale=1.f;
+            SetWindowLongPtrW(window,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(&u));
+            const auto settings=g_settings;g_settings=ModSettings{};g_settings.appearanceGlass=true;
+            bool stable=true;
+            for(auto mode:{JunkiNotchVisualMode::Compact,JunkiNotchVisualMode::Expanded}){
+                u.mode=mode;
+                for(auto theme:{JunkiNotchTheme::LiquidGlass,JunkiNotchTheme::Acrylic,JunkiNotchTheme::Mica,JunkiNotchTheme::Solid}){
+                    g_settings.theme=theme;u.hasQuickTheme=false;u.quickTheme=JunkiNotchTheme::LiquidGlass;
+                    const auto before=ResolveEffectiveTheme(u,g_settings);
+                    JunkiNotchWndProcImpl(window,WM_RBUTTONUP,0,MAKELPARAM(35,45));
+                    stable&=!u.hasQuickTheme&&ResolveEffectiveTheme(u,g_settings)==before;
+                }
+            }
+            expect("empty background right-click preserves all four themes in compact and expanded",stable);
+            u.mode=JunkiNotchVisualMode::Expanded;u.hasQuickTheme=true;u.quickTheme=JunkiNotchTheme::Mica;
+            JunkiNotchWndProcImpl(window,WM_RBUTTONUP,0,MAKELPARAM(35,45));
+            expect("right-click preserves explicitly chosen override",u.hasQuickTheme&&u.quickTheme==JunkiNotchTheme::Mica);
+            g_settings=settings;SetWindowLongPtrW(window,GWLP_USERDATA,0);DestroyWindow(window);
+        }
+    }
     if(argc==2&&std::string(argv[1])=="--live"){
     req.title=L"E85";req.artist=L"Don Toliver";req.album=L"OCTANE";req.durationSec=153;
     bool red=TryAdditionalLyrics(req,true,data,nullptr,0);std::printf("LIVE lrc.red %s (lines=%zu, no contents logged)\n",red?"PASS":"UNVERIFIED",red?data.lines.size():0);

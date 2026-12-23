@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.200
+// @version         3.9.0-rc.3-pro.201
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -13,7 +13,7 @@
 
 // ==WindhawkModReadme==
 /*
-# JunkiNotch 3.9.0-rc.3-pro.200
+# JunkiNotch 3.9.0-rc.3-pro.201
 
 Mod C++23 cho Explorer trên Windows 11 x64. Nhấn Ctrl+Alt+S để mở Settings. Tìm phím tắt trong Giới thiệu, Gemini trong Trợ lý và Google Calendar trong Việc cần làm → Lịch và công việc. Settings lưu tùy chỉnh trong kho dữ liệu của mod. Mọi tùy chỉnh của mod nằm trong menu bánh răng. Cấu hình cũ vẫn được đọc khi nâng cấp.
 
@@ -5418,7 +5418,7 @@ static HttpFetchResult HttpGetHttpsUtf8Ex(
 
     HttpFetchResult res = HttpFetchResult::NetworkUnavailable;
     if (pOpen && pConn && pReq && pSend && pRecv && pQryHdr && pRead && pClose) {
-        const wchar_t* agent=options.userAgent?options.userAgent:L"JunkiNotch/3.9.0-rc.3-pro.200 (Windhawk)";
+        const wchar_t* agent=options.userAgent?options.userAgent:L"JunkiNotch/3.9.0-rc.3-pro.201 (Windhawk)";
         HINTERNET_WH hSess = pOpen(agent, 4, nullptr, nullptr, 0);
         if (!hSess) hSess = pOpen(agent, 0, nullptr, nullptr, 0);
         if (hSess) {
@@ -16550,25 +16550,6 @@ static const wchar_t* ThemeShortLabel(JunkiNotchTheme t) {
         case JunkiNotchTheme::Mica: return L"Mica";
     }
     return L"Liquid";
-}
-
-static const wchar_t* ThemeFullLabel(JunkiNotchTheme t, UiLang lang) {
-    if (lang == UiLang::Vi) {
-        switch (t) {
-            case JunkiNotchTheme::Solid: return L"Giao diện: Solid";
-            case JunkiNotchTheme::Acrylic: return L"Giao diện: Acrylic";
-            case JunkiNotchTheme::LiquidGlass: return L"Giao diện: Liquid Glass";
-            case JunkiNotchTheme::Mica: return L"Giao diện: Mica";
-        }
-        return L"Giao diện: Liquid Glass";
-    }
-    switch (t) {
-        case JunkiNotchTheme::Solid: return L"Theme: Solid";
-        case JunkiNotchTheme::Acrylic: return L"Theme: Acrylic";
-        case JunkiNotchTheme::LiquidGlass: return L"Theme: Liquid Glass";
-        case JunkiNotchTheme::Mica: return L"Theme: Mica";
-    }
-    return L"Theme: Liquid Glass";
 }
 
 static bool ReadRegistryDword(HKEY root, const wchar_t* subkey, const wchar_t* valueName, DWORD defaultVal) {
@@ -33577,47 +33558,6 @@ static void ExecuteScreenshotTool() {
     }
 }
 
-static void CycleJunkiNotchTheme(JunkiNotchUiController& ui) {
-    ModSettings cfg = GetSettingsCopy();
-    JunkiNotchTheme cur = ResolveEffectiveTheme(ui, cfg);
-    JunkiNotchTheme next = JunkiNotchTheme::LiquidGlass;
-    switch (cur) {
-        case JunkiNotchTheme::Solid:       next = JunkiNotchTheme::Acrylic; break;
-        case JunkiNotchTheme::Acrylic:     next = JunkiNotchTheme::LiquidGlass; break;
-        case JunkiNotchTheme::LiquidGlass: next = JunkiNotchTheme::Mica; break;
-        case JunkiNotchTheme::Mica:        next = JunkiNotchTheme::Solid; break;
-    }
-    ui.hasQuickTheme = true;
-    ui.quickTheme = next;
-    InvalidateMaterialCaches(ui, true);
-
-    double p50 = 0.0, p95 = 0.0, p99 = 0.0;
-    ui.frameSched.ComputePercentiles(p50, p95, p99);
-    const double invN = (ui.perfCounters.stageSamples > 0) ? (1.0 / static_cast<double>(ui.perfCounters.stageSamples)) : 0.0;
-    Wh_Log(L"Theme switched to %s (lastFrame=%.2fms, P50=%.2fms, P95=%.2fms, P99=%.2fms, frames=%llu, pres=%llu, src=%s, coldD2d=%.2fms, coldWnd=%.2fms, coldD3d=%.2fms, coldDupl=%.2fms, coldEff=%.2fms, coldOpt=%.2fms, coldVis=%.2fms, coldCmp=%.2fms, avgCapUs=%.1f, avgRdUs=%.1f, avgEffUs=%.1f, avgCmpUs=%.1f, avgPrsUs=%.1f, acHit=%llu/%llu, lqHit=%llu/%llu)",
-           ThemeShortLabel(next), ui.statLastRenderMs, p50, p95, p99,
-           static_cast<unsigned long long>(ui.statFramesRendered),
-           static_cast<unsigned long long>(ui.statFramesPresented),
-           ui.perfCounters.backdropSource,
-           ui.perfCounters.coldInitD2dMs, ui.perfCounters.coldCreateWndMs,
-           ui.perfCounters.coldD3dCreateMs, ui.perfCounters.coldDuplMs, ui.perfCounters.coldEffectsMs,
-           ui.perfCounters.coldOptMapMs, ui.perfCounters.coldFirstVisibleMs, ui.perfCounters.coldFirstCompositeMs,
-           ui.perfCounters.captureUsSum * invN, ui.perfCounters.readbackUsSum * invN, ui.perfCounters.effectUsSum * invN,
-           ui.perfCounters.compositeUsSum * invN, ui.perfCounters.presentUsSum * invN,
-           static_cast<unsigned long long>(ui.perfCounters.acrylicCacheHits),
-           static_cast<unsigned long long>(ui.perfCounters.acrylicCacheHits + ui.perfCounters.acrylicCacheMisses),
-           static_cast<unsigned long long>(ui.perfCounters.liquidCacheHits),
-           static_cast<unsigned long long>(ui.perfCounters.liquidCacheHits + ui.perfCounters.liquidCacheMisses));
-
-    if (ui.mode != JunkiNotchVisualMode::Expanded && ui.mode != JunkiNotchVisualMode::DropTarget) {
-        OsdEvent ev;
-        ev.kind = OsdKind::ThemeChange;
-        ev.flag = true;
-        ev.text = ThemeFullLabel(next, cfg.resolvedLang);
-        PostOsdEvent(ev);
-    }
-}
-
 #include <commctrl.h>
 #include <oleacc.h>
 static void NotifySettingsChanged();
@@ -38888,8 +38828,8 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
                 }
                 return 0;
             }
-            CycleJunkiNotchTheme(*ui);
-            StepAllAnimations(*ui, true);
+            // Empty background and non-context controls must never select a material.
+            // Theme changes are explicit in Settings or the context menu.
             return 0;
         }
 

@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.233
+// @version         3.9.0-rc.3-pro.234
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -11609,6 +11609,7 @@ struct ClearGpuPresenter {
     HWND visualHwnd=nullptr;int visualX=0,visualY=0;
     std::wstring adapterName;
     RECT visualClip{};bool clipValid=false,clipExpanded=false;
+    unsigned clipSettleDeferrals=0;ULONGLONG clipSettleRetryAt=0;
     ComPtr<ID3D11Device> device;ComPtr<IDXGISwapChain1> swap;
     ComPtr<IDCompositionDevice> composition;ComPtr<IDCompositionTarget> target;ComPtr<IDCompositionVisual> visual;
     ComPtr<ID2D1Device> d2dDevice;ComPtr<ID2D1DeviceContext> context;ComPtr<ID2D1Bitmap1> bitmap;
@@ -11621,6 +11622,30 @@ struct ClearGpuPresenter {
     uint64_t wacMaskTransitions=0;
 };
 
+enum class ClearGpuFailureStage : DWORD { None, Initialize, Affinity, EndDraw, Position, GrowClip, SettleClip, Present };
+// UI-thread-owned retry state, not tied to the disposable DComp surface.
+// No automatic retry before a successful present or for denied permissions.
+struct ClearGpuRecoveryState {
+    bool everPresented=false;unsigned attempts=0;ULONGLONG retryAt=0,healthySince=0;
+    ClearGpuFailureStage lastStage=ClearGpuFailureStage::None;HRESULT lastError=S_OK;
+    static bool retryable(ClearGpuFailureStage stage,HRESULT error){
+        if(stage==ClearGpuFailureStage::Affinity||stage==ClearGpuFailureStage::None||error==E_ACCESSDENIED||error==DXGI_ERROR_ACCESS_DENIED)return false;
+        if(error==D2DERR_RECREATE_TARGET||error==DXGI_ERROR_DEVICE_REMOVED||error==DXGI_ERROR_DEVICE_RESET||error==DXGI_ERROR_ACCESS_LOST||error==DXGI_ERROR_NOT_CURRENTLY_AVAILABLE)return true;
+        return error==E_FAIL&&(stage==ClearGpuFailureStage::Position||stage==ClearGpuFailureStage::GrowClip||stage==ClearGpuFailureStage::SettleClip);
+    }
+    void failure(ClearGpuFailureStage stage,HRESULT error,ULONGLONG now){
+        lastStage=stage;lastError=error;healthySince=0;retryAt=0;
+        if(everPresented&&attempts<2&&retryable(stage,error))retryAt=now+(attempts?10000:3000);
+    }
+    bool claim(ULONGLONG now,bool eligible){
+        if(!eligible||!retryAt||now<retryAt||attempts>=2)return false;
+        retryAt=0;++attempts;return true;
+    }
+    void presented(ULONGLONG now){
+        everPresented=true;if(!healthySince)healthySince=now;
+        if(now-healthySince>=30000)attempts=0;
+    }
+};
 struct JunkiNotchUiController {
     IslandMorph morph;
     PageLayers pageLayers;
@@ -11679,7 +11704,7 @@ struct JunkiNotchUiController {
     ComPtr<ID2D1RenderTarget> rt;
     ComPtr<ID2D1DCRenderTarget> gdiRt;
     ComPtr<ID2D1DeviceContext> dc;
-    ClearGpuPresenter clearGpu;bool clearGpuFailed=false,clearGpuRestoreVisible=false,clearCpuSurface=false,clearCaptureAffinityVerified=false;HRESULT clearGpuError=S_OK;
+    ClearGpuPresenter clearGpu;ClearGpuRecoveryState clearGpuRecovery;bool clearGpuFailed=false,clearGpuRestoreVisible=false,clearCpuSurface=false,clearCaptureAffinityVerified=false;HRESULT clearGpuError=S_OK;
     ComPtr<IDWriteFactory> dwriteFactory;
     ComPtr<IWICImagingFactory> wicFactory;
 
@@ -12956,7 +12981,7 @@ static void DestroyClearGpuPresenter(JunkiNotchUiController& ui){
     gpu.bitmap.Reset();gpu.context.Reset();gpu.d2dDevice.Reset();gpu.visual.Reset();gpu.target.Reset();gpu.composition.Reset();gpu.swap.Reset();gpu.device.Reset();
     if(gpu.visualHwnd&&IsWindow(gpu.visualHwnd))DestroyWindow(gpu.visualHwnd);
     gpu.visualHwnd=nullptr;UnregisterClassW(kClearGpuVisualClass,GetModuleHandleW(nullptr));
-    gpu.active=false;gpu.styleApplied=false;gpu.detached=false;gpu.regionSerial=0;gpu.monitor=nullptr;gpu.adapterName.clear();gpu.clipValid=false;gpu.clipExpanded=false;ui.clearDxgiFramePresented=false;
+    gpu.active=false;gpu.styleApplied=false;gpu.detached=false;gpu.regionSerial=0;gpu.monitor=nullptr;gpu.adapterName.clear();gpu.clipValid=false;gpu.clipExpanded=false;gpu.clipSettleDeferrals=0;gpu.clipSettleRetryAt=0;ui.clearDxgiFramePresented=false;
 }
 static bool IsClearDiscreteAdapterDescription(const DXGI_ADAPTER_DESC1& desc,bool architectureKnown,bool uma){
     return architectureKnown&&!uma&&desc.DedicatedVideoMemory>0&&!(desc.Flags&(DXGI_ADAPTER_FLAG_SOFTWARE|DXGI_ADAPTER_FLAG_REMOTE));
@@ -13046,11 +13071,14 @@ struct WacShaderQaRecordV2 {
     int32_t requestW,requestH,validW,validH;
 };
 static_assert(sizeof(WacShaderQaRecordV2)==120);
+struct WacShaderQaRecordV3 {WacShaderQaRecordV2 v2;DWORD gpuFailed,stage,error,attempts;uint64_t retryAt;};
+static_assert(sizeof(WacShaderQaRecordV3)==144);
 static void NoteWacShaderPresented(JunkiNotchUiController& ui,bool shader){
     auto& gpu=ui.clearGpu;gpu.wacShaderPresented=shader;
     if(shader)++gpu.wacShaderFramesPresented;
     else if(gpu.active){++gpu.wacFallbackFramesPresented;++gpu.wacRejectCounts[size_t(gpu.wacLastReject)];}
     const ULONGLONG now=GetTickCount64();
+    if(gpu.active)ui.clearGpuRecovery.presented(now);
     if(now<gpu.wacQaNextTick)return;
     gpu.wacQaNextTick=now+250;
     auto fill=[&](WacShaderQaRecord& record,DWORD version){
@@ -13074,17 +13102,57 @@ static void NoteWacShaderPresented(JunkiNotchUiController& ui,bool shader){
         }
         CloseHandle(mapping);
     }
+    if(HANDLE mapping=OpenFileMappingW(FILE_MAP_WRITE,FALSE,L"Local\\JunkiNotch_WacShaderQA_v3")){
+        if(auto* r=static_cast<WacShaderQaRecordV3*>(MapViewOfFile(mapping,FILE_MAP_WRITE,0,0,sizeof(WacShaderQaRecordV3)))){
+            InterlockedIncrement(&r->v2.v1.sequence);fill(r->v2.v1,3);
+            std::copy(gpu.wacRejectCounts.begin(),gpu.wacRejectCounts.end(),r->v2.reasons);
+            r->v2.maskTransitions=gpu.wacMaskTransitions;const auto& e=ui.backdrop.wacEnvelope.roi;const auto& v=ui.backdrop.validCanvasPxRc;
+            r->v2.requestW=e.right-e.left;r->v2.requestH=e.bottom-e.top;r->v2.validW=v.right-v.left;r->v2.validH=v.bottom-v.top;
+            r->gpuFailed=ui.clearGpuFailed;r->stage=DWORD(ui.clearGpuRecovery.lastStage);r->error=DWORD(ui.clearGpuRecovery.lastError);
+            r->attempts=ui.clearGpuRecovery.attempts;r->retryAt=ui.clearGpuRecovery.retryAt;
+            MemoryBarrier();InterlockedIncrement(&r->v2.v1.sequence);UnmapViewOfFile(r);
+        }
+        CloseHandle(mapping);
+    }
 }
+
 // Present with compositor queue pacing; a one-frame DO_NOT_WAIT queue discarded
 // real motion updates under load. No per-frame DwmFlush, only lifecycle flushes.
 static HRESULT PresentClearGpu(JunkiNotchUiController& ui){return ui.clearGpu.active&&!ui.clearGpu.detached&&!ui.clearGpuFailed&&ui.clearGpu.swap?ui.clearGpu.swap->Present(0,0):E_UNEXPECTED;}
-static bool WantsClearGpuPresenter(const JunkiNotchUiController& ui,const ModSettings& cfg){
-    return !ui.studioSample&&!ui.clearGpuFailed&&ui.hwnd&&ui.inputHwnd&&IsWindow(ui.inputHwnd)&&
+static bool RequestedClearGpuPresenter(const JunkiNotchUiController& ui,const ModSettings& cfg){
+    return !ui.studioSample&&ui.hwnd&&ui.inputHwnd&&IsWindow(ui.inputHwnd)&&
         cfg.alternatePreset==AlternateMaterialPreset::ClearGlass&&cfg.appearanceGlass&&cfg.clearGlassRealOptics&&cfg.liveBackdrop&&
         cfg.clearGlassRenderer==ClearGlassRenderer::DiscreteGpu&&
         !cfg.diagnosticBackdrop&&!ui.hasQuickTheme&&ui.systemTransparencyEnabled&&!ui.highContrastActive;
 }
 
+static bool WantsClearGpuPresenter(const JunkiNotchUiController& ui,const ModSettings& cfg){
+    return !ui.clearGpuFailed&&RequestedClearGpuPresenter(ui,cfg);
+}
+static void NoteClearGpuFailure(JunkiNotchUiController& ui,ClearGpuFailureStage stage,HRESULT hr){
+    ui.clearGpuFailed=true;ui.clearGpuError=hr;ui.surfaceDirty=true;ui.renderDirty=true;
+    ui.clearGpuRecovery.failure(stage,hr,GetTickCount64());
+    if(g_whModContextActive.load(std::memory_order_acquire))Wh_Log(L"Clear GPU failed stage=%u HRESULT=0x%08X retries=%u",unsigned(stage),unsigned(hr),ui.clearGpuRecovery.attempts);
+}
+static bool ClearGpuRecoveryPoseEligible(const JunkiNotchUiController& ui){
+    return (ui.mode==JunkiNotchVisualMode::Compact||ui.mode==JunkiNotchVisualMode::Expanded)&&
+        ui.spW.IsSettled(.12f)&&ui.spH.IsSettled(.12f)&&ui.spBotR.IsSettled(.12f)&&ui.spAlpha.IsSettled(.01f)&&
+        !ui.ws.dragging&&ui.activeDragId==HitId::None&&!ui.PageNeedsFrame()&&!ui.InlineLyricsNeedsFrame()&&!ui.flow.transitioning&&!ui.flow.quickOpen;
+}
+static void TryClearGpuRecovery(JunkiNotchUiController& ui,const ModSettings& cfg){
+    if(!ui.clearGpuFailed||!ui.clearGpuRecovery.retryAt||!RequestedClearGpuPresenter(ui,cfg))return;
+    // Retry from a settled, already-presented CPU fallback, never during a
+    // transition or an unverified capture policy. Existing surface replacement
+    // hides/blank-coordinator and purges the old worker before new GPU capture.
+    DWORD affinity=0;
+    const bool eligible=!ui.clearGpu.active&&ui.rt&&ui.clearCpuSurface&&ui.inputFrame&&IsWindowVisible(ui.hwnd)&&
+        !ui.workstationLocked&&!ui.hiddenByFullscreen&&!ui.screenshotHiding&&!ui.clearDxgiReleaseAffinityPending&&
+        ui.displayAffinityExcluded&&ui.activeBackdropKind==BackdropProviderKind::DesktopDuplication&&
+        GetWindowDisplayAffinity(ui.hwnd,&affinity)&&affinity==WDA_EXCLUDEFROMCAPTURE&&ClearGpuRecoveryPoseEligible(ui);
+    if(ui.clearGpuRecovery.claim(GetTickCount64(),eligible)){
+        ui.clearGpuFailed=false;ui.clearGpuError=S_OK;ui.surfaceDirty=true;ui.renderDirty=true;
+    }
+}
 static bool WantsClearCpuRenderer(const JunkiNotchUiController& ui,const ModSettings& cfg){
     return !ui.studioSample&&!ui.hasQuickTheme&&cfg.alternatePreset==AlternateMaterialPreset::ClearGlass&&cfg.appearanceGlass&&
         (!cfg.clearGlassRealOptics||!cfg.liveBackdrop||cfg.clearGlassRenderer==ClearGlassRenderer::CpuGdi||ui.clearGpuFailed);
@@ -13215,6 +13283,7 @@ static bool EnsureMaterialBrushes(JunkiNotchUiController& ui) {
 }
 
 static bool EnsureRenderSurface(JunkiNotchUiController& ui, const ModSettings& cfg) {
+    TryClearGpuRecovery(ui,cfg);
     const bool wantGpu=WantsClearGpuPresenter(ui,cfg),wantCpu=WantsClearCpuRenderer(ui,cfg);
     if (ui.rt && !ui.surfaceDirty&&ui.clearGpu.active==wantGpu&&ui.clearCpuSurface==wantCpu) {
         return true;
@@ -13285,8 +13354,7 @@ static bool EnsureRenderSurface(JunkiNotchUiController& ui, const ModSettings& c
     if(wantGpu){
         const HRESULT hr=InitClearGpuPresenter(ui);
         if(FAILED(hr)){
-            ui.clearGpuFailed=true;ui.clearGpuError=hr;
-            if(g_whModContextActive.load(std::memory_order_acquire))Wh_Log(L"Clear GPU presenter initialization fallback: 0x%08X",static_cast<unsigned>(hr));
+            NoteClearGpuFailure(ui,ClearGpuFailureStage::Initialize,hr);
             DestroyRenderSurface(ui);
         }
     }
@@ -17646,7 +17714,7 @@ static bool SetClearAffinity(JunkiNotchUiController& ui,DWORD wanted){
 // Detach while hidden, defer COM teardown until the next surface rebuild, reject any current render's Present.
 static void DetachClearGpuOnAffinityLoss(JunkiNotchUiController& ui){
     auto& gpu=ui.clearGpu;if(!gpu.active)return;
-    HideForClearGpuSwitch(ui);gpu.detached=true;ui.clearGpuFailed=true;ui.clearGpuError=E_ACCESSDENIED;ui.surfaceDirty=true;ui.renderDirty=true;
+    HideForClearGpuSwitch(ui);gpu.detached=true;NoteClearGpuFailure(ui,ClearGpuFailureStage::Affinity,E_ACCESSDENIED);
     if(gpu.visual)gpu.visual->SetContent(nullptr);
     if(gpu.target)gpu.target->SetRoot(nullptr);
     if(gpu.composition){gpu.composition->Commit();DwmFlush();}
@@ -31308,8 +31376,21 @@ static bool GrowClearGpuVisualClip(JunkiNotchUiController& ui,const RECT& need,b
     if(gpu.clipValid&&gpu.clipExpanded&&ClearDxgiRegionContains(gpu.visualClip,need))return true;
     RECT envelope=need;if(gpu.clipValid){RECT united{};UnionRect(&united,&gpu.visualClip,&need);envelope=united;}
     HRGN rgn=CreateRectRgn(envelope.left,envelope.top,envelope.right,envelope.bottom);
-    if(!rgn||!gpu.visualHwnd||!SetWindowRgn(gpu.visualHwnd,rgn,FALSE)){if(rgn)DeleteObject(rgn);ui.clearGpuFailed=true;ui.clearGpuError=E_FAIL;ui.surfaceDirty=true;ui.renderDirty=true;return false;}
-    gpu.visualClip=envelope;gpu.clipValid=true;gpu.clipExpanded=true;return true;
+    if(!rgn||!gpu.visualHwnd||!SetWindowRgn(gpu.visualHwnd,rgn,FALSE)){if(rgn)DeleteObject(rgn);NoteClearGpuFailure(ui,ClearGpuFailureStage::GrowClip,E_FAIL);return false;}
+    gpu.visualClip=envelope;gpu.clipValid=true;gpu.clipExpanded=true;gpu.clipSettleDeferrals=0;gpu.clipSettleRetryAt=0;return true;
+}
+static bool CanDeferClearClipShrink(const JunkiNotchUiController& ui){
+    const auto& gpu=ui.clearGpu;
+    if(!gpu.clipValid||!gpu.clipExpanded||gpu.clipSettleDeferrals>=2||!gpu.visualHwnd||
+        !VerifyClearDxgiExclusion(ui)||!ClearDxgiRegionContains(gpu.visualClip,ClearGpuVisualEnvelope(ui,ui.lastGeom)))return false;
+    DWORD pid=0;if(GetWindowThreadProcessId(gpu.visualHwnd,&pid)!=GetCurrentThreadId()||pid!=GetCurrentProcessId())return false;
+    HRGN expected=CreateRectRgnIndirect(&gpu.visualClip),actual=CreateRectRgn(0,0,0,0);
+    const bool same=expected&&actual&&GetWindowRgn(gpu.visualHwnd,actual)!=ERROR&&EqualRgn(expected,actual);
+    if(expected)DeleteObject(expected);if(actual)DeleteObject(actual);return same;
+}
+static bool DeferOrFailClearClipShrink(JunkiNotchUiController& ui,HRESULT hr){
+    if(CanDeferClearClipShrink(ui)){++ui.clearGpu.clipSettleDeferrals;ui.clearGpu.clipSettleRetryAt=GetTickCount64()+250;return true;}
+    NoteClearGpuFailure(ui,ClearGpuFailureStage::SettleClip,hr);return false;
 }
 static bool SettleClearGpuVisualClip(JunkiNotchUiController& ui){
     auto& gpu=ui.clearGpu;if(!gpu.active||!gpu.clipExpanded)return true;
@@ -31318,14 +31399,15 @@ static bool SettleClearGpuVisualClip(JunkiNotchUiController& ui){
     // never per animation frame; now the old larger swapchain image cannot be clipped.
     if(!IsWindowVisible(ui.hwnd))return true;
     if(ui.clearDxgiFramePresented&&!VerifyClearDxgiExclusion(ui)){BackOffClearDxgi(ui,L"Window exclusion lost at settled presentation",E_ACCESSDENIED);return false;}
-    if(FAILED(DwmFlush())){ui.clearGpuFailed=true;ui.clearGpuError=E_FAIL;ui.surfaceDirty=true;ui.renderDirty=true;return false;}
+    if(GetTickCount64()<gpu.clipSettleRetryAt)return true;
+    if(const HRESULT hr=DwmFlush();FAILED(hr))return DeferOrFailClearClipShrink(ui,hr);
     HRGN exact=CreateRectRgn(0,0,0,0),clip=nullptr,canvas=nullptr;RECT bounds{};
     bool okay=exact&&GetWindowRgn(ui.inputHwnd,exact)!=ERROR;
     if(okay){clip=CreateClearVisualRegion(exact,2);canvas=CreateRectRgn(0,0,ui.canvasPxW,ui.canvasPxH);okay=clip&&canvas&&CombineRgn(clip,clip,canvas,RGN_AND)!=ERROR&&GetRgnBox(clip,&bounds)!=ERROR;}
     if(exact)DeleteObject(exact);if(canvas)DeleteObject(canvas);
     if(!okay||!gpu.visualHwnd||!SetWindowRgn(gpu.visualHwnd,clip,FALSE)){
-        if(clip)DeleteObject(clip);ui.clearGpuFailed=true;ui.clearGpuError=E_FAIL;ui.surfaceDirty=true;ui.renderDirty=true;return false;}
-    gpu.visualClip=bounds;gpu.regionSerial=ui.inputRgnSerial;gpu.clipValid=true;gpu.clipExpanded=false;return true;
+        if(clip)DeleteObject(clip);return DeferOrFailClearClipShrink(ui,E_FAIL);}
+    gpu.visualClip=bounds;gpu.regionSerial=ui.inputRgnSerial;gpu.clipValid=true;gpu.clipExpanded=false;gpu.clipSettleDeferrals=0;gpu.clipSettleRetryAt=0;return true;
 }
 
 // WacIsland src/physics.rs + src/island/renderer.rs @ 1cd5c82884da6d2767780f366e689278ed96d1d3.
@@ -34727,7 +34809,7 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
     QueryPerformanceCounter(&endDrawQpc);
     HRESULT endHr = ui.rt->EndDraw();
     if (FAILED(endHr)) {
-        if(ui.clearGpu.active){ui.clearGpuFailed=true;ui.clearGpuError=endHr;if(g_whModContextActive.load(std::memory_order_acquire))Wh_Log(L"Clear GPU EndDraw fallback: 0x%08X",static_cast<unsigned>(endHr));}
+        if(ui.clearGpu.active)NoteClearGpuFailure(ui,ClearGpuFailureStage::EndDraw,endHr);
         DestroyRenderSurface(ui);
         return;
     }
@@ -34810,7 +34892,7 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
     const bool visualMoving=ui.clearGpu.active&&ClearGpuVisualMoving(ui,geom);
     if(ui.clearGpu.active){
         if(ui.clearGpu.detached||ui.clearGpuFailed){ui.renderDirty=true;return;}
-        if(!PositionClearGpuVisualWindow(ui)){ui.clearGpuFailed=true;ui.clearGpuError=E_FAIL;ui.surfaceDirty=true;ui.renderDirty=true;return;}
+        if(!PositionClearGpuVisualWindow(ui)){NoteClearGpuFailure(ui,ClearGpuFailureStage::Position,E_FAIL);return;}
         if(!GrowClearGpuVisualClip(ui,ClearGpuVisualEnvelope(ui,geom),visualMoving)){ui.renderDirty=true;return;}
         if(liveSourceBmp&&ui.activeBackdropKind==BackdropProviderKind::DesktopDuplication){
             if(!VerifyClearDxgiExclusion(ui)){BackOffClearDxgi(ui,L"Window exclusion lost before GPU presentation",E_ACCESSDENIED);return;}
@@ -34818,7 +34900,7 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
         }
         HRESULT hr=PresentClearGpu(ui);
         if(hr==DXGI_ERROR_WAS_STILL_DRAWING){ui.renderDirty=true;return;}
-        if(FAILED(hr)){ui.clearGpuFailed=true;ui.clearGpuError=hr;if(g_whModContextActive.load(std::memory_order_acquire))Wh_Log(L"Clear GPU Present fallback: 0x%08X",static_cast<unsigned>(hr));DestroyRenderSurface(ui);return;}
+        if(FAILED(hr)){NoteClearGpuFailure(ui,ClearGpuFailureStage::Present,hr);DestroyRenderSurface(ui);return;}
         ulwOk=TRUE;
     }else if (ui.hwnd) {
         POINT ptSrc{0, 0};
@@ -34869,7 +34951,7 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
         ui.perfCounters.backdropSource=L"Clear native live lens";
     NoteWacShaderPresented(ui,wacShaderFrame); // only after successful foreground Present
     if(ui.clearGpu.active){
-        if(!PositionClearGpuVisualWindow(ui)){ui.clearGpuFailed=true;ui.clearGpuError=E_FAIL;ui.surfaceDirty=true;ui.renderDirty=true;}
+        if(!PositionClearGpuVisualWindow(ui))NoteClearGpuFailure(ui,ClearGpuFailureStage::Position,E_FAIL);
         else if(!visualMoving)SettleClearGpuVisualClip(ui);
     }
 
@@ -41382,7 +41464,7 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
         case WM_APP_SETTINGS_CHANGED: {
             ui->pageLayers.reset();
             ui->pageShadow.Reset();
-            ui->clearGpuFailed=false;ui->clearGpuError=S_OK;
+            ui->clearGpuFailed=false;ui->clearGpuError=S_OK;ui->clearGpuRecovery={};
             ui->clearDxgiRetryAt=0;ui->clearDxgiRestarts=0;ui->clearDxgiFailure=nullptr;ui->clearDxgiError=S_OK; // Explicit change permits fresh attempt.
             HideDesktopWidgets();
             ModSettings baseCfg = GetSettingsCopy();
@@ -41868,7 +41950,7 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
         case WM_DISPLAYCHANGE:
         case WM_DPICHANGED: {
             DestroyNativeClearLens(*ui);
-            ui->clearGpuFailed=false;ui->clearGpuError=S_OK;
+            ui->clearGpuFailed=false;ui->clearGpuError=S_OK;ui->clearGpuRecovery={};
             if(ui->activeBackdropKind==BackdropProviderKind::DesktopDuplication)PurgeClearDxgiBackdrop(*ui);
             if (ui->hostComp.glassRequested) SetTimer(hwnd, kTimerGlassRefreshId, 400, nullptr);
             HideInteractiveInputWindow(*ui);

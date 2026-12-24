@@ -115,3 +115,11 @@ The worker announces mask changes immediately and still invalidates all previous
 While the Wac Pill's width, height, or radius spring is moving, capture uses the existing active power-profile interval instead of waiting for a prior pixel-change deadline. Mask changes mark recovery active even on an idle desktop. Low-power profiles retain their configured intervals. No shader, theme, layout or morph values change.
 
 The combined suite passed 476 checks, including 24 focused recovery checks for coalesced notifications, rejected/stopped packets, both mask directions, movement, and profile isolation. Run `tests/Test-LyricsProviders.ps1 -WacRecovery`.
+
+## Pro.234: finite recovery of GPU presenter
+
+A live rapid expand and collapse sample showed the exact shader was inactive throughout, while the discrete renderer preference and desktop capture were still active. The GPU presenter failure latch had no automatic recovery. Pro.234 adds two bounded retry opportunities (3 and 10 seconds) after a previously successful GPU presentation, only for classified transient errors. The UI must be settled and the existing CPU fallback visible, exact capture exclusion verified, and no lock, screenshot, fullscreen hide, drag, or page transition active. Thirty seconds of healthy GPU presentation replenishes the retry budget. Initial unsupported hardware, permission denial, generic initialization failure and invalid calls do not automatically retry.
+
+A best-effort shrink of an already verified rectangular visual envelope can defer twice, 250 ms each. The exact region is read back and must cover the current geometry, both owned windows remain excluded, and the retry is limited before controlled fallback. Growth remains fail-closed. New numeric-only QA mapping v3 reports the last GPU failure stage, HRESULT, retry count and deadline, without capturing pixels or changing prior mappings. Shader and motion source unchanged.
+
+The combined suite passed 505 checks, including 29 focused recovery/owned-window checks. Run `tests/Test-LyricsProviders.ps1 -GpuRecovery`.

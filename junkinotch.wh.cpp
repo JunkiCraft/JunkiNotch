@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.230
+// @version         3.9.0-rc.3-pro.231
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -45,7 +45,7 @@ Windows app notifications require the separate JunkiNotch Notifications Bridge. 
 
 Online lyrics lookup sends track metadata to enabled providers. It is off by default on a new configuration. Weather uses Open-Meteo and location search. Ask JunkiNotch sends your prompts to Google Gemini when enabled. Gemini credentials and the optional private Google Calendar iCal address are stored in Windows Credential Manager. Calendar access is read-only.
 
-**Clear Liquid Glass:** capture-visible transparent tint and geometry-only directional rims. Floating Pill may use a bounded native Windows linear magnification lens through the system control, with no monitor/window pixel readback by the mod, wallpaper or native blur. The lens retires to tint/rims if unsupported or unsafe; it is not the nonlinear real-refraction shader. It can appear in desktop capture; application-window capture may omit independent overlays. **Advanced real refraction:** explicit opt-in, excluded from capture while active. Windows-protected areas remain masked; transient monitor pixels are processed locally in memory and never saved or uploaded. If capture is denied or fails, Clear retains the capture-free look. Real refraction stops when locked or hidden by fullscreen/screenshot workflows. Other themes retain their original capture policy.
+**Clear Liquid Glass:** capture-visible transparent tint and geometry-only directional rims. Floating Pill may use a bounded native Windows linear magnification lens through the system control, with a fixed optical anchor and contour-only resizing during motion, with no monitor/window pixel readback by the mod, wallpaper or native blur. Ordinary Clear Pill motion follows the WacIsland default geometry spring. The lens retires to tint/rims if unsupported or unsafe; fixed linear magnification is not WacIsland’s nonlinear real refraction. It can appear in desktop capture; application-window capture may omit independent overlays. **Advanced real refraction:** explicit opt-in, excluded from capture while active. Windows-protected areas remain masked; transient monitor pixels are processed locally in memory and never saved or uploaded. If capture is denied or fails, Clear retains the capture-free look. Real refraction stops when locked or hidden by fullscreen/screenshot workflows. Other themes retain their original capture policy.
 
 Find the project and Bridge source in the [JunkiNotch repository](https://github.com/JunkiCraft/JunkiNotch). External providers have their own terms; Megalobiz is personal, non-commercial use only. Weather data is from Open-Meteo (CC BY 4.0) and GeoNames.
 */
@@ -10187,6 +10187,8 @@ struct NativeClearLensPlan {
     RECT destination{},source{};
     float zoom=1.f;
     int cornerDiameter=0;
+    RECT surface{}; // fixed host canvas; destination is only the visible body
+    float bodyLeft=0,bodyTop=0,bodyRight=0,bodyBottom=0,bodyRadius=0;
 };
 struct NativeClearLens {
     using FnInit=BOOL(WINAPI*)();
@@ -10202,6 +10204,7 @@ struct NativeClearLens {
     HWND host=nullptr,control=nullptr;
     HWND foreground=nullptr,input=nullptr;
     HMONITOR monitor=nullptr;NativeClearLensPlan plan{};
+    std::vector<RECT> regionBands;
     bool initialized=false,classAcquired=false,visible=false,failed=false;
     DWORD error=ERROR_SUCCESS;
     ULONGLONG lastRefresh=0;
@@ -12132,6 +12135,7 @@ struct JunkiNotchUiController {
     std::array<Spring,4> segmentLenses{};
     NativeMorphEngine::Clock living;
     Spring spW, spH, spBotR, spAlpha, spContentFade, spOsdVal;
+    bool wacPillMotionActive=false,wacWidthApproachingFromAbove=false;
     ULONGLONG lastPanelBarsMs=0;
     float visHeights[5] = {0.22f, 0.45f, 0.65f, 0.38f, 0.25f};
     ULONGLONG lastFrameMs = 0;
@@ -14229,6 +14233,12 @@ static void FinishMaterialGeometry(MaterialGeometry& g,float bottomRadius) {
 
 // Same display inset for the compact pill, expanded surface and Studio preview.
 static constexpr float kFloatingInset=10.f;
+// WacIsland island/mod.rs::soften_undershoot; retain raw spring state,
+// compress only the displayed undershoot so reversing retains velocity.
+static float WacSoftenUndershoot(float value,float rest,float room){
+    const float distance=std::max(rest-value,0.f);
+    return distance==0.f?value:rest-distance/(1.f+distance/room);
+}
 static MaterialGeometry ComputeMaterialGeometry(const JunkiNotchUiController& ui, const ModSettings& cfg) {
     MaterialGeometry g;
     g.cx = ui.canvasDipW * 0.5f;
@@ -14239,6 +14249,14 @@ static MaterialGeometry ComputeMaterialGeometry(const JunkiNotchUiController& ui
     g.isFlushNotch = (g.isNotch && g.topY < 2.0f);
     g.w = std::max(60.0f, ui.spW.x);
     g.h = std::max(4.0f, ui.spH.x);
+    if(ui.wacPillMotionActive&&!g.isNotch&&cfg.alternatePreset==AlternateMaterialPreset::ClearGlass&&cfg.appearanceGlass&&!ui.hasQuickTheme){
+        if(ui.wacWidthApproachingFromAbove)g.w=WacSoftenUndershoot(g.w,ui.spW.t,5.f);
+        if(ui.spH.t>=cfg.compactHeight&&(ui.framePrimary==ActivityId::Media||ui.expandedActivity==ActivityId::Media))
+            g.h=WacSoftenUndershoot(g.h,float(cfg.compactHeight),3.f);
+        // Wac reserves a canvas margin; do not allow overshoot to clip at the fixed Junki canvas.
+        g.w=ClampVal(g.w,60.f,std::max(60.f,float(ui.canvasDipW)-8.f));
+        g.h=ClampVal(g.h,4.f,std::max(4.f,float(ui.canvasDipH)-g.topY-18.f));
+    }
     if (cfg.companionEnabled && cfg.companionLivingMaterial && !IsReducedMotionActive(cfg) &&
         !ui.focusActive && ui.mode != JunkiNotchVisualMode::OsdToast) {
         // Opt-in Living Material contour modulation bounded safely <= 2.2 DIP
@@ -17753,10 +17771,96 @@ static bool MakeNativeClearLensPlan(const MaterialGeometry& g,int originX,int or
     // Inset one physical pixel so binary host clipping can't protrude into
     // the anti-aliased foreground silhouette; the outer rim is still D2D AA.
     const int diameter=int(std::clamp(std::round(double(g.botR)*sc*2.0)-2.0,1.0,double(std::min(w,h))-2.0));
-    out={dest,src,magnify,diameter};return true;
+    out={dest,src,magnify,diameter};
+    out.bodyLeft=float(originX+double(g.left)*sc);out.bodyRight=float(originX+double(g.right)*sc);
+    out.bodyTop=float(originY+double(g.topY)*sc);out.bodyBottom=float(originY+double(g.bottom)*sc);
+    out.bodyRadius=float(double(g.botR)*sc);return true;
+}
+static RECT NativeClearLensSurface(const NativeClearLensPlan& plan){
+    return plan.surface.right>plan.surface.left&&plan.surface.bottom>plan.surface.top?plan.surface:plan.destination;
+}
+static bool MakeStableNativeClearLensPlan(const MaterialGeometry& g,int originX,int originY,int canvasW,int canvasH,
+                                            const RECT& monitor,float compactHeight,float magnify,NativeClearLensPlan& out){
+    if(!MakeNativeClearLensPlan(g,originX,originY,monitor,magnify,out)||canvasW<=0||canvasH<=0||
+       !std::isfinite(compactHeight)||compactHeight<4.f)return false;
+    const auto& d=out.destination;
+    // Allocate a fixed monitor-bounded canvas. Same horizontal optical anchor
+    // as the pill, fixed vertical anchor at compact center rather than a moving
+    // body midpoint. Region exposes ONLY the authoritative current body.
+    const double right=std::min(double(monitor.right),double(originX)+canvasW);
+    const double bottom=std::min(double(monitor.bottom),double(originY)+canvasH);
+    const RECT surface{std::max(LONG(originX),monitor.left),d.top,LONG(right),LONG(bottom)};
+    if(surface.left>d.left||surface.right<d.right||surface.top>d.top||surface.bottom<d.bottom)return false;
+    const LONG w=surface.right-surface.left,h=surface.bottom-surface.top;
+    if(w<=0||h<=0)return false;
+    const LONG sw=std::clamp(LONG(std::ceil(w/double(magnify))),1L,w),sh=std::clamp(LONG(std::ceil(h/double(magnify))),1L,h);
+    const double anchorX=originX+double(g.cx)*g.dpiScale,anchorY=d.top+double(compactHeight)*g.dpiScale*.5;
+    const double fraction=1.-1./magnify;
+    const LONG sx=surface.left+std::clamp(LONG(std::round((anchorX-surface.left)*fraction)),0L,w-sw);
+    const LONG sy=surface.top+std::clamp(LONG(std::round((anchorY-surface.top)*fraction)),0L,h-sh);
+    const RECT src{sx,sy,sx+sw,sy+sh};
+    // Even though the OS owns the larger hidden canvas, the visible output
+    // may only map to source coordinates within the current body rectangle.
+    if(sx+(d.left-surface.left)/double(magnify)<d.left-.01||sx+(d.right-surface.left)/double(magnify)>d.right+.01||
+       sy+(d.top-surface.top)/double(magnify)<d.top-.01||sy+(d.bottom-surface.top)/double(magnify)>d.bottom+.01)return false;
+    out.source=src;out.surface=surface;return true;
+}
+static std::vector<RECT> NativeClearLensRegionBands(const NativeClearLensPlan& plan){
+    std::vector<RECT> bands;
+    const RECT surface=NativeClearLensSurface(plan);const auto& body=plan.destination;
+    // Every accepted pixel center has SDF <= -1.0 physical px. Since a
+    // pixel's farthest corner is sqrt(.5), the extra raster margin helps ensure the binary clip cannot
+    // overlap the outer anti-aliased fringe of the true floating path.
+    constexpr double inset=1.0;
+    const double left=plan.bodyLeft-surface.left+inset,top=plan.bodyTop-surface.top+inset;
+    const double right=plan.bodyRight-surface.left-inset,bottom=plan.bodyBottom-surface.top-inset;
+    if(!(right>left&&bottom>top&&std::isfinite(left)&&std::isfinite(top)&&std::isfinite(right)&&std::isfinite(bottom)))return bands;
+    const double radius=std::clamp(double(plan.bodyRadius)-inset,0.,std::min(right-left,bottom-top)*.5);
+    const int minY=std::max(int(body.top-surface.top),int(std::ceil(top-.5)));
+    const int maxY=std::min(int(body.bottom-surface.top),int(std::floor(bottom-.5))+1);
+    for(int y=minY;y<maxY;++y){
+        const double cy=y+.5,dy=std::max({top+radius-cy,cy-(bottom-radius),0.});
+        const double corner=radius>0.?radius-std::sqrt(std::max(0.,radius*radius-dy*dy)):0.;
+        const int x0=std::max(int(body.left-surface.left),int(std::ceil(left+corner-.5)));
+        const int x1=std::min(int(body.right-surface.left),int(std::floor(right-corner-.5))+1);
+        if(x1<=x0)continue;
+        if(!bands.empty()&&bands.back().left==x0&&bands.back().right==x1&&bands.back().bottom==y)bands.back().bottom=y+1;
+        else bands.push_back({x0,y,x1,y+1});
+    }
+    return bands;
+}
+static HRGN CreateNativeClearLensRegion(const NativeClearLensPlan& plan,const std::vector<RECT>* preparedBands=nullptr){
+    const auto computed=preparedBands?std::vector<RECT>{}:NativeClearLensRegionBands(plan);
+    const auto& bands=preparedBands?*preparedBands:computed;
+    if(bands.empty())return nullptr;
+    const size_t bytes=sizeof(RGNDATAHEADER)+bands.size()*sizeof(RECT);
+    std::vector<uint8_t> data(bytes);auto* region=reinterpret_cast<RGNDATA*>(data.data());
+    region->rdh.dwSize=sizeof(RGNDATAHEADER);region->rdh.iType=RDH_RECTANGLES;
+    region->rdh.nCount=DWORD(bands.size());region->rdh.nRgnSize=DWORD(bands.size()*sizeof(RECT));
+    RECT bounds=bands.front();
+    for(const auto& b:bands){bounds.left=std::min(bounds.left,b.left);bounds.top=std::min(bounds.top,b.top);bounds.right=std::max(bounds.right,b.right);bounds.bottom=std::max(bounds.bottom,b.bottom);}
+    region->rdh.rcBound=bounds;
+    memcpy(region->Buffer,bands.data(),bands.size()*sizeof(RECT));
+    return ExtCreateRegion(nullptr,DWORD(bytes),region);
 }
 static bool SameNativeClearLensPlan(const NativeClearLensPlan& a,const NativeClearLensPlan& b){
-    return EqualRect(&a.destination,&b.destination)&&EqualRect(&a.source,&b.source)&&a.zoom==b.zoom&&a.cornerDiameter==b.cornerDiameter;
+    const auto as=NativeClearLensSurface(a),bs=NativeClearLensSurface(b);
+    return EqualRect(&a.destination,&b.destination)&&EqualRect(&as,&bs)&&EqualRect(&a.source,&b.source)&&a.zoom==b.zoom&&a.cornerDiameter==b.cornerDiameter&&
+        a.bodyLeft==b.bodyLeft&&a.bodyRight==b.bodyRight&&a.bodyTop==b.bodyTop&&a.bodyBottom==b.bodyBottom&&a.bodyRadius==b.bodyRadius;
+}
+// A source change need not resize/reshape the host, and a radius-only change
+// never reconfigures the Magnifier source. Compare authoritative integer pixels.
+struct NativeClearLensChangeSet {bool hostPosition,childSize,region,transform,source,order;};
+static NativeClearLensChangeSet NativeClearLensChanges(const NativeClearLensPlan& before,const NativeClearLensPlan& wanted,bool startup,bool orderRepair){
+    const auto a=NativeClearLensSurface(before),b=NativeClearLensSurface(wanted);
+    const bool size=startup||a.right-a.left!=b.right-b.left||a.bottom-a.top!=b.bottom-b.top;
+    const bool transform=startup||before.zoom!=wanted.zoom;
+    const bool region=startup||!EqualRect(&a,&b)||!EqualRect(&before.destination,&wanted.destination)||before.cornerDiameter!=wanted.cornerDiameter||
+        before.bodyLeft!=wanted.bodyLeft||before.bodyRight!=wanted.bodyRight||before.bodyTop!=wanted.bodyTop||before.bodyBottom!=wanted.bodyBottom||before.bodyRadius!=wanted.bodyRadius;
+    return {startup||orderRepair||!EqualRect(&a,&b),size,region,transform,transform||!EqualRect(&before.source,&wanted.source),startup||orderRepair};
+}
+static bool NativeLensShapeMoving(const JunkiNotchUiController& ui){
+    return !ui.spW.IsSettled(.12f)||!ui.spH.IsSettled(.12f)||!ui.spBotR.IsSettled(.12f);
 }
 static LRESULT CALLBACK NativeClearLensWndProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
     if(msg==WM_NCHITTEST)return HTTRANSPARENT;
@@ -17805,7 +17909,7 @@ static bool CreateNativeClearLens(JunkiNotchUiController& ui,const NativeClearLe
     if(!AcquireNativeMagRuntime(lens)||!AcquireNativeLensClass(lens))return false;
     const HINSTANCE inst=GetModuleHandleW(nullptr);
     lens.foreground=ui.hwnd;lens.input=ui.inputHwnd;lens.monitor=ui.hMon;
-    const auto& d=plan.destination;const int w=d.right-d.left,h=d.bottom-d.top;
+    const auto d=NativeClearLensSurface(plan);const int w=d.right-d.left,h=d.bottom-d.top;
     lens.host=CreateWindowExW(WS_EX_TOPMOST|WS_EX_LAYERED|WS_EX_TRANSPARENT|WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW,
         kNativeClearLensClass,L"",WS_POPUP|WS_CLIPCHILDREN,d.left,d.top,w,h,nullptr,nullptr,inst,nullptr);
     if(!lens.host||!SetLayeredWindowAttributes(lens.host,0,255,LWA_ALPHA))return false;
@@ -17828,12 +17932,14 @@ static bool NativeLensSafety(const JunkiNotchUiController& ui,const NativeClearL
 static bool NativeLensOrdered(const JunkiNotchUiController& ui,const NativeClearLens& lens){
     return GetWindow(ui.inputHwnd,GW_HWNDNEXT)==ui.hwnd&&GetWindow(ui.hwnd,GW_HWNDNEXT)==lens.host;
 }
-static bool NativeLensRefreshContent(NativeClearLens& lens, const RECT& src){
-    // No callback, no GetDC/readback. The system control alone samples the
-    // permitted underlying desktop and its protected-content policy applies.
-    if(!NativeLensSetSource(lens,src)||!InvalidateRect(lens.control,nullptr,TRUE))return false;
-    lens.lastRefresh=GetTickCount64();++lens.successfulRefreshes;
-    return true;
+static bool NativeLensInvalidateContent(NativeClearLens& lens){
+    // No callback, no GetDC/readback. A native repaint refreshes the fixed
+    // source without the expensive MagSetWindowSource call every frame.
+    if(!InvalidateRect(lens.control,nullptr,TRUE))return false;
+    lens.lastRefresh=GetTickCount64();++lens.successfulRefreshes;return true;
+}
+static bool NativeLensRefreshContent(NativeClearLens& lens,const RECT& src){
+    return NativeLensSetSource(lens,src)&&NativeLensInvalidateContent(lens);
 }
 static bool SyncNativeClearLens(JunkiNotchUiController& ui,const ModSettings& cfg,const MaterialGeometry& g,
                                 const CapturePolicyDecision& policy,bool forceRefresh=false){
@@ -17845,7 +17951,7 @@ static bool SyncNativeClearLens(JunkiNotchUiController& ui,const ModSettings& cf
         IsActiveRuntime(ui.runtimeState)&&ui.inputFrame&&ui.inputVisible&&NativeLensOwnWindow(ui.hwnd)&&NativeLensOwnWindow(ui.inputHwnd)&&
         IsWindowVisible(ui.hwnd)&&IsWindowVisible(ui.inputHwnd)&&ui.clearCaptureAffinityVerified&&!ui.clearDxgiReleaseAffinityPending;
     NativeClearLensPlan wanted{};
-    if(!eligible||!MakeNativeClearLensPlan(g,ui.lastWinX,ui.lastWinY,ui.monRect,cfg.clearGlassMagnify*.01f,wanted)){
+    if(!eligible||!MakeStableNativeClearLensPlan(g,ui.lastWinX,ui.lastWinY,ui.canvasPxW,ui.canvasPxH,ui.monRect,float(cfg.compactHeight),cfg.clearGlassMagnify*.01f,wanted)){
         if(lens.host)DestroyNativeClearLens(ui);
         return false;
     }
@@ -17860,20 +17966,33 @@ static bool SyncNativeClearLens(JunkiNotchUiController& ui,const ModSettings& cf
     const bool changed=startup||!SameNativeClearLensPlan(lens.plan,wanted);
     const bool orderRepair=!NativeLensOrdered(ui,lens);
     if(changed||orderRepair){
-        const auto& d=wanted.destination;const int w=d.right-d.left,h=d.bottom-d.top;
+        const auto d=NativeClearLensSurface(wanted);const int w=d.right-d.left,h=d.bottom-d.top;
         // Foreground and input were already presented before this call. On the
         // first frame host has an empty native region. Later geometry changes
         // keep the same host/child, no new capture route or window recreation.
-        if(!SetWindowPos(lens.host,ui.hwnd,d.left,d.top,w,h,SWP_NOACTIVATE|SWP_NOOWNERZORDER)||
-           !SetWindowPos(lens.control,nullptr,0,0,w,h,SWP_NOACTIVATE|SWP_NOZORDER))
+        const auto changes=NativeClearLensChanges(lens.plan,wanted,startup,orderRepair);
+        const auto previousSurface=NativeClearLensSurface(lens.plan);
+        const bool reconfigure=startup||changes.childSize||changes.transform||changes.source||!EqualRect(&previousSurface,&d);
+        if(reconfigure&&!startup){
+            // Rare canvas/monitor-anchor/zoom changes are fail-closed while
+            // source and host geometry are reconfigured; ordinary morphs never hide.
+            ShowWindow(lens.host,SW_HIDE);
+            HRGN empty=CreateRectRgn(0,0,0,0);
+            if(!empty)return FailNativeClearLens(ui,GetLastError());
+            if(!SetWindowRgn(lens.host,empty,FALSE)){DeleteObject(empty);return FailNativeClearLens(ui,GetLastError());}
+            lens.regionBands.clear();
+        }
+        if(changes.hostPosition&&!SetWindowPos(lens.host,ui.hwnd,d.left,d.top,w,h,SWP_NOACTIVATE|SWP_NOOWNERZORDER|(changes.order?0:SWP_NOZORDER)))
             return FailNativeClearLens(ui,GetLastError());
-        if((startup||lens.plan.zoom!=wanted.zoom)&&!NativeLensTransform(lens,wanted.zoom))
+        if(changes.childSize&&!SetWindowPos(lens.control,nullptr,0,0,w,h,SWP_NOACTIVATE|SWP_NOZORDER))
+            return FailNativeClearLens(ui,GetLastError());
+        if(changes.transform&&!NativeLensTransform(lens,wanted.zoom))
             return FailNativeClearLens(ui,ERROR_GEN_FAILURE);
         // Stable owned HWND identities need no filter rewrite on every size.
-        const bool filterOkay=startup||orderRepair?NativeLensApplyFilter(lens):NativeLensVerifyFilter(lens);
-        if(!filterOkay||!NativeLensRefreshContent(lens,wanted.source))
-            return FailNativeClearLens(ui,ERROR_GEN_FAILURE);
-        if(startup){
+        const bool filterOkay=changes.order?NativeLensApplyFilter(lens):NativeLensVerifyFilter(lens);
+        if(!filterOkay)return FailNativeClearLens(ui,ERROR_GEN_FAILURE);
+        if(changes.source&&!NativeLensSetSource(lens,wanted.source))return FailNativeClearLens(ui,ERROR_GEN_FAILURE);
+        if(reconfigure){
             // Visible foreground and input must be part of the exact filter
             // before the host is visible. Reapply after host is shown EMPTY.
             if(!SetWindowPos(lens.host,ui.hwnd,d.left,d.top,w,h,SWP_NOACTIVATE|SWP_NOOWNERZORDER|SWP_SHOWWINDOW)||
@@ -17886,17 +18005,26 @@ static bool SyncNativeClearLens(JunkiNotchUiController& ui,const ModSettings& cf
         }
         if(!NativeLensSafety(ui,lens)||!NativeLensOrdered(ui,lens)||!NativeLensVerifyFilter(lens))
             return FailNativeClearLens(ui,ERROR_ACCESS_DENIED);
-        if(changed){
-            HRGN region=CreateRoundRectRgn(1,1,w-1,h-1,wanted.cornerDiameter,wanted.cornerDiameter);
-            if(!region)return FailNativeClearLens(ui,GetLastError());
-            if(!SetWindowRgn(lens.host,region,FALSE)){DeleteObject(region);return FailNativeClearLens(ui,GetLastError());}
-            if(!InvalidateRect(lens.control,nullptr,TRUE))return FailNativeClearLens(ui,GetLastError());
+        if(changes.region||reconfigure){
+            auto bands=NativeClearLensRegionBands(wanted);
+            if(bands.empty())return FailNativeClearLens(ui,ERROR_INVALID_DATA);
+            const bool changedBands=bands.size()!=lens.regionBands.size()||!std::equal(bands.begin(),bands.end(),lens.regionBands.begin(),[](const RECT& a,const RECT& b){return EqualRect(&a,&b)!=FALSE;});
+            if(changedBands){
+                HRGN region=CreateNativeClearLensRegion(wanted,&bands);
+                if(!region)return FailNativeClearLens(ui,GetLastError());
+                if(!SetWindowRgn(lens.host,region,FALSE)){DeleteObject(region);return FailNativeClearLens(ui,GetLastError());}
+                lens.regionBands=std::move(bands);
+            }
         }
+        // Clip-only motion keeps the fixed native content. Refresh at a
+        // bounded cadence using invalidation only; startup merits one fresh repaint.
+        if((reconfigure||GetTickCount64()-lens.lastRefresh>=28)&&!NativeLensInvalidateContent(lens))
+            return FailNativeClearLens(ui,GetLastError());
         lens.plan=wanted;lens.visible=true;
         if(startup&&!SetTimer(ui.hwnd,kTimerNativeClearLensId,33,nullptr))return FailNativeClearLens(ui,GetLastError());
     }else{
         if(!NativeLensVerifyFilter(lens))return FailNativeClearLens(ui,ERROR_ACCESS_DENIED);
-        if(forceRefresh&&GetTickCount64()-lens.lastRefresh>=28&&!NativeLensRefreshContent(lens,wanted.source))
+        if((forceRefresh||ui.animTimerHighFps)&&GetTickCount64()-lens.lastRefresh>=28&&!NativeLensInvalidateContent(lens))
             return FailNativeClearLens(ui,ERROR_GEN_FAILURE);
     }
     if(!IsWindowVisible(lens.host)||!NativeLensSafety(ui,lens)||!NativeLensOrdered(ui,lens))
@@ -19742,7 +19870,10 @@ static bool UpdateLiquidOpticalMaps(
     if (!ui.rt) return false;
 
     const bool realClear=mp.clearGlass()&&(ui.activeBackdropKind==BackdropProviderKind::DesktopDuplication||specOnly);
-    int div = ClampVal(realClear?std::max(2,mc.optScaleDiv):mc.optScaleDiv, 1, 3);
+    // Capture-visible pill has a physical-pixel rim. Other themes and full
+    // optical displacement keep their existing resolution and policy.
+    const bool pixelRim=specOnly&&mp.clearGlass()&&!g.isNotch;
+    int div = pixelRim?1:ClampVal(realClear?std::max(2,mc.optScaleDiv):mc.optScaleDiv, 1, 3);
     int hw = std::max(16, (ui.canvasPxW + div - 1) / div);
     int hh = std::max(16, (ui.canvasPxH + div - 1) / div);
     if ((!specOnly&&!mc.dispMapBmp) || !mc.specularBmp || mc.optHalfW != hw || mc.optHalfH != hh) {
@@ -19878,11 +20009,37 @@ static bool UpdateLiquidOpticalMaps(
     mc.rimSamples.clear();
     if(!specOnly)mc.rimSamples.reserve(static_cast<size_t>((x1 - x0) + (y1 - y0)) * 8);
 
+    // For a symmetric rounded rectangle, when qx < min(qy,0), distance
+    // is exactly qy-radius and normal is vertical. Compute that entire
+    // straight span once per scanline; only curved ends/side bands need SDF.
+    // Use the same operations as EvalMaterialSdf, and conservative boundary
+    // margin so a floating-point tie remains in the ordinary pixel loop.
+    const float halfW=g.w*.5f,halfH=g.h*.5f;
+    const float radius=ClampVal(g.botR,2.f,std::min(halfW,halfH));
     for (int y = uy0; y < uy1; ++y) {
         float dipY = (y + 0.5f) * invHalfPerDip;
+        int span0=0,span1=0;uint32_t spanPixel=0;
+        if(pixelRim){
+            const float dy=dipY-(g.topY+halfH),qy=std::abs(dy)-(halfH-radius);
+            const float room=halfW-radius+std::min(qy,0.f)-.01f;
+            if(room>0.f){
+                span0=ClampVal(int(std::ceil((g.cx-room)*halfPerDip-.5f)),ux0,ux1);
+                span1=ClampVal(int(std::floor((g.cx+room)*halfPerDip-.5f))+1,ux0,ux1);
+                const float dist=qy-radius;
+                if(span1>span0&&dist<0.f&&dist>-outBevelDip){
+                    const float s=ClampVal(1.f+dist*invBevel,0.f,1.f);
+                    const auto idx=static_cast<uint8_t>(ClampVal(static_cast<int>(s*255.f+.5f),0,255));
+                    spanPixel=computeSpecPixel(idx,dy<0.f?-1.f:1.f,dipY);
+                }
+            }
+        }
         uint32_t* dRow = specOnly?nullptr:mc.dispPixels.data() + static_cast<size_t>(y) * hw;
         uint32_t* sRow = mc.specPixels.data() + static_cast<size_t>(y) * hw;
         for (int x = ux0; x < ux1; ++x) {
+            if(span1>span0&&x==span0){
+                std::fill(sRow+span0,sRow+span1,spanPixel);
+                x=span1-1;continue;
+            }
             float dipX = (x + 0.5f) * invHalfPerDip;
             float nx = 0.0f, ny = 0.0f;
             float dist = EvalMaterialSdf(dipX, dipY, g, incTop, nx, ny);
@@ -38882,6 +39039,23 @@ static void AdvancePhraseWidth(JunkiNotchUiController& ui,const ModSettings& cfg
     }
 }
 
+// WacIsland src/physics.rs and island/mod.rs @ 1cd5c82884da6d2767780f366e689278ed96d1d3
+// Wac's defaults are stiffness 290, bounce 34%, tolerance .05 DIP and
+// velocity tolerance .05*sqrt(stiffness). The existing closed-form StepSpring
+// is mathematically the same oscillator. Keep velocity on target reversal.
+// WacIsland MIT notice is included with the shader port in this source.
+static void AdvanceWacPillShapeChannel(Spring& channel,float dt,int motionStyle){
+    const float frequency=std::sqrt(290.f)*(motionStyle==1?1.32f:1.f);
+    const float damping=.66f*(motionStyle==2?.77f:1.f);
+    const auto active=[&]{return std::abs(channel.t-channel.x)>=.05f||std::abs(channel.v)>=.05f*frequency;};
+    if(active())StepSpring(channel,dt,frequency*frequency,2.f*damping*frequency);
+    if(!active())channel.Snap(channel.t);
+}
+static bool UsesWacPillShapeMotion(const JunkiNotchUiController& ui,const ModSettings& cfg){
+    return cfg.islandStyle==JunkiNotchStyle::Pill&&cfg.appearanceGlass&&cfg.alternatePreset==AlternateMaterialPreset::ClearGlass&&
+        !ui.hasQuickTheme&&!ui.studioSample&&!ui.InlineLyricsNeedsFrame()&&!ui.noticeClosing&&
+        (ui.mode==JunkiNotchVisualMode::Expanded||ui.mode==JunkiNotchVisualMode::Compact);
+}
 static void AdvanceJunkiNotchShape(JunkiNotchUiController& ui,const ModSettings& cfg,float dt,
                                bool playerActive,bool menuAvailable){
     // Natural angular frequency (rad/s), damping ratio. Retarget in place.
@@ -38901,7 +39075,14 @@ static void AdvanceJunkiNotchShape(JunkiNotchUiController& ui,const ModSettings&
     if(!resizeLine)ui.phraseRate=ui.phraseAccel=0;
     const bool notice=ui.mode==JunkiNotchVisualMode::OsdToast&&ui.activeOsd.card();
     if(ui.mode!=JunkiNotchVisualMode::Compact||ui.spH.IsSettled(.12f))ui.noticeClosing=ui.reminderClosing=false;
-    if(notice||ui.noticeClosing){
+    const bool wacShape=UsesWacPillShapeMotion(ui,cfg)&&!resizeLine&&!notice;
+    ui.wacPillMotionActive=wacShape;
+    if(wacShape){
+        ui.phraseRate=ui.phraseAccel=0;
+        AdvanceWacPillShapeChannel(ui.spW,dt,cfg.motionStyle);
+        AdvanceWacPillShapeChannel(ui.spH,dt,cfg.motionStyle);
+        AdvanceWacPillShapeChannel(ui.spBotR,dt,cfg.motionStyle);
+    }else if(notice||ui.noticeClosing){
         // Small crest on reveal, near-critical damping during the longer closing tail.
         const bool local=notice?ui.activeOsd.localAlert():ui.reminderClosing;
         const float rate=notice?(local?12.4f:9.6f):(local?13.9f:12.3f);
@@ -38926,7 +39107,7 @@ static void AdvanceJunkiNotchShape(JunkiNotchUiController& ui,const ModSettings&
         else advance(ui.spH,musicMotion?(folding?34.f:23.f):25.f,
                      floating?.93f:musicMotion?(folding?.96f:.87f):(ui.spH.t<ui.spH.x?.96f:.87f));
     }
-    advance(ui.spBotR,floating?28.f:37.f,.95f);
+    if(!wacShape)advance(ui.spBotR,floating?28.f:37.f,.95f);
     advance(ui.spBodyY,28.f,.95f);
     advance(ui.spBubble,30.f,.86f);
     advance(ui.spAlpha,opening?19.f:musicMotion&&!folding?22.f:33.f,1.f);
@@ -39147,6 +39328,7 @@ static void StepAllAnimations(JunkiNotchUiController& ui, bool forceRender = fal
     // the visible height, even when its direction changes mid-reveal.
     const bool retargeted=targetW!=ui.spW.t || targetH!=ui.spH.t ||
         targetBotR!=ui.spBotR.t || targetAlpha!=ui.spAlpha.t;
+    if(std::abs(ui.spW.t-targetW)>.25f)ui.wacWidthApproachingFromAbove=ui.spW.x>targetW;
     ui.spW.t = targetW;
     ui.spH.t = targetH;
     ui.spBotR.t = targetBotR;
@@ -39169,7 +39351,8 @@ static void StepAllAnimations(JunkiNotchUiController& ui, bool forceRender = fal
                                 static_cast<double>(ui.qpcFreq.QuadPart));
     }
     ui.lastFrameQpc = nowQpc;
-    dt = ClampVal(dt,0.001f,ui.clearGpu.active?0.05f:0.033f);
+    const bool wacMotion=UsesWacPillShapeMotion(ui,cfg);
+    dt = ClampVal(dt,wacMotion?.0005f:.001f,(ui.clearGpu.active||wacMotion)?0.05f:0.033f);
     // Time spent asleep precedes the new target. Do not integrate it as
     // though the new request had arrived at the previous idle tick.
     if(retargeted && !ui.animTimerHighFps)
@@ -39480,6 +39663,7 @@ static void StepAllAnimations(JunkiNotchUiController& ui, bool forceRender = fal
 
     if (IsReducedMotionActive(cfg)) {
         if (wasMoving || ui.renderDirty) {
+            ui.wacPillMotionActive=false;
             ui.spBodyY.Snap(ui.spBodyY.t); ui.spBubble.Snap(ui.spBubble.t);
             ui.spW.Snap(ui.spW.t);
             ui.phraseRate=ui.phraseAccel=0;
@@ -40063,6 +40247,14 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
                 if(!ui->nativeClearLens.visible){KillTimer(hwnd,kTimerNativeClearLensId);return 0;}
                 const auto cfg=ResolveEffectiveSettings(*ui,GetSettingsCopy());
                 const auto policy=ResolveCurrentCapturePolicyDecision(*ui,cfg);
+                // Geometry updates belong to the successful foreground frame.
+                // The independent idle content refresh never competes with active motion.
+                if(ui->animTimerHighFps&&NativeLensShapeMoving(*ui)&&policy.allowNativeClearLens){
+                    auto& lens=ui->nativeClearLens;
+                    if(!NativeLensSafety(*ui,lens)||!NativeLensOrdered(*ui,lens)||!NativeLensVerifyFilter(lens))
+                        FailNativeClearLens(*ui,ERROR_ACCESS_DENIED);
+                    return 0;
+                }
                 SyncNativeClearLens(*ui,cfg,ui->lastGeom,policy,true);
                 return 0;
             }

@@ -6,12 +6,15 @@ static constexpr COLORREF kStripe[]={RGB(230,25,35),RGB(25,230,35),RGB(35,25,230
 static constexpr COLORREF kMarker=RGB(247,40,170);
 static constexpr COLORREF kSentinel=RGB(12,155,248);
 static constexpr int kBand=12;
+static int patternPhase=0;
+static NativeClearLens::FnSetSource actualSetSource=nullptr; static unsigned sourceSetCalls=0;
+static BOOL WINAPI CountedSetSource(HWND control,RECT source){++sourceSetCalls;return actualSetSource&&actualSetSource(control,source);}
 
 static LRESULT CALLBACK PatternProc(HWND h,UINT m,WPARAM w,LPARAM l){
     if(m==WM_PAINT){
         PAINTSTRUCT p{};HDC dc=BeginPaint(h,&p);RECT c{};GetClientRect(h,&c);
         for(int x=0;x<c.right;x+=kBand){RECT r{x,0,std::min<LONG>(x+kBand,c.right),c.bottom};
-            HBRUSH brush=CreateSolidBrush(kStripe[(x/kBand)%4]);FillRect(dc,&r,brush);DeleteObject(brush);}
+            HBRUSH brush=CreateSolidBrush(kStripe[(x/kBand+patternPhase)%4]);FillRect(dc,&r,brush);DeleteObject(brush);}
         EndPaint(h,&p);return 0;
     }
     return DefWindowProcW(h,m,w,l);
@@ -104,6 +107,7 @@ static bool ExactAffinity(HWND h,DWORD wanted){
 }
 
 int main(){
+    NativeLensFixture::patternPhase=0;NativeLensFixture::actualSetSource=nullptr;NativeLensFixture::sourceSetCalls=0;
     using namespace NativeLensFixture;
     int failures=0;auto check=[&](bool b,const char* label){printf("%s %s\n",b?"PASS":"FAIL",label);failures+=!b;};
     auto owner=std::make_unique<JunkiNotchUiController>();auto& u=*owner;
@@ -205,19 +209,19 @@ int main(){
     };
     auto geometry=[&](int w,int h){
         MaterialGeometry g=planGeometry;g.cx=160;g.w=float(w);g.h=float(h);g.left=g.cx-g.w*.5f;g.right=g.cx+g.w*.5f;
-        g.topY=100-g.h*.5f;g.bottom=g.topY+g.h;g.botR=25.f;
+        g.topY=40.f;g.bottom=g.topY+g.h;g.botR=25.f;
         return g;
     };
     auto safeSync=[&](const MaterialGeometry& g,bool refresh=false){
         NativeClearLensPlan plan{};
-        if(!MakeNativeClearLensPlan(g,u.lastWinX,u.lastWinY,u.monRect,cfg.clearGlassMagnify*.01f,plan))return false;
+        if(!MakeStableNativeClearLensPlan(g,u.lastWinX,u.lastWinY,u.canvasPxW,u.canvasPxH,u.monRect,float(cfg.compactHeight),cfg.clearGlassMagnify*.01f,plan))return false;
         ownWindows={bg,u.hwnd,u.inputHwnd,sentinel};if(u.nativeClearLens.host)ownWindows.push_back(u.nativeClearLens.host);
         // Validate both source and visible rectangle before exposing native control.
-        if(!CoverOwned(plan.source,owned,ownWindows)||!CoverOwned(plan.destination,owned,ownWindows))return false;
+        if(!CoverOwned(plan.source,owned,ownWindows)||!CoverOwned(NativeClearLensSurface(plan),owned,ownWindows)||!CoverOwned(plan.destination,owned,ownWindows))return false;
         const bool ready=SyncNativeClearLens(u,cfg,g,policy(),refresh);
         ownWindows={bg,u.hwnd,u.inputHwnd,sentinel};if(u.nativeClearLens.host)ownWindows.push_back(u.nativeClearLens.host);
         if(ready){Pump();if(!CoverOwned(u.nativeClearLens.plan.source,owned,ownWindows)||
-            !CoverOwned(u.nativeClearLens.plan.destination,owned,ownWindows))return false;}
+            !CoverOwned(NativeClearLensSurface(u.nativeClearLens.plan),owned,ownWindows)||!CoverOwned(u.nativeClearLens.plan.destination,owned,ownWindows))return false;}
         return ready;
     };
     auto g=geometry(160,100);
@@ -232,34 +236,37 @@ int main(){
               "actual filter list, WDA_NONE and z-order verified");
         check(ExactAffinity(u.nativeClearLens.host,WDA_NONE)&&ExactAffinity(u.hwnd,WDA_NONE)&&ExactAffinity(u.inputHwnd,WDA_NONE),
               "foreground, input and native lens all remain capturable");
-        const HWND firstHost=u.nativeClearLens.host;
+        const HWND firstHost=u.nativeClearLens.host,firstControl=u.nativeClearLens.control;
+        const auto firstSource=u.nativeClearLens.plan.source,firstSurface=NativeClearLensSurface(u.nativeClearLens.plan);
+        actualSetSource=u.nativeClearLens.setSource;sourceSetCalls=0;u.nativeClearLens.setSource=CountedSetSource;
         unsigned total=0,matches=0;bool corners=true,marker=true,filtered=true,sameHost=true,clickInput=true;
         auto samplePlan=[&](){
-            const auto& plan=u.nativeClearLens.plan;const auto& d=plan.destination;const auto& src=plan.source;const float z=plan.zoom;
+            const auto& plan=u.nativeClearLens.plan;const auto& d=plan.destination;const auto& src=plan.source;const auto surface=NativeClearLensSurface(plan);const float z=plan.zoom;
             if(!CoverOwned(src,owned,ownWindows)||!CoverOwned(d,owned,ownWindows))return false;
             // Sample stripe centers where interpolation cannot cross stripe boundaries.
             const int sampleY=d.top+(d.bottom-d.top)/2+17;
             unsigned count=0,correct=0;
             for(int sx=src.left+8;sx<src.right-8;++sx){
                 if((sx-x)%kBand!=kBand/2)continue;
-                const int dx=d.left+int(std::lround((sx-src.left)*z));
+                const int dx=surface.left+int(std::lround((sx-src.left)*z));
                 if(dx<d.left+6||dx>=d.right-6)continue;
                 const auto color=ReadOwnedPixel(dx,sampleY,owned,ownWindows);
-                ++count;correct+=CloseColor(color,kStripe[((sx-x)/kBand)%4]);
+                ++count;correct+=CloseColor(color,kStripe[((sx-x)/kBand+patternPhase)%4]);
             }
             total+=count;matches+=correct;
-            corners&=CloseColor(ReadOwnedPixel(d.left+1,d.top+1,owned,ownWindows),kStripe[((d.left+1-x)/kBand)%4]);
+            corners&=CloseColor(ReadOwnedPixel(d.left+1,d.top+1,owned,ownWindows),kStripe[((d.left+1-x)/kBand+patternPhase)%4]);
             marker&=CloseColor(ReadOwnedPixel(markerX,markerY,owned,ownWindows),kMarker);
             // Foreground's marker is excluded from the lens but is visibly drawn on top.
             // Its zoomed mapping must show ordinary stripe instead, not the marker.
-            const int mx=d.left+int(std::lround((markerX-src.left)*z)),my=d.top+int(std::lround((markerY-src.top)*z));
+            const int mx=surface.left+int(std::lround((markerX-src.left)*z)),my=surface.top+int(std::lround((markerY-src.top)*z));
             if(mx<d.left+2||mx>=d.right-2||my<d.top+2||my>=d.bottom-2||(std::abs(mx-markerX)<=3&&std::abs(my-markerY)<=3))
                 return false;
             const COLORREF mapped=ReadOwnedPixel(mx,my,owned,ownWindows);
-            filtered&=CloseColor(mapped,kStripe[((markerX-x)/kBand)%4])&&!CloseColor(mapped,kMarker);
+            filtered&=CloseColor(mapped,kStripe[((markerX-x)/kBand+patternPhase)%4])&&!CloseColor(mapped,kMarker);
             const POINT center{(d.left+d.right)/2,(d.top+d.bottom)/2};
             const auto hit=WindowFromPoint(center);clickInput&=hit==u.inputHwnd;
-            sameHost&=u.nativeClearLens.host==firstHost&&NativeLensVerifyFilter(u.nativeClearLens)&&NativeLensOrdered(u,u.nativeClearLens);
+            sameHost&=u.nativeClearLens.host==firstHost&&u.nativeClearLens.control==firstControl&&
+            EqualRect(&src,&firstSource)&&EqualRect(&surface,&firstSurface)&&NativeLensVerifyFilter(u.nativeClearLens)&&NativeLensOrdered(u,u.nativeClearLens);
             return count>0&&correct==count;
         };
         bool allFrames=samplePlan();
@@ -268,18 +275,32 @@ int main(){
             allFrames&=setInputShape(g)&&safeSync(g)&&samplePlan();
             if(!allFrames)break;
         }
-        printf("NATIVE_MOVING stripes=%u/%u corners=%d marker=%d filtered=%d sameHost=%d input=%d\n",matches,total,int(corners),int(marker),int(filtered),int(sameHost),int(clickInput));
+        // Three distinct aspect ratios should retain one fixed source and native child.
+        for(const auto dims:{std::array<int,2>{240,84},std::array<int,2>{126,144},std::array<int,2>{160,100}}){
+            g=geometry(dims[0],dims[1]);
+            allFrames&=setInputShape(g)&&safeSync(g)&&samplePlan();if(!allFrames)break;
+        }
+        check(sourceSetCalls==0,"all ordinary stable poses skip actual MagSetWindowSource");
+        // Real live content must refresh even without reissuing the source rectangle.
+        if(allFrames){
+            patternPhase=1;InvalidateRect(bg,nullptr,TRUE);UpdateWindow(bg);Pump();
+            check(safeSync(g,true)&&samplePlan()&&sourceSetCalls==0,
+                  "dynamic owned stripe content refreshes by invalidation with fixed source");
+            patternPhase=0;InvalidateRect(bg,nullptr,TRUE);UpdateWindow(bg);Pump();
+            check(safeSync(g,true)&&samplePlan()&&sourceSetCalls==0,
+                  "second dynamic refresh restores expected stripe phase with no source setter");
+        }        printf("NATIVE_MOVING stripes=%u/%u corners=%d marker=%d filtered=%d sameHost=%d input=%d\n",matches,total,int(corners),int(marker),int(filtered),int(sameHost),int(clickInput));
         check(allFrames&&total>=32&&matches==total,"actual native lens maps owned synthetic stripes across expand and close");
         check(corners,"rounded native lens leaves outer corner unmagnified");
         check(marker&&filtered,"visible owned foreground stays out of its own magnifier image");
-        check(sameHost,"expansion retains one native lens host and exact filter rather than reopening");
+        check(sameHost,"expansion and three aspect ratios retain fixed host, child, source and exact filter");
         check(clickInput,"native lens does not steal exact input sibling hit test");
 
         // Sentinels are our own generated solid-color windows, never a protected user app.
         // Positive control WDA_NONE must be magnified; WDA_EXCLUDEFROMCAPTURE / MONITOR must not.
         if(allFrames&&u.nativeClearLens.host){
-            const auto plan=u.nativeClearLens.plan;const auto src=plan.source,d=plan.destination;
-            const int sx=src.left+18,sy=src.top+12;
+            const auto plan=u.nativeClearLens.plan;const auto src=plan.source,d=plan.destination,surface=NativeClearLensSurface(plan);
+            const int sx=src.left+int(std::ceil((d.left+30-surface.left)/plan.zoom)),sy=src.top+int(std::ceil((d.top+25-surface.top)/plan.zoom));
             const RECT sentinelRc{sx,sy,sx+18,sy+18};
             check(Within(src,sentinelRc),"synthetic sentinel fits wholly within tested source ROI");
             bool sentinelOkay=Within(src,sentinelRc);
@@ -291,8 +312,8 @@ int main(){
                 sentinelOkay&=GetWindow(u.nativeClearLens.host,GW_HWNDNEXT)==sentinel&&safeSync(g,true)&&NativeLensVerifyFilter(u.nativeClearLens);
                 unsigned hits=0;
                 if(sentinelOkay)for(int yy:{4,9,14})for(int xx:{4,9,14}){
-                    const int dx=d.left+int(std::lround((sx+xx-src.left)*plan.zoom));
-                    const int dy=d.top+int(std::lround((sy+yy-src.top)*plan.zoom));
+                    const int dx=surface.left+int(std::lround((sx+xx-src.left)*plan.zoom));
+                    const int dy=surface.top+int(std::lround((sy+yy-src.top)*plan.zoom));
                     const auto c=ReadOwnedPixel(dx,dy,owned,ownWindows);
                     if(c==CLR_INVALID){sentinelOkay=false;break;}
                     hits+=CloseColor(c,kSentinel);
@@ -303,7 +324,13 @@ int main(){
                 ShowWindow(sentinel,SW_HIDE);Pump();
                 sentinelOkay&=expected;
             }
-            SetWindowDisplayAffinity(sentinel,WDA_NONE);
+            SetWindowDisplayAffinity(sentinel,WDA_NONE);            check(sourceSetCalls==0,"protected sentinel refreshes never rewrite stable source rectangle");
+            const auto previousSource=u.nativeClearLens.plan.source;cfg.clearGlassMagnify=125;
+            const bool zoomReady=safeSync(g,true);
+            check(zoomReady&&!EqualRect(&previousSource,&u.nativeClearLens.plan.source)&&
+                  NativeLensVerifyFilter(u.nativeClearLens)&&NativeLensSafety(u,u.nativeClearLens),
+                  "explicit zoom change reconfigures native source with verified filter");
+            cfg.clearGlassMagnify=150;safeSync(g,true);
         }
     }
 

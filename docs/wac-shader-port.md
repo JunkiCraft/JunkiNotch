@@ -88,3 +88,14 @@ Clear mode is now capture-visible by default. The Stream switch is removed. The 
 The capture-visible Floating Pill uses a native Windows Magnification control when eligible, with a centered bounded source rectangle and the user-selected uniform zoom. Its per-effect filter excludes only the three owned lens/foreground/input HWNDs; all retain exact WDA_NONE for ordinary display capture. The mod never reads mag-control pixels. Initialization starts with an empty host region, checks filter and source, and keeps the foreground above the lens. The native lens host retires on policy, monitor, affinity, or API failure and uses the existing transparent tint and rim. Its rounded native window region is binary, inset to preserve the antialiased foreground rim. This does not reproduce WacIsland's non-linear edge refraction; that exact advanced shader is still an explicit capture-excluded mode.
 
 Integrated tests used synthetic owned windows: 76/76 mapped stripe samples over expansion/closing, foreground marker excluded and still displayed, exact input retained, unprotected sentinel visible 9/9 and WDA_EXCLUDEFROMCAPTURE/WDA_MONITOR sentinel visible 0/9 each. Window/class/lease teardown and lock/fullscreen/screenshot/advanced transitions passed. No external or user desktop pixels were tested in the fixture.
+
+
+## Pro.231: fixed native source and source-based motion
+
+The capture-visible Clear Pill now holds one monitor-bounded native surface and source while its body grows or shrinks. The per-effect filter still excludes only the three owned windows, and each retains exact WDA_NONE. Geometry updates use merged rounded-rectangle region bands. A 1 physical pixel inward margin preserves the foreground antialiased fringe. The native edge remains binary. The geometry-only rim uses full physical-pixel resolution. InvalidateRect refreshes live native content; source setters run only during deliberate reconfiguration.
+
+The normal Clear Pill width, height, and radius use the original WacIsland spring defaults (stiffness 290, bounce 34%). Other themes, inline lyrics, and OSD retain their own motion. The native optical anchor is fixed during morphs rather than moving with the body center. This avoids per-frame native source and child-window resize costs, but cannot reproduce WacIsland's nonlinear edge refraction in capture-visible mode.
+
+The production fixture verified 122/122 owned stripe mappings, zero protected sentinel samples for both protected affinities, and exact full-resolution rim samples at three DPI settings. Separate D2D stress tests found zero outer-fringe intersections in 45 combinations at a one-pixel inset. The combined suite passed 414 checks. Native region API timing is a synthetic component measurement, not live frame rate.
+
+Run `tests/Test-LyricsProviders.ps1 -NativeLens` and `tests/Test-LyricsProviders.ps1 -WacMotion` to verify the two paths.

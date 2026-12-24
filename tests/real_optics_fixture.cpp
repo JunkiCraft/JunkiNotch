@@ -119,6 +119,19 @@ int main() {
     check(roi.left>=20&&roi.right<=400&&roi.top>=0&&roi.bottom<=180&&roi.right>roi.left&&roi.bottom>roi.top,
           "readback region clipped to selected monitor and canvas");
     check(!ClearDxgiFrameCovers(u,g),"no captured bitmap is never treated as valid coverage");
+    u.spW.t=320;u.spH.t=165;
+    const RECT actual=RequiredClearDxgiRegion(u,g,false),future=RequiredClearDxgiRegion(u,g,true);
+    check(ClearDxgiRegionContains(future,actual)&&!ClearDxgiRegionContains(actual,future),
+          "existing current optics survives future ROI expansion without sampling missing pixels");
+    check(ClearDxgiPollInterval(32,true)==14&&ClearDxgiPollInterval(70,false)==30&&
+          ClearDxgiPollInterval(80,true)==80&&ClearDxgiPollInterval(180,false)==180,
+          "responsive default capture and explicit performance limits");
+    DXGI_OUTDUPL_FRAME_INFO pointerFrame{};
+    check(!ClearDxgiRequiresFreshRoi(false,false,true,pointerFrame),"stable masked pointer-only frame needs no ROI copy");
+    check(ClearDxgiRequiresFreshRoi(false,true,true,pointerFrame),"mask transition always refreshes ROI");
+    pointerFrame.LastPresentTime.QuadPart=1;
+    check(ClearDxgiRequiresFreshRoi(false,false,true,pointerFrame),"masked desktop present still refreshes sanitized ROI");
+
     check(NoteClearDxgiMaskState(u,false),"first sanitized frame forces fresh ROI");
     u.backdrop.hasFrame=true;
     u.backdrop.rawSnapPixels.assign(4,255);u.backdrop.snapPixels.assign(4,255);

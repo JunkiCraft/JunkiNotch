@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.221
+// @version         3.9.0-rc.3-pro.222
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -5546,7 +5546,7 @@ static HttpFetchResult HttpGetHttpsUtf8Ex(
 
     HttpFetchResult res = HttpFetchResult::NetworkUnavailable;
     if (pOpen && pConn && pReq && pSend && pRecv && pQryHdr && pRead && pClose) {
-        const wchar_t* agent=options.userAgent?options.userAgent:L"JunkiNotch/3.9.0-rc.3-pro.221 (Windhawk)";
+        const wchar_t* agent=options.userAgent?options.userAgent:L"JunkiNotch/3.9.0-rc.3-pro.222 (Windhawk)";
         HINTERNET_WH hSess = pOpen(agent, 4, nullptr, nullptr, 0);
         if (!hSess) hSess = pOpen(agent, 0, nullptr, nullptr, 0);
         if (hSess) {
@@ -17674,10 +17674,12 @@ static void ReadStagingSlotToSnap(
 }
 
 // Updates DXGI backdrop asynchronously via bounded-region double-buffered staging textures
-static RECT RequiredClearDxgiRegion(const JunkiNotchUiController& ui,const MaterialGeometry& g){
-    float targetLeft=g.cx-std::max(ui.spW.t,g.w)*.5f-16.f;
-    float targetRight=g.cx+std::max(ui.spW.t,g.w)*.5f+16.f;
-    float targetBot=g.topY+std::max(ui.spH.t,g.h);
+static RECT RequiredClearDxgiRegion(const JunkiNotchUiController& ui,const MaterialGeometry& g,bool includeTarget=true){
+    const float width=includeTarget?std::max(ui.spW.t,g.w):g.w;
+    const float height=includeTarget?std::max(ui.spH.t,g.h):g.h;
+    float targetLeft=g.cx-width*.5f-16.f;
+    float targetRight=g.cx+width*.5f+16.f;
+    float targetBot=g.topY+height;
     const int pad=static_cast<int>(std::ceil(48.f*g.dpiScale));
     RECT need{
         std::clamp(int(std::floor(std::min(g.left-g.earR,targetLeft)*g.dpiScale))-pad,0,ui.canvasPxW),
@@ -17689,10 +17691,22 @@ static RECT RequiredClearDxgiRegion(const JunkiNotchUiController& ui,const Mater
     IntersectRect(&clipped,&need,&monitor);
     return clipped;
 }
-static bool ClearDxgiFrameCovers(const JunkiNotchUiController& ui,const MaterialGeometry& g){
-    if(!ui.backdrop.hasFrame||!ui.backdrop.snapBmp)return false;
-    const RECT n=RequiredClearDxgiRegion(ui,g),v=ui.backdrop.validCanvasPxRc;
+static bool ClearDxgiRegionContains(const RECT& v,const RECT& n){
     return n.right>n.left&&n.bottom>n.top&&n.left>=v.left&&n.top>=v.top&&n.right<=v.right&&n.bottom<=v.bottom;
+}
+static bool ClearDxgiFrameCovers(const JunkiNotchUiController& ui,const MaterialGeometry& g,bool includeTarget=false){
+    return ui.backdrop.hasFrame&&ui.backdrop.snapBmp&&
+        ClearDxgiRegionContains(ui.backdrop.validCanvasPxRc,RequiredClearDxgiRegion(ui,g,includeTarget));
+}
+static int ClearDxgiPollInterval(int profileInterval,bool active){
+    // Quality and Balanced remain responsive; retain explicitly chosen low-power intervals.
+    if(active)return profileInterval<=32?14:profileInterval<=45?24:profileInterval;
+    return profileInterval<=70?30:profileInterval<=100?48:profileInterval;
+}
+static bool ClearDxgiRequiresFreshRoi(bool expanding,bool maskChanged,bool masked,const DXGI_OUTDUPL_FRAME_INFO& fi){
+    // Never reuse pre-mask pixels; when Windows reports masked content, refresh on
+    // each actual desktop presentation. Pointer-only frames carry no new pixels.
+    return expanding||maskChanged||(masked&&(fi.LastPresentTime.QuadPart!=0||fi.TotalMetadataBufferSize!=0));
 }
 static bool UpdateDxgiBackdrop(
     JunkiNotchUiController& ui, const MaterialGeometry& g, bool pollAllowed, bool& outGotUpdate) {
@@ -17733,15 +17747,16 @@ static bool UpdateDxgiBackdrop(
     const RECT need=RequiredClearDxgiRegion(ui,g);
     if(IsRectEmpty(&need))return false;
     const int needL=need.left,needT=need.top,needR=need.right,needB=need.bottom;
-    const bool needRegionExpand=!ClearDxgiFrameCovers(ui,g);
+    const bool needRegionExpand=!ClearDxgiFrameCovers(ui,g,true);
 
     if (!pollAllowed && !needRegionExpand && bp.hasFrame && bp.snapBmp) {
         return true;
     }
 
-    ULONGLONG minInt = needRegionExpand ? 16 : static_cast<ULONGLONG>(
-        (now < bp.activeUntilMs) ? bp.dxgiActiveMinMs : bp.dxgiIdleMinMs);
-    if (bp.hasFrame && bp.snapBmp && !needRegionExpand && (now - bp.lastGrabMs < minInt)) {
+    const bool active=now<bp.activeUntilMs;
+    const ULONGLONG minInt=needRegionExpand?14:static_cast<ULONGLONG>(
+        ClearDxgiPollInterval(active?bp.dxgiActiveMinMs:bp.dxgiIdleMinMs,active));
+    if (bp.lastGrabMs && now-bp.lastGrabMs<minInt) {
         return true;
     }
     bp.lastGrabMs = now;
@@ -17773,7 +17788,7 @@ static bool UpdateDxgiBackdrop(
     // its sanitized ROI; never seek another API or restore obscured pixels.
     const bool masked=fi.ProtectedContentMaskedOut!=FALSE;
     const bool maskChanged=NoteClearDxgiMaskState(ui,masked);
-    const bool forceRegion=needRegionExpand||maskChanged||masked;
+    const bool forceRegion=ClearDxgiRequiresFreshRoi(needRegionExpand,maskChanged,masked,fi);
 
     // Fast skip when desktop compositor accumulated 0 frames and no region expand is required
     if (!forceRegion && bp.hasFrame && fi.AccumulatedFrames == 0 && fi.LastPresentTime.QuadPart == 0) {
@@ -18689,6 +18704,7 @@ static void RenderAcrylicSurface(
 struct LiquidOpticalLuts {
     float refract[256];
     float clearRefract[256];
+    float clearRim[256];
     float fresnelTop[256];
     float fresnelBot[256];
     float fresnelIso[256];
@@ -18703,6 +18719,7 @@ static const LiquidOpticalLuts& GetLiquidOpticalLuts() {
             L.refract[i] = std::pow(s, 1.95f);
             const float theta=std::asin(s),transmitted=std::asin(s/1.56f);
             L.clearRefract[i]=ClampVal(std::tan(theta-transmitted)/1.20f,0.f,1.f);
+            L.clearRim[i]=.82f*std::pow(s,12.f)+.18f*std::pow(s,3.f);
             float sinT = ClampVal(s * s * 0.85f, 0.0f, 0.85f);
             float cosT = std::sqrt(std::max(0.0f, 1.0f - sinT * sinT));
             float fresnel = std::pow(1.0f - cosT, 3.4f);
@@ -18867,6 +18884,19 @@ static bool EnsureLiquidBaseBaked(
     }
 
     D2D1_SIZE_U srcSz = sourceBmp->GetPixelSize();
+    if(mp.clearGlass()&&srcSz.width==static_cast<UINT32>(ui.canvasPxW)&&srcSz.height==static_cast<UINT32>(ui.canvasPxH)){
+        const D2D1_RECT_F fullPxRc{0.f,0.f,float(ui.canvasPxW),float(ui.canvasPxH)};
+        const float x=g.cx*g.dpiScale,y=(g.topY+g.bottom)*.5f*g.dpiScale;
+        bdc->BeginDraw();
+        bdc->SetTransform(D2D1::Matrix3x2F::Scale(mp.glassMagnification,mp.glassMagnification,{x,y}));
+        bdc->DrawBitmap(sourceBmp,fullPxRc,1.f,D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+        bdc->SetTransform(D2D1::Matrix3x2F::Identity());
+        if(FAILED(bdc->EndDraw()))return false;
+        mc.liquidBaseBmp.Reset();mc.liquidBaseBrt->GetBitmap(mc.liquidBaseBmp.Put());
+        mc.liquidBaseGen=srcGen;mc.liquidBaseBlur=cfg.blurStrength;mc.liquidBaseOpticalKey=opticalKey;
+        mc.liquidBaseRect={0,0,ui.canvasPxW,ui.canvasPxH};
+        return static_cast<bool>(mc.liquidBaseBmp);
+    }
     ComPtr<ID2D1Image> curImg;
     if (static_cast<int>(srcSz.width) != ui.canvasPxW || static_cast<int>(srcSz.height) != ui.canvasPxH) {
         mc.effBorder->SetInput(0, sourceBmp);
@@ -18937,7 +18967,8 @@ static bool UpdateLiquidOpticalMaps(
     MaterialResourceCache& mc = ui.matCache;
     if (!ui.rt) return false;
 
-    int div = ClampVal(mc.optScaleDiv, 1, 3);
+    const bool realClear=mp.clearGlass()&&ui.activeBackdropKind==BackdropProviderKind::DesktopDuplication;
+    int div = ClampVal(realClear?std::max(2,mc.optScaleDiv):mc.optScaleDiv, 1, 3);
     int hw = std::max(16, (ui.canvasPxW + div - 1) / div);
     int hh = std::max(16, (ui.canvasPxH + div - 1) / div);
     if (!mc.dispMapBmp || !mc.specularBmp || mc.optHalfW != hw || mc.optHalfH != hh) {
@@ -18967,7 +18998,8 @@ static bool UpdateLiquidOpticalMaps(
     }
     uint64_t geomKey = ComputeGeometryCacheKey(g) ^ (static_cast<uint64_t>(div) << 61) ^ (mp.clearOpticsKey()*1099511628211ULL);
     uint64_t lumQuant = static_cast<uint64_t>(std::lround(mp.bgLuminance * 20.0f)) & 0x3FULL;
-    uint64_t lumKey = (static_cast<uint64_t>(std::lround(mp.tintOpacity*1000.f))<<16) | lumQuant | (mp.isLight ? (1ULL << 8) : 0ULL) | (g.isFlushNotch ? (1ULL << 9) : 0ULL);
+    uint64_t lumKey = mp.clearGlass()?static_cast<uint64_t>(std::lround(mp.specularStrength*1000.f))+1:
+        (static_cast<uint64_t>(std::lround(mp.tintOpacity*1000.f))<<16) | lumQuant | (mp.isLight ? (1ULL << 8) : 0ULL) | (g.isFlushNotch ? (1ULL << 9) : 0ULL);
 
     const LiquidOpticalLuts& luts = GetLiquidOpticalLuts();
     float lum = mp.bgLuminance;
@@ -18977,11 +19009,9 @@ static bool UpdateLiquidOpticalMaps(
     auto computeSpecPixel = [&](uint8_t sIdx, float ny, float dipY) -> uint32_t {
         if(mp.clearGlass()){
             // Directional top/bottom reflections. Vertical sides intentionally remain clear.
-            const float top=std::pow(std::max(-ny,0.f),2.4f);
-            const float bottom=std::pow(std::max(ny,0.f),2.4f)*.42f;
-            const float q=sIdx/255.f;
-            const float rim=.82f*std::pow(q,12.f)+.18f*std::pow(q,3.f);
-            const auto a=static_cast<uint32_t>(std::lround(255.f*ClampVal(mp.specularStrength*(top+bottom)*rim,0.f,.88f)));
+            const float absNy=std::abs(ny);
+            const float directional=(absNy<=0.f?0.f:absNy>=1.f?1.f:std::pow(absNy,2.4f))*(ny>0.f?.42f:1.f);
+            const auto a=static_cast<uint32_t>(std::lround(255.f*ClampVal(mp.specularStrength*directional*luts.clearRim[sIdx],0.f,.88f)));
             return a*0x01010101u;
         }
         float sinT = luts.fresnelBot[sIdx];
@@ -30428,10 +30458,11 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
         }
     } else if (!ui.studioSample && capDec.allowDxgiCapture && ui.displayAffinityExcluded) {
         bool dummyUpd = false;
-        if (allowDxgiPoll || !ui.backdrop.hasFrame || !ui.backdrop.snapBmp) {
-            dxgiReady = UpdateDxgiBackdrop(ui, geom, allowDxgiPoll, dummyUpd);
+        if (allowDxgiPoll) {
+            dxgiReady = UpdateDxgiBackdrop(ui, geom, true, dummyUpd);
         } else {
-            dxgiReady = true;
+            // The animation step owns capture; input-triggered paints reuse the latest safe ROI.
+            dxgiReady=ui.backdrop.hasFrame&&ui.backdrop.snapBmp;
         }
         if (ui.backdrop.dxgiConsecutiveFailures >= 3){BackOffClearDxgi(ui);}
         if(ui.activeBackdropKind!=BackdropProviderKind::DesktopDuplication){
@@ -37874,7 +37905,13 @@ static bool ArmFrameTimer(JunkiNotchUiController& ui, int cadenceMode) {
                                           ui.animationOriginQpc, start, now.QuadPart);
     } else {
         ui.animationOriginQpc = 0;
-        due.QuadPart = -(cadenceMode == 1 ? 33LL : 200LL) * 10000LL;
+        int interval=cadenceMode==1?33:200;
+        if(ui.activeBackdropKind==BackdropProviderKind::DesktopDuplication){
+            const bool active=GetTickCount64()<ui.backdrop.activeUntilMs;
+            const int capture=ClearDxgiPollInterval(active?ui.backdrop.dxgiActiveMinMs:ui.backdrop.dxgiIdleMinMs,active);
+            interval=std::min(interval,capture);
+        }
+        due.QuadPart = -static_cast<LONGLONG>(interval)*10000LL;
     }
     if (SetWaitableTimer(ui.frameTimer, &due, 0, nullptr, nullptr, FALSE)) return true;
     ui.animTimerHighFps = false;

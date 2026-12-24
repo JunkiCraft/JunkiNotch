@@ -13,7 +13,7 @@ JunkiNotch là mod Windhawk dành cho Windows 11 x64, giúp điều khiển nh�
 
 - **Chung:** ngôn ngữ, phím tắt, kích thước, trạng thái nghỉ, linh vật, đồng hồ, chuông nhắc, ẩn khi toàn màn hình.
 - **Màn hình:** chọn màn hình hiển thị, vòng trạng thái, định dạng giờ và linh vật.
-- **Giao diện:** Classic/Floating, Glass, sắc độ kính, **Theme bổ sung** (Matte Solid và Frosted Acrylic), rê chuột hoặc bấm để mở, chuyển động và chế độ giảm chuyển động.
+- **Giao diện:** Classic/Floating, Glass, sắc độ kính, **Theme bổ sung** (Matte Solid, Frosted Acrylic và Clear Liquid Glass), rê chuột hoặc bấm để mở, chuyển động và chế độ giảm chuyển động.
 - **Các trang:** kéo để sắp xếp lại và bật/tắt các trang.
 - **Nhạc và lời:** điều khiển nhạc, ảnh bìa, sóng nhạc, lời thu gọn, độ lệch, karaoke và **Lyrics Source**.
 - **Thông báo, HUD:** xem trước, Today, lịch sử và các chỉ báo hệ thống.

@@ -39,7 +39,7 @@ The sidebar groups related settings. Changes use the existing JunkiNotch configu
 | --- | --- |
 | General | Language, keyboard shortcuts, size, idle behavior, mascot, clock, sounds, and full-screen behavior. |
 | Display | Target monitor, status ring, 12/24-hour clock, and mascot behavior. |
-| Appearance | Classic or floating style, glass tint, **Extra themes** (Matte Solid and Frosted Acrylic), opening behavior, page icons, animation speed, motion blur, and reduced motion. |
+| Appearance | Classic or floating style, glass tint, **Extra themes** (Matte Solid, Frosted Acrylic, and Clear Liquid Glass), opening behavior, page icons, animation speed, motion blur, and reduced motion. |
 | Pages | Drag pages to reorder them or hide pages you do not use. At least one page stays visible. |
 | Music and lyrics | Music controls, album art, visualizer, compact lyrics, timing offset, karaoke, and Lyrics Source. |
 | Notifications and HUD & popups | Notification previews, Today, history, and indicators for system events. |

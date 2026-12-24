@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.217
+// @version         3.9.0-rc.3-pro.218
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -751,15 +751,17 @@ static const UiStrings& GetStrings(UiLang lang) {
 enum class JunkiNotchStyle { Notch = 0, Pill = 1 };
 enum class IdleBehavior { Notch = 0, Minimal = 1, Autohide = 2 };
 enum class JunkiNotchTheme { Solid = 0, Acrylic = 1, LiquidGlass = 2, Mica = 3 };
-enum class AlternateMaterialPreset { Original, Matte, Frosted };
+enum class AlternateMaterialPreset { Original, Matte, Frosted, ClearGlass };
 static AlternateMaterialPreset ParseAlternateMaterialPreset(std::wstring_view name) {
     if(name==L"wac_matte")return AlternateMaterialPreset::Matte;
     if(name==L"wac_frosted")return AlternateMaterialPreset::Frosted;
+    if(name==L"wac_clear_glass")return AlternateMaterialPreset::ClearGlass;
     return AlternateMaterialPreset::Original;
 }
 static JunkiNotchTheme AlternatePresetBase(AlternateMaterialPreset preset,JunkiNotchTheme original,bool glassEnabled) {
     if(preset==AlternateMaterialPreset::Matte)return JunkiNotchTheme::Solid;
     if(preset==AlternateMaterialPreset::Frosted)return glassEnabled?JunkiNotchTheme::Acrylic:JunkiNotchTheme::Solid;
+    if(preset==AlternateMaterialPreset::ClearGlass)return glassEnabled?JunkiNotchTheme::LiquidGlass:JunkiNotchTheme::Solid;
     return glassEnabled?original:JunkiNotchTheme::Solid;
 }
 enum class BackdropProviderKind { None = 0, Wallpaper = 1, DesktopDuplication = 2, HostComposition = 3, WindowCapture = 4 };
@@ -799,6 +801,7 @@ struct ModSettings {
     // materials
     JunkiNotchTheme theme = JunkiNotchTheme::LiquidGlass;
     AlternateMaterialPreset alternatePreset = AlternateMaterialPreset::Original;
+    int clearGlassTint=15,clearGlassSpecular=70,clearGlassRefraction=80,clearGlassMagnify=112;
     int appearanceTint = -1;
     bool appearanceGlass = true, appearancePageIcons = true, appearanceMotionBlur = true;
     int blurStrength = 100;
@@ -3530,6 +3533,10 @@ StudioData::begin();
 
         s.blurStrength = ClampVal(ReadIntMig(hKey, L"materials.blurStrength", L"blurStrength", 100), 40, 200);
         s.alternatePreset = ParseAlternateMaterialPreset(ReadStrMig(hKey,L"materials.alternatePreset",nullptr,L"original"));
+        s.clearGlassTint=ClampVal(ReadIntMig(hKey,L"materials.clearGlassTint",nullptr,15),0,80);
+        s.clearGlassSpecular=ClampVal(ReadIntMig(hKey,L"materials.clearGlassSpecular",nullptr,70),0,100);
+        s.clearGlassRefraction=ClampVal(ReadIntMig(hKey,L"materials.clearGlassRefraction",nullptr,80),0,100);
+        s.clearGlassMagnify=ClampVal(ReadIntMig(hKey,L"materials.clearGlassMagnify",nullptr,112),100,150);
         s.appearanceTint = ClampVal(ReadIntMig(hKey,L"appearance.glassTint",nullptr,-1),-1,100);
         s.appearanceGlass = ReadBoolMig(hKey,L"appearance.glass",nullptr,true);
         s.appearancePageIcons = ReadBoolMig(hKey,L"appearance.pageIcons",nullptr,true);
@@ -5535,7 +5542,7 @@ static HttpFetchResult HttpGetHttpsUtf8Ex(
 
     HttpFetchResult res = HttpFetchResult::NetworkUnavailable;
     if (pOpen && pConn && pReq && pSend && pRecv && pQryHdr && pRead && pClose) {
-        const wchar_t* agent=options.userAgent?options.userAgent:L"JunkiNotch/3.9.0-rc.3-pro.217 (Windhawk)";
+        const wchar_t* agent=options.userAgent?options.userAgent:L"JunkiNotch/3.9.0-rc.3-pro.218 (Windhawk)";
         HINTERNET_WH hSess = pOpen(agent, 4, nullptr, nullptr, 0);
         if (!hSess) hSess = pOpen(agent, 0, nullptr, nullptr, 0);
         if (hSess) {
@@ -9614,6 +9621,13 @@ struct MaterialParameters {
     float luminosityOpacity = 0.0f;
     D2D1_COLOR_F luminosityColor{};
     float glassTint = -1.f;
+    float glassMagnification = 1.f;
+    bool clearGlass() const {return alternatePreset==AlternateMaterialPreset::ClearGlass;}
+    uint64_t clearOpticsKey()const{
+        if(!clearGlass())return 0;
+        const auto q=[](float v){return static_cast<uint64_t>(std::lround(v*100.f));};
+        return (1ULL<<40)|(q(glassTint)<<24)|(q(specularStrength)<<16)|(q(refractionStrength)<<8)|q(glassMagnification);
+    }
     bool panelGlass = false;
     float expandedVeil(float height) const {
         if (!panelGlass || isLight || shelfGlass) return 0.f;
@@ -9879,6 +9893,7 @@ struct MaterialResourceCache {
     ComPtr<ID2D1Bitmap> liquidBaseBmp;
     uint64_t liquidBaseGen = 0;
     int liquidBaseBlur = -1;
+    uint64_t liquidBaseOpticalKey = 0;
     RECT liquidBaseRect{};
 
     ComPtr<ID2D1BitmapRenderTarget> liquidFinalBrt;
@@ -16846,7 +16861,8 @@ static bool ResolveAutoLightWithHysteresis(JunkiNotchUiController& ui, float bgL
 }
 
 // Optional looks over the existing native material and capture paths.
-static void ApplyAlternateMaterialPreset(MaterialParameters& mp,AlternateMaterialPreset preset) {
+static void ApplyAlternateMaterialPreset(MaterialParameters& mp,const ModSettings& cfg) {
+    const auto preset=cfg.alternatePreset;
     if(preset==AlternateMaterialPreset::Matte && mp.theme==JunkiNotchTheme::Solid){
         mp.alternatePreset=preset;
         mp.tintColor=mp.isLight?ColorFromRGB(0xEE,0xEF,0xF1):ColorFromRGB(0x1A,0x1B,0x1D);
@@ -16862,6 +16878,21 @@ static void ApplyAlternateMaterialPreset(MaterialParameters& mp,AlternateMateria
         mp.borderAlpha=mp.isLight?.13f:.17f;
         mp.borderColor=mp.isLight?D2D1::ColorF(0.f,0.f,0.f,mp.borderAlpha):D2D1::ColorF(1.f,1.f,1.f,mp.borderAlpha);
         mp.shadowIntensity=mp.isLight?.09f:.12f;
+    }else if(preset==AlternateMaterialPreset::ClearGlass && mp.theme==JunkiNotchTheme::LiquidGlass){
+        mp.alternatePreset=preset;
+        mp.glassTint=cfg.clearGlassTint*.01f;
+        mp.specularStrength=cfg.clearGlassSpecular*.01f;
+        mp.refractionStrength=cfg.clearGlassRefraction*.01f;
+        mp.glassMagnification=cfg.clearGlassMagnify*.01f;
+        mp.blurRadiusDip=ClampVal(mp.blurRadiusDip*.30f,1.5f,7.f);
+        mp.tintColor=mp.isLight?ColorFromRGB(0xFA,0xFC,0xFF):ColorFromRGB(0x09,0x0A,0x0C);
+        // Keep the reference's sheer neutral tint; strengthen only when measured backdrop contrast demands it.
+        const float contrast=mp.isLight?ClampVal((.45f-mp.bgLuminance)*1.25f,0.f,.55f):
+            ClampVal((mp.bgLuminance-.50f)*1.25f,0.f,.55f);
+        mp.tintOpacity=mp.transparencyEnabled?std::max(mp.glassTint,contrast):1.f;
+        // The directional optical map supplies the rim, not the legacy all-edge hairline.
+        mp.borderAlpha=0.f;mp.borderColor.a=0.f;
+        mp.shadowIntensity=mp.isLight?.08f:.10f;
     }
 }
 
@@ -16996,8 +17027,8 @@ static MaterialParameters ResolveMaterialParameters(
         }
     }
     if((!uiForHyst||(!uiForHyst->hasQuickTheme&&!uiForHyst->highContrastActive)) &&
-       (cfg.alternatePreset!=AlternateMaterialPreset::Frosted||cfg.appearanceGlass))
-        ApplyAlternateMaterialPreset(mp,cfg.alternatePreset);
+       ((cfg.alternatePreset!=AlternateMaterialPreset::Frosted&&cfg.alternatePreset!=AlternateMaterialPreset::ClearGlass)||cfg.appearanceGlass))
+        ApplyAlternateMaterialPreset(mp,cfg);
     return mp;
 }
 
@@ -18555,6 +18586,13 @@ static void FillVerticalGlassVeil(
     ID2D1RenderTarget* rt, MaterialResourceCache& mc, const MaterialGeometry& geom,
     const MaterialParameters& mp, const D2D1_RECT_F& fillRc, float alphaScale, float coordScale, bool primary = false) {
     if (!rt) return;
+    if(mp.clearGlass()){
+        if(mc.brScratch){
+            auto color=mp.tintColor;color.a=ClampVal(mp.tintOpacity*alphaScale,0.f,1.f);
+            mc.brScratch->SetColor(color);rt->FillRectangle(fillRc,mc.brScratch.Get());
+        }
+        return;
+    }
     const float h = std::max(1.0f, geom.bottom - geom.topY);
     // Reveal frosted lower glass even on compact Ask (~58 DIP) while keeping the top dark for crisp text/controls.
     const float expandT = ClampVal((h - 24.0f) / 34.0f, 0.0f, 1.0f);
@@ -18665,7 +18703,18 @@ static bool EnsureLiquidBaseBaked(
     int needR = ClampVal(static_cast<int>(std::ceil((g.right + g.earR) * g.dpiScale)) + padPx, needL + 1, ui.canvasPxW);
     int needB = ClampVal(static_cast<int>(std::ceil(g.bottom * g.dpiScale)) + padPx, needT + 1, ui.canvasPxH);
 
+    uint64_t opticalKey=0;
+    if(mp.clearGlass()){
+        // Only the actual backdrop transform/filter belongs in the base cache.
+        // Tint, highlights and refraction are composited later; don't rebake for those sliders.
+        opticalKey=14695981039346656037ULL;
+        const auto q=[](float v,float scale){return static_cast<uint64_t>(std::lround(v*scale));};
+        for(auto value:{q(g.cx*g.dpiScale,4.f),q((g.topY+g.bottom)*.5f*g.dpiScale,4.f),
+                        q(mp.glassMagnification,100.f),q(mp.blurRadiusDip*ui.dpiScale,16.f),uint64_t(mp.isLight)})
+            opticalKey=(opticalKey^value)*1099511628211ULL;
+    }
     bool covered = mc.liquidBaseBmp && mc.liquidBaseGen == srcGen && mc.liquidBaseBlur == cfg.blurStrength &&
+                   mc.liquidBaseOpticalKey==opticalKey &&
                    needL >= mc.liquidBaseRect.left && needT >= mc.liquidBaseRect.top &&
                    needR <= mc.liquidBaseRect.right && needB <= mc.liquidBaseRect.bottom;
     if (covered) {
@@ -18726,12 +18775,18 @@ static bool EnsureLiquidBaseBaked(
     bdc->BeginDraw();
     bdc->SetTransform(D2D1::Matrix3x2F::Identity());
     D2D1_RECT_F fullPxRc{0.0f, 0.0f, static_cast<float>(ui.canvasPxW), static_cast<float>(ui.canvasPxH)};
+    if(mp.clearGlass()&&mp.glassMagnification>1.f){
+        const float x=g.cx*g.dpiScale,y=(g.topY+g.bottom)*.5f*g.dpiScale;
+        bdc->SetTransform(D2D1::Matrix3x2F::Scale(mp.glassMagnification,mp.glassMagnification,{x,y}));
+    }
     bdc->DrawImage(calibrated.Get(), D2D1::Point2F(0.0f, 0.0f), fullPxRc, D2D1_INTERPOLATION_MODE_LINEAR);
+    bdc->SetTransform(D2D1::Matrix3x2F::Identity());
     if (SUCCEEDED(bdc->EndDraw())) {
         mc.liquidBaseBmp.Reset();
         mc.liquidBaseBrt->GetBitmap(mc.liquidBaseBmp.Put());
         mc.liquidBaseGen = srcGen;
         mc.liquidBaseBlur = cfg.blurStrength;
+        mc.liquidBaseOpticalKey=opticalKey;
         mc.liquidBaseRect = RECT{0, 0, ui.canvasPxW, ui.canvasPxH};
         return static_cast<bool>(mc.liquidBaseBmp);
     }
@@ -18770,7 +18825,11 @@ static bool UpdateLiquidOpticalMaps(
     outBevelDip = ClampVal(std::min(g.w, g.h) * 0.28f, 9.0f, 20.0f);
     outMaxDispDip = ClampVal(outBevelDip * 0.62f, 4.0f, 9.0f);
 
-    uint64_t geomKey = ComputeGeometryCacheKey(g) ^ (static_cast<uint64_t>(div) << 61);
+    if(mp.clearGlass()){
+        outBevelDip=ClampVal(std::min(g.w,g.h)*.20f,6.f,16.f);
+        outMaxDispDip=ClampVal(outBevelDip*.80f,4.f,12.f)*mp.refractionStrength;
+    }
+    uint64_t geomKey = ComputeGeometryCacheKey(g) ^ (static_cast<uint64_t>(div) << 61) ^ (mp.clearOpticsKey()*1099511628211ULL);
     uint64_t lumQuant = static_cast<uint64_t>(std::lround(mp.bgLuminance * 20.0f)) & 0x3FULL;
     uint64_t lumKey = (static_cast<uint64_t>(std::lround(mp.tintOpacity*1000.f))<<16) | lumQuant | (mp.isLight ? (1ULL << 8) : 0ULL) | (g.isFlushNotch ? (1ULL << 9) : 0ULL);
 
@@ -18780,6 +18839,15 @@ static bool UpdateLiquidOpticalMaps(
     // Use the same vertical profile when the cached bevel is re-shaded.
     const float edgeMix=mp.isLight?0.f:mp.glassProfile(g.h);
     auto computeSpecPixel = [&](uint8_t sIdx, float ny, float dipY) -> uint32_t {
+        if(mp.clearGlass()){
+            // Directional top/bottom reflections. Vertical sides intentionally remain clear.
+            const float top=std::pow(std::max(-ny,0.f),2.4f);
+            const float bottom=std::pow(std::max(ny,0.f),2.4f)*.42f;
+            const float q=sIdx/255.f;
+            const float rim=.82f*std::pow(q,12.f)+.18f*std::pow(q,3.f);
+            const auto a=static_cast<uint32_t>(std::lround(255.f*ClampVal(mp.specularStrength*(top+bottom)*rim,0.f,.88f)));
+            return a*0x01010101u;
+        }
         float sinT = luts.fresnelBot[sIdx];
         float cosT = luts.fresnelIso[sIdx];
         float fresnel = luts.fresnelTop[sIdx];
@@ -18852,7 +18920,7 @@ static bool UpdateLiquidOpticalMaps(
     float halfPerDip = g.dpiScale / static_cast<float>(div);
     float invHalfPerDip = 1.0f / halfPerDip;
     float invBevel = 1.0f / outBevelDip;
-    bool incTop = !g.isFlushNotch;
+    bool incTop = mp.clearGlass()||!g.isFlushNotch;
 
     int x0 = ClampVal(static_cast<int>(std::floor((g.left - g.earR - 3.0f) * halfPerDip)), 0, hw - 1);
     int y0 = ClampVal(static_cast<int>(std::floor((g.topY - 2.0f) * halfPerDip)), 0, hh - 1);
@@ -19021,7 +19089,10 @@ static void RenderLiquidGlassSurface(
     // Keep the same tint and vertical transmission even if the backdrop or
     // effects are temporarily unavailable. The layered surface shows through
     // to the desktop until a blurred source returns; never force a 90% fill.
-    FillVerticalGlassVeil(ui.rt.Get(), mc, g, mp, canvasRc, 1.0f, 1.0f, true);
+    if(mp.clearGlass()&&!baseOk){
+        auto fallback=mp;fallback.tintOpacity=std::max(.38f,mp.tintOpacity);
+        FillVerticalGlassVeil(ui.rt.Get(),mc,g,fallback,canvasRc,1.f,1.f,true);
+    }else FillVerticalGlassVeil(ui.rt.Get(), mc, g, mp, canvasRc, 1.0f, 1.0f, true);
 
     // Subtle normal- and luminance-responsive directional specular sheen
     if (optOk && mc.specularBmp && g.h >= 12.0f) {
@@ -20152,7 +20223,7 @@ static void RenderHostCompositionGlassSurface(
             }
         }
     } else {
-        auto* mask = ui.mode==JunkiNotchVisualMode::Expanded && !ui.highContrastActive
+        auto* mask = !mp.clearGlass()&&ui.mode==JunkiNotchVisualMode::Expanded && !ui.highContrastActive
             ? GlassSideMask(ui.rt.Get(),mc,geom,mp) : nullptr;
         if(mask) {
             auto lp=D2D1::LayerParameters(D2D1::RectF(geom.left-geom.earR,geom.topY,geom.right+geom.earR,geom.bottom),
@@ -20167,10 +20238,10 @@ static void RenderHostCompositionGlassSurface(
             // Prefer transmitted colour over a white highlight on dark backgrounds.
             const float soften = ui.mode==JunkiNotchVisualMode::Expanded && mp.glassTint>=0.f
                 ? mp.expandedVeil(geom.h) : 0.f;
-            ui.rt->DrawBitmap(mc.specularBmp.Get(), canvasRc, (.85f-.82f*soften)*mp.materialOpacity,
+            ui.rt->DrawBitmap(mc.specularBmp.Get(), canvasRc, (mp.clearGlass()?1.f:(.85f-.82f*soften))*mp.materialOpacity,
                               D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
         }
-        if(geom.h>=16.f&&!ui.highContrastActive){
+        if(!mp.clearGlass()&&geom.h>=16.f&&!ui.highContrastActive){
             const auto bounds=D2D1::RectF(geom.left-geom.earR,geom.topY,geom.right+geom.earR,geom.bottom);
             const float gaze=ui.mouseInside?ui.eyes.gazeX*.26f:0.f;
             // Anchor reflection in the lower frosted zone so the top stays near-black.
@@ -34811,44 +34882,56 @@ struct View : SettingsUI::SettingsBase {
    }}
    }else if(detail==17){
     section(tr(L"Material previews",L"Xem trước vật liệu"));
-    const wchar_t* ids[]={L"original",L"wac_matte",L"wac_frosted"};
-    const wchar_t* names[]={L"Original",L"Matte Solid",L"Frosted Acrylic"};
+    const wchar_t* ids[]={L"original",L"wac_matte",L"wac_frosted",L"wac_clear_glass"};
+    const wchar_t* first[]={L"Original",L"Matte",L"Frosted",L"Clear"};
+    const wchar_t* second[]={L"",L"Solid",L"Acrylic",L"Liquid Glass"};
     const auto current=cfg.alternatePreset;
-    const AlternateMaterialPreset presets[]={AlternateMaterialPreset::Original,AlternateMaterialPreset::Matte,AlternateMaterialPreset::Frosted};
-    groupRow(y,120,card);y+=8;
-    for(int i=0;i<3;++i){
-     const int x=225+i*135;const bool active=current==presets[i];
-     const int target=hit(rc(x,y,128,104),L"materials.alternatePreset",ids[i]);
-     fill(x,y,128,104,active?RGB(39,137,224):card,11);
-     fill(x+2,y+2,124,100,active?RGB(57,57,61):blend(RGB(49,49,53),RGB(64,64,68),hover(target)),9);
-     fill(x+8,y+9,112,57,RGB(40,44,57),7);
-     // Stylized mini backdrop and pill, not a live/captured desktop thumbnail.
-     fill(x+17,y+19,25,36,RGB(76,112,183),12);
-     fill(x+50,y+16,32,36,RGB(200,146,65),12);
-     fill(x+89,y+21,22,30,RGB(61,163,140),11);
-     const bool translucent=i==2||(i==0&&cfg.appearanceGlass&&cfg.theme!=JunkiNotchTheme::Solid);
-     const COLORREF shell=i==1?RGB(26,27,29):i==2?RGB(45,49,58):RGB(12,14,19);
-     fill(x+14,y+30,100,22,i==2?RGB(123,130,143):shell,11);
-     fill(x+15,y+31,98,20,shell,10);
+    const AlternateMaterialPreset presets[]={AlternateMaterialPreset::Original,AlternateMaterialPreset::Matte,AlternateMaterialPreset::Frosted,AlternateMaterialPreset::ClearGlass};
+    groupRow(y,158,card);const int top=y+6;
+    for(int i=0;i<4;++i){
+     int x=224+(i%2)*202,yy=top+(i/2)*74;const bool active=current==presets[i];
+     const int target=hit(rc(x,yy,194,68),L"materials.alternatePreset",ids[i]);
+     fill(x,yy,194,68,active?RGB(39,137,224):card,11);
+     fill(x+2,yy+2,190,64,active?RGB(57,57,61):blend(RGB(49,49,53),RGB(64,64,68),hover(target)),9);
+     fill(x+8,yy+8,99,52,RGB(40,44,57),7);
+     fill(x+15,yy+19,24,31,RGB(76,112,183),12);
+     fill(x+43,yy+14,27,35,RGB(200,146,65),12);
+     fill(x+75,yy+20,23,30,RGB(61,163,140),11);
+     const bool translucent=i>=2||(i==0&&cfg.appearanceGlass&&cfg.theme!=JunkiNotchTheme::Solid);
+     const COLORREF shell=i==1?RGB(26,27,29):i==2?RGB(45,49,58):i==3?RGB(19,23,30):RGB(12,14,19);
+     fill(x+13,yy+26,89,22,i==2?RGB(123,130,143):i==3?RGB(223,230,236):shell,11);
+     fill(x+14,yy+27,87,20,shell,10);
      if(translucent){
-      fill(x+16,y+33,23,16,blend(shell,RGB(76,112,183),.32f),7);
-      fill(x+51,y+33,30,16,blend(shell,RGB(200,146,65),.32f),5);
-      fill(x+88,y+33,20,16,blend(shell,RGB(61,163,140),.32f),7);
+      const float amount=i==3?.72f:.32f;
+      fill(x+15,yy+29,22,16,blend(shell,RGB(76,112,183),amount),7);
+      fill(x+43,yy+29,27,16,blend(shell,RGB(200,146,65),amount),5);
+      fill(x+76,yy+29,23,16,blend(shell,RGB(61,163,140),amount),7);
      }
-     fill(x+21,y+36,10,10,RGB(124,163,237),3);
-     fill(x+36,y+38,37,2,white,1);fill(x+36,y+42,25,2,gray,1);
-     for(int j=0;j<4;j++)fill(x+87+j*4,y+39-j%2*3,2,5+j%2*6,RGB(80,200,170),1);
-     txt(x+4,y+69,120,23,names[i],12,white,600,DT_CENTER);
-     if(active)icon(dc,rc(x+104,y+7,17,17),0xe73e,white,10);
+     if(i==3){fill(x+22,yy+27,68,1,RGB(230,236,241),1);fill(x+25,yy+46,62,1,RGB(155,169,187),1);}
+     fill(x+20,yy+32,10,10,RGB(124,163,237),3);
+     fill(x+34,yy+34,33,2,white,1);fill(x+34,yy+38,22,2,gray,1);
+     for(int j=0;j<4;j++)fill(x+78+j*4,yy+35-j%2*3,2,5+j%2*6,RGB(80,200,170),1);
+     txt(x+114,yy+13,74,23,first[i],12,white,600);
+     txt(x+114,yy+35,76,20,second[i],11,gray,400);
+     if(active)icon(dc,rc(x+172,yy+5,17,17),0xe73e,white,10);
     }
-    y+=120;
-    row(tr(L"Original",L"Gốc"),tr(L"Restores your saved material, tint and appearance",L"Khôi phục vật liệu, sắc độ và giao diện đã lưu"),388);
-    row(L"Matte Solid",tr(L"Opaque neutral graphite with no decorative border",L"Nền than chì lì, không viền trang trí"),388);
-    row(L"Frosted Acrylic",tr(L"Lighter blur, subdued grain and a thin edge",L"Mờ nhẹ hơn, ít hạt và viền mảnh"),388);
-    if(current==AlternateMaterialPreset::Frosted){
-     section(tr(L"Glass",L"Kính"));
-     toggle(L"appearance.glass",tr(L"Glass effect",L"Hiệu ứng kính"),tr(L"Uses existing capture permissions and fallback",L"Dùng quyền nền và chế độ dự phòng hiện có"));
+    y+=158;
+    if(current==AlternateMaterialPreset::Original)
+     row(tr(L"Original",L"Gốc"),tr(L"Restores your saved material, tint and appearance",L"Khôi phục vật liệu, sắc độ và giao diện đã lưu"),388);
+    else if(current==AlternateMaterialPreset::Matte)
+     row(L"Matte Solid",tr(L"Neutral graphite with no decorative border",L"Nền than chì lì, không viền trang trí"),388);
+    else if(current==AlternateMaterialPreset::Frosted)
+     row(L"Frosted Acrylic",tr(L"Lighter blur, subdued grain and a thin edge",L"Mờ nhẹ, ít hạt và viền mảnh"),388);
+    else{
+     row(L"Clear Liquid Glass",tr(L"Sheer tint and bright top/bottom highlights",L"Kính trong nhẹ, ánh viền trên và dưới"),388);
+     step(L"materials.clearGlassTint",tr(L"Background tint",L"Sắc độ nền"),cfg.clearGlassTint,0,80,5,L"%");
+     step(L"materials.clearGlassSpecular",tr(L"Top and bottom highlights",L"Ánh viền trên và dưới"),cfg.clearGlassSpecular,0,100,5,L"%");
+     step(L"materials.clearGlassRefraction",tr(L"Edge refraction",L"Khúc xạ viền"),cfg.clearGlassRefraction,0,100,5,L"%");
+     step(L"materials.clearGlassMagnify",tr(L"Magnification",L"Phóng đại"),cfg.clearGlassMagnify,100,150,2,L"%");
+     row(tr(L"Backdrop optics",L"Quang học nền"),tr(L"Refraction and magnify use an available sampled backdrop",L"Khúc xạ và phóng đại dùng ảnh nền khi có sẵn"),388);
     }
+    if(current==AlternateMaterialPreset::Frosted||current==AlternateMaterialPreset::ClearGlass)
+     toggle(L"appearance.glass",tr(L"Glass effect",L"Hiệu ứng kính"),tr(L"Uses existing capture permissions",L"Dùng quyền nền hiện có"));
    }else if(detail==16){
     section(tr(L"Lookup",L"Tra cứu"));
     toggle(L"lyrics.onlineAuto",tr(L"Automatic",L"Tự động"),tr(L"Send track metadata to enabled sources",L"Gửi thông tin bài hát đến các nguồn đã bật"));

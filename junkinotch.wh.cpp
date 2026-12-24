@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.231
+// @version         3.9.0-rc.3-pro.232
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -45,7 +45,7 @@ Windows app notifications require the separate JunkiNotch Notifications Bridge. 
 
 Online lyrics lookup sends track metadata to enabled providers. It is off by default on a new configuration. Weather uses Open-Meteo and location search. Ask JunkiNotch sends your prompts to Google Gemini when enabled. Gemini credentials and the optional private Google Calendar iCal address are stored in Windows Credential Manager. Calendar access is read-only.
 
-**Clear Liquid Glass:** capture-visible transparent tint and geometry-only directional rims. Floating Pill may use a bounded native Windows linear magnification lens through the system control, with a fixed optical anchor and contour-only resizing during motion, with no monitor/window pixel readback by the mod, wallpaper or native blur. Ordinary Clear Pill motion follows the WacIsland default geometry spring. The lens retires to tint/rims if unsupported or unsafe; fixed linear magnification is not WacIsland’s nonlinear real refraction. It can appear in desktop capture; application-window capture may omit independent overlays. **Advanced real refraction:** explicit opt-in, excluded from capture while active. Windows-protected areas remain masked; transient monitor pixels are processed locally in memory and never saved or uploaded. If capture is denied or fails, Clear retains the capture-free look. Real refraction stops when locked or hidden by fullscreen/screenshot workflows. Other themes retain their original capture policy.
+**Clear Liquid Glass:** capture-visible transparent tint and geometry-only directional rims. Floating Pill may use a bounded native Windows linear magnification lens through the system control, with a fixed optical anchor and contour-only resizing during motion, with no monitor/window pixel readback by the mod, wallpaper or native blur. Ordinary Clear Pill motion follows WacIsland's default geometry and content springs with source-based panel reveal timing; JunkiNotch retains its own panel layout and controls. The lens retires to tint/rims if unsupported or unsafe; fixed linear magnification is not WacIsland’s nonlinear real refraction. It can appear in desktop capture; application-window capture may omit independent overlays. **Advanced real refraction:** explicit opt-in, excluded from capture while active. Windows-protected areas remain masked; transient monitor pixels are processed locally in memory and never saved or uploaded. If capture is denied or fails, Clear retains the capture-free look. Real refraction stops when locked or hidden by fullscreen/screenshot workflows. Other themes retain their original capture policy.
 
 Find the project and Bridge source in the [JunkiNotch repository](https://github.com/JunkiCraft/JunkiNotch). External providers have their own terms; Megalobiz is personal, non-commercial use only. Weather data is from Open-Meteo (CC BY 4.0) and GeoNames.
 */
@@ -31299,6 +31299,42 @@ static bool SettleClearGpuVisualClip(JunkiNotchUiController& ui){
     gpu.visualClip=bounds;gpu.regionSerial=ui.inputRgnSerial;gpu.clipValid=true;gpu.clipExpanded=false;return true;
 }
 
+// WacIsland src/physics.rs + src/island/renderer.rs @ 1cd5c82884da6d2767780f366e689278ed96d1d3.
+// The shell and content retain independent spring channels. Existing spAlpha
+// already owns ordinary compact/expanded 0/1 progress; no second morph clock.
+static float WacMorphFrequency(int motionStyle){return std::sqrt(290.f*1.05f)*(motionStyle==1?1.32f:1.f);}
+static bool WacContentMorphMoving(const Spring& morph,int motionStyle){
+    return std::abs(morph.x-morph.t)>=.001f||std::abs(morph.v)>=.001f*WacMorphFrequency(motionStyle);
+}
+static void AdvanceWacContentMorph(Spring& morph,float dt,int motionStyle){
+    const float f=WacMorphFrequency(motionStyle);
+    if(WacContentMorphMoving(morph,motionStyle))StepSpring(morph,dt,f*f,2.f*f);
+    if(!WacContentMorphMoving(morph,motionStyle))morph.Snap(morph.t);
+}
+static float WacContentSmoothstep(float lo,float hi,float x){
+    const float t=ClampVal((x-lo)/(hi-lo),0.f,1.f);return t*t*(3.f-2.f*t);
+}
+struct WacContentPose {float panel,compact,widget;bool interactionsReady;};
+static WacContentPose WacContentPoseFor(float morph,float h,bool expandedWidget,bool mediaSession){
+    const float t=ClampVal(morph,0.f,1.f);
+    const float panel=expandedWidget?WacContentSmoothstep(118.f,140.f,h)*WacContentSmoothstep(.50f,.90f,t):
+        mediaSession?WacContentSmoothstep(121.f,141.f,h)*WacContentSmoothstep(.54f,.92f,t):
+        WacContentSmoothstep(48.f,64.f,h)*WacContentSmoothstep(.42f,.90f,t);
+    const float compact=expandedWidget?1.f-WacContentSmoothstep(.05f,.30f,t):
+        (1.f-panel)*(1.f-WacContentSmoothstep(.38f,.82f,t));
+    return {panel,compact,(1.f-panel)*(1.f-WacContentSmoothstep(.06f,.38f,t)),panel>=.65f};
+}
+struct WacPanelAlphas {float palette,transport;};
+static WacPanelAlphas ResolveWacPanelAlphas(bool wacContent,bool media,const WacContentPose& pose,float legacyPalette,float legacyTransport){
+    if(!wacContent)return {legacyPalette,legacyTransport};
+    return media?WacPanelAlphas{1.f,pose.panel}:WacPanelAlphas{pose.panel,1.f};
+}
+static bool WantsWacContentMorph(const JunkiNotchUiController& ui,const ModSettings& cfg){
+    return ui.wacPillMotionActive&&cfg.islandStyle==JunkiNotchStyle::Pill&&cfg.appearanceGlass&&
+        cfg.alternatePreset==AlternateMaterialPreset::ClearGlass&&!ui.hasQuickTheme&&!ui.studioSample&&!ui.highContrastActive&&
+        !IsReducedMotionActive(cfg)&&!ui.mediaShowLyrics&&!ui.InlineLyricsNeedsFrame()&&!ui.PageNeedsFrame()&&
+        !ui.flow.transitioning&&!ui.flow.quickOpen&&(ui.mode==JunkiNotchVisualMode::Compact||ui.mode==JunkiNotchVisualMode::Expanded);
+}
 static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = true,
                          const JunkiNotchPreviewFrame* preview = nullptr) {
     ModSettings cfg = preview ? preview->settings : ResolveEffectiveSettings(ui, GetSettingsCopy());
@@ -31521,11 +31557,23 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
 
     float contentAlpha = ClampVal(ui.spAlpha.x, 0.0f, 1.0f);
     float activityFade = ClampVal(ui.spContentFade.x, 0.0f, 1.0f);
-    const MaterialPalette pal = BuildMaterialPalette(mp, cfg, media, contentAlpha * activityFade, ui.highContrastActive);
+    const bool wacContent=WantsWacContentMorph(ui,cfg);
+    const bool wacMedia=media.active&&ui.expandedActivity==ActivityId::Media&&!ui.panelPage;
+    const bool wacWidget=(ui.expandedActivity!=ActivityId::Media&&ui.expandedActivity!=ActivityId::ControlCenter)||
+                         (media.active&&!wacMedia)||ui.panelPage!=0;
+    const auto wacPose=WacContentPoseFor(contentAlpha,geom.h,wacWidget,wacMedia);
+    // Media's live header is independent of transport opacity, which is
+    // applied by the existing body layer below (no duplicate palette fade).
+    // Other existing utility panels use their palette alpha as before.
+    const auto wacAlphas=ResolveWacPanelAlphas(wacContent,wacMedia,wacPose,contentAlpha,1.f);
+    const float panelAlpha=wacAlphas.palette;
+    const bool closingWacPanel=wacContent&&!wacMedia&&ui.mode==JunkiNotchVisualMode::Compact&&
+        ui.expandedActivity!=ActivityId::None&&ui.spAlpha.t==0.f&&wacPose.panel>.01f;
+    const MaterialPalette pal = BuildMaterialPalette(mp, cfg, media, panelAlpha * activityFade, ui.highContrastActive);
     MaterialResourceCache& mc = ui.matCache;
 
     float fgAlpha = (ui.mode == JunkiNotchVisualMode::Expanded) ? (contentAlpha * activityFade) : 1.0f;
-    MaterialPalette fgPal = (ui.mode == JunkiNotchVisualMode::Expanded) ? pal : BuildMaterialPalette(mp, cfg, media, 1.0f, ui.highContrastActive);
+    MaterialPalette fgPal = (ui.mode == JunkiNotchVisualMode::Expanded||closingWacPanel) ? pal : BuildMaterialPalette(mp, cfg, media, 1.0f, ui.highContrastActive);
     SyncPaletteBrushes(mc, fgPal);
     (void)fgAlpha;
 
@@ -31584,6 +31632,12 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
         ui.mode!=JunkiNotchVisualMode::OsdToast && !ui.tooltipVisible;
     if(!allowMorph || !ui.inputFrame || ui.frameScale!=geom.dpiScale) morph.reset();
     else if(morph.valid && destination!=morph.shown){
+        // Wac ordinary shell motion draws live content over live glass, not
+        // an old composited bitmap. Preserve the Nusa page/layout bridge.
+        const bool shellChange=(morph.shown.mode==JunkiNotchVisualMode::Compact&&destination.mode==JunkiNotchVisualMode::Expanded)||
+                               (morph.shown.mode==JunkiNotchVisualMode::Expanded&&destination.mode==JunkiNotchVisualMode::Compact);
+        if(wacContent&&shellChange)morph.clear();
+        else {
         // A normal page slide already has both layers. Only bridge a replacement
         // of an in-flight slide or a change of layout, never restart the shell.
         const bool slide=panel && ui.PageNeedsFrame() && morph.shown.mode==ui.mode &&
@@ -31591,6 +31645,7 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
         if(!slide || morph.sliding || morph.active())
             morph.begin(static_cast<const uint32_t*>(ui.dibBits),ui.canvasPxW,ui.canvasPxH,
                         ui.lastGeom,slide,cfg.motionStyle==1);
+        }
     }
     // One exact Wac HLSL material pass on the actual composition backbuffer.
     // D2D continues to draw the original foreground after D3D unbinds the RTV.
@@ -31786,7 +31841,8 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
                 ui.compactSecondary = flowOut ? ActivityId::None : flowSavedSec;
             }
         }
-        ui.flow.suppressHits = pageOut || flowOut || (flowDual && ui.flow.progress < 0.82f);
+        ui.flow.suppressHits = pageOut || flowOut || (flowDual && ui.flow.progress < 0.82f)||closingWacPanel||
+            (wacContent&&ui.mode==JunkiNotchVisualMode::Expanded&&!wacPose.interactionsReady);
         bool flowPushedClip = false;
         bool flowPushedFade = false;
         auto beginBody=[&](float clipTop,float clipBottom,float dy,float opacity) {
@@ -31816,8 +31872,11 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
     const bool closingPlayer=musicSurface && ui.mode==JunkiNotchVisualMode::Compact &&
         ui.compactPrimary==ActivityId::Media && h>ui.spH.t+2.f && ui.spAlpha.t==0;
     if(closingPlayer)ui.flow.suppressHits=true;
-    if (ui.mode == JunkiNotchVisualMode::Compact && h >= 20.0f && !closingPlayer) {
-        if(!flowDual && !musicSurface && ui.spAlpha.t==0 && contentAlpha>.01f) {
+    if (ui.mode == JunkiNotchVisualMode::Compact && h >= 20.0f && !closingPlayer && !closingWacPanel) {
+        if(wacContent&&!musicSurface&&wacPose.compact<.995f){
+            beginBody(topY,bottom,0,wacPose.compact);
+            if(wacPose.compact<.65f)ui.flow.suppressHits=true;
+        }else if(!flowDual && !musicSurface && ui.spAlpha.t==0 && contentAlpha>.01f) {
             // Delay the new compact foreground while the previous panel contracts.
             beginBody(topY,bottom,0,ClampVal(1-.80f*contentAlpha,0.f,1.f));
             if(contentAlpha>.42f)ui.flow.suppressHits=true;
@@ -32395,21 +32454,33 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
             endBody();
             ui.flow.suppressHits=previous;
         }
-    } else if (ui.mode == JunkiNotchVisualMode::Expanded || closingPlayer) {
+    } else if (ui.mode == JunkiNotchVisualMode::Expanded || closingPlayer || closingWacPanel) {
             const bool eyesBridge=ui.idleReveal>.01f&&!flowOut&&!flowDual&&!closingPlayer;
             if(eyesBridge){
-                const float amount=1.f-ui.DockReveal((h-cfg.compactHeight)/55.f);
+                const float amount=wacContent?wacPose.compact:1.f-ui.DockReveal((h-cfg.compactHeight)/55.f);
                 if(amount>.001f){
-                    UiDrawCtx eyesCtx{ui,cfg,mc,fgPal,ui.rt.Get()};
+                    const auto eyesPal=wacContent?BuildMaterialPalette(mp,cfg,media,1.f,ui.highContrastActive):fgPal;
+                    if(wacContent)SyncPaletteBrushes(mc,eyesPal);
+                    UiDrawCtx eyesCtx{ui,cfg,mc,eyesPal,ui.rt.Get()};
                     beginBody(topY,bottom,0,amount);
                     DrawRestingEyes(eyesCtx,cx,topY,w,h,mp.panelGlass);
                     endBody();
+                    if(wacContent)SyncPaletteBrushes(mc,fgPal);
                 }
-            }else if(ui.compactPrimary==ActivityId::None && !flowOut && contentAlpha<=.18f && h<cfg.compactHeight+60){
-                UiDrawCtx clockCtx{ui,cfg,mc,fgPal,ui.rt.Get()};
-                DrawCompactMusicClock(clockCtx,cx,topY+std::min(15.f,h*.5f),hw,false);
+            }else if(ui.compactPrimary==ActivityId::None && !flowOut && (wacContent?wacPose.compact>.01f:(contentAlpha<=.18f&&h<cfg.compactHeight+60))){
+                if(wacContent){
+                    const auto clockPal=BuildMaterialPalette(mp,cfg,media,1.f,ui.highContrastActive);
+                    SyncPaletteBrushes(mc,clockPal);
+                    UiDrawCtx clockCtx{ui,cfg,mc,clockPal,ui.rt.Get()};
+                    beginBody(topY,bottom,0,wacPose.compact);
+                    DrawCompactMusicClock(clockCtx,cx,topY+std::min(15.f,h*.5f),hw,false);
+                    endBody();SyncPaletteBrushes(mc,fgPal);
+                }else{
+                    UiDrawCtx clockCtx{ui,cfg,mc,fgPal,ui.rt.Get()};
+                    DrawCompactMusicClock(clockCtx,cx,topY+std::min(15.f,h*.5f),hw,false);
+                }
             }
-        if ((musicSurface || contentAlpha > 0.18f) && h > (musicSurface?18.f:float(cfg.compactHeight)+20.f)) {
+        if ((musicSurface || (wacContent?wacPose.panel>.01f:contentAlpha>0.18f)) && h > (musicSurface?18.f:float(cfg.compactHeight)+20.f)) {
             const float padX = 16.0f;
             // Lay out at full height even when the outer silhouette is still opening.
             const float musicMix=ui.expandedActivity==ActivityId::Media&&!ui.panelPage&&!ui.mediaShowLyrics?
@@ -32441,11 +32512,11 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
                 const float compactH=clockBridge&&cfg.compactHeight==34?30.f:float(cfg.compactHeight);
                 const float travel=ClampVal((h-compactH)/std::max(1.f,musicH-compactH),0.f,1.f);
                 playerTravel=travel;
-                playerOpacity=ui.DockReveal((travel-.18f)/.64f);
-                if(!eyesBridge&&clockBridge&&travel<.51f){
+                playerOpacity=ResolveWacPanelAlphas(wacContent,wacMedia,wacPose,contentAlpha,ui.DockReveal((travel-.18f)/.64f)).transport;
+                if(!eyesBridge&&clockBridge&&(wacContent?wacPose.compact>.01f:travel<.51f)){
                     // The compact clock is outgoing content. Use its own opacity, not
                     // the incoming panel's near-zero foreground alpha.
-                    const float clockAlpha=1.f-ui.DockReveal((travel-.20f)/.31f);
+                    const float clockAlpha=wacContent?wacPose.compact:1.f-ui.DockReveal((travel-.20f)/.31f);
                     const auto clockPal=BuildMaterialPalette(mp,cfg,media,1.f,ui.highContrastActive);
                     SyncPaletteBrushes(mc,clockPal);
                     UiDrawCtx clockCtx{ui,cfg,mc,clockPal,ui.rt.Get()};
@@ -32455,9 +32526,9 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
                     endBody();
                     SyncPaletteBrushes(mc,fgPal);
                 }
-                if(playerTravel<.93f)ui.flow.suppressHits=true;
+                if(playerTravel<.93f||(wacContent&&!wacPose.interactionsReady))ui.flow.suppressHits=true;
                 // Bridge the compact artwork and full-size cover through the fade.
-                coverInMotion=travel<.995f && (!mp.isLight || !ui.highContrastActive) && ui.artBitmap;
+                coverInMotion=(travel<.995f||(wacContent&&playerOpacity<.995f)) && (!mp.isLight || !ui.highContrastActive) && ui.artBitmap;
                 if(coverInMotion){
                     const float pane=ClampVal(ui.mediaPaneReveal.x,0.f,1.f);
                     const int idx=ui.compactDisplayLine;
@@ -34471,7 +34542,7 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
             }
             if(!pageOut&&!flowOut&&compactPlayer&&playerTravel>.91f&&h>100.f&&cfg.dockEnabled){
                 const bool wasSuppressed=ui.flow.suppressHits;
-                ui.flow.suppressHits=ui.mode!=JunkiNotchVisualMode::Expanded;
+                ui.flow.suppressHits=ui.mode!=JunkiNotchVisualMode::Expanded||(wacContent&&wasSuppressed);
                 DrawPanelPages(ctx,cx,topY,bottom,w);
                 ui.flow.suppressHits=wasSuppressed;
             }
@@ -34521,8 +34592,14 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
     }
     const bool musicSurface=ui.mode==JunkiNotchVisualMode::Expanded&&ui.expandedActivity==ActivityId::Media&&
         !ui.mediaShowLyrics;
-    if((!musicSurface&&(ui.mode!=JunkiNotchVisualMode::Compact||ui.compactPrimary!=ActivityId::None))||ui.flow.quickOpen)
+    if((!musicSurface&&(ui.mode!=JunkiNotchVisualMode::Compact||ui.compactPrimary!=ActivityId::None))||ui.flow.quickOpen){
+        // The independent overlay/bubble draw remains unchanged; panel chrome
+        // may not register a hit before Wac's panel/compact readiness gate.
+        ui.flow.suppressHits=wacContent&&(closingWacPanel||(ui.mode==JunkiNotchVisualMode::Expanded?
+            !wacPose.interactionsReady:wacPose.compact<.65f));
         DrawFlowChrome(ui,cfg,geom,mc,fgPal);
+        ui.flow.suppressHits=false;
+    }
 
     if (clipped) {
         ui.rt->PopLayer();
@@ -34630,7 +34707,7 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
     const bool hMoving=std::abs(ui.spW.v)>28.f&&ui.mode==JunkiNotchVisualMode::Expanded;
     const bool closing=ui.spH.v<-28.f;
     const float pageBlur=pageDual?ui.DockReveal(std::abs(ui.PageVelocity())/177.f):0.f;
-    if(!ui.clearGpu.active&&!morph.active()&&cfg.appearanceMotionBlur&&!IsReducedMotionActive(cfg)&&(vMoving||hMoving||pageBlur>.01f)&&h>48.f&&
+    if(!ui.clearGpu.active&&!morph.active()&&!wacContent&&cfg.appearanceMotionBlur&&!IsReducedMotionActive(cfg)&&(vMoving||hMoving||pageBlur>.01f)&&h>48.f&&
        ui.dibBits&&ui.canvasPxW>=3&&ui.canvasPxH>=3){
         const float vSpeed=vMoving?ClampVal((std::abs(ui.spH.v)-28.f)/420.f,0.f,1.f):0.f;
         const float hSpeed=hMoving?ClampVal((std::abs(ui.spW.v)-28.f)/420.f,0.f,1.f):0.f;
@@ -39110,7 +39187,8 @@ static void AdvanceJunkiNotchShape(JunkiNotchUiController& ui,const ModSettings&
     if(!wacShape)advance(ui.spBotR,floating?28.f:37.f,.95f);
     advance(ui.spBodyY,28.f,.95f);
     advance(ui.spBubble,30.f,.86f);
-    advance(ui.spAlpha,opening?19.f:musicMotion&&!folding?22.f:33.f,1.f);
+    if(wacShape&&WantsWacContentMorph(ui,cfg))AdvanceWacContentMorph(ui.spAlpha,dt,cfg.motionStyle);
+    else advance(ui.spAlpha,opening?19.f:musicMotion&&!folding?22.f:33.f,1.f);
     advance(ui.spContentFade,35.f,1.f);
     advance(ui.spOsdVal,33.f,.96f);
 }
@@ -39659,7 +39737,8 @@ static void StepAllAnimations(JunkiNotchUiController& ui, bool forceRender = fal
     auto extrasMoving=[&]{return ui.morph.active()||selectionMoving||!ui.pressedDepth.IsSettled(.012f)||!ui.sliderDepth.IsSettled(.012f)||
         !ui.popupReveal.IsSettled(.012f)||!ui.mediaPaneReveal.IsSettled(.012f)||clock.moving() || !ui.spBodyY.IsSettled(.05f)||!ui.spBubble.IsSettled(.005f);};
     bool wasMoving = extrasMoving() || !ui.spW.IsSettled(0.12f) || !ui.spH.IsSettled(0.12f) || !ui.spBotR.IsSettled(0.12f) ||
-                     !ui.spAlpha.IsSettled(0.01f) || !ui.spContentFade.IsSettled(0.01f) || !ui.spOsdVal.IsSettled(0.008f);
+                     (WantsWacContentMorph(ui,cfg)?WacContentMorphMoving(ui.spAlpha,cfg.motionStyle):!ui.spAlpha.IsSettled(0.01f)) ||
+                     !ui.spContentFade.IsSettled(0.01f) || !ui.spOsdVal.IsSettled(0.008f);
 
     if (IsReducedMotionActive(cfg)) {
         if (wasMoving || ui.renderDirty) {
@@ -39685,7 +39764,8 @@ static void StepAllAnimations(JunkiNotchUiController& ui, bool forceRender = fal
         if(!ui.InlineLyricsNeedsFrame()&&!ui.HoldInlineLyricsLeave(nowTick))ui.inlineLyricsToggleAt=0;
     }
     bool stillMoving = extrasMoving() || !ui.spW.IsSettled(0.12f) || !ui.spH.IsSettled(0.12f) || !ui.spBotR.IsSettled(0.12f) ||
-                       !ui.spAlpha.IsSettled(0.01f) || !ui.spContentFade.IsSettled(0.01f) || !ui.spOsdVal.IsSettled(0.008f);
+                       (WantsWacContentMorph(ui,cfg)?WacContentMorphMoving(ui.spAlpha,cfg.motionStyle):!ui.spAlpha.IsSettled(0.01f)) ||
+                       !ui.spContentFade.IsSettled(0.01f) || !ui.spOsdVal.IsSettled(0.008f);
     if (wasMoving && !stillMoving) {
         ui.spBodyY.Snap(ui.spBodyY.t); ui.spBubble.Snap(ui.spBubble.t);
         ui.spW.Snap(ui.spW.t);

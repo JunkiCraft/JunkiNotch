@@ -99,3 +99,11 @@ The normal Clear Pill width, height, and radius use the original WacIsland sprin
 The production fixture verified 122/122 owned stripe mappings, zero protected sentinel samples for both protected affinities, and exact full-resolution rim samples at three DPI settings. Separate D2D stress tests found zero outer-fringe intersections in 45 combinations at a one-pixel inset. The combined suite passed 414 checks. Native region API timing is a synthetic component measurement, not live frame rate.
 
 Run `tests/Test-LyricsProviders.ps1 -NativeLens` and `tests/Test-LyricsProviders.ps1 -WacMotion` to verify the two paths.
+
+## Pro.232: content morph
+
+Ordinary Clear Pill expansion uses the same WacIsland critical content spring: stiffness 290 times 1.05, zero bounce, and 0.001 position tolerance. Width, height, and radius remain separate spring channels. Panel opacity follows the source height and morph phase gates. Transport and palette apply the panel alpha only once. Controls are inactive until opacity reaches 0.65, with JunkiNotch's existing geometric hit guard also retained.
+
+JunkiNotch retains its own layout, panel dimensions, media controls, and specialized lyrics, page, OSD, and quick transitions. The source HLSL remains unchanged. Exact nonlinear refraction requires the explicit capture-excluded mode, which the original WacIsland also uses. Capture-visible Clear continues to use native linear magnification.
+
+The combined suite passed 452 checks on retry. The first run encountered a transient native magnifier initialization failure (error 31); the rerun passed and verified 122/122 stripe mappings. The content fixture verifies the analytic spring at 60, 120, and 144 Hz, reversal, opacity gates, and one-pass alpha. Run `tests/Test-LyricsProviders.ps1 -WacContent`.

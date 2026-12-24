@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.240
+// @version         3.9.0-rc.3-pro.241
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -9746,13 +9746,15 @@ struct ClearDxgiPacket {
     RECT roi{}; uint64_t generation=1,maskEpoch=1; bool masked=false;
     int originX=0,originY=0,canvasW=0,canvasH=0;
     float luma=.25f; std::vector<uint8_t> pixels;
+    LONGLONG qaMaskAcquireQpc=0,qaPublishQpc=0;
     ClearDxgiPacket()=default;
     ClearDxgiPacket(const ClearDxgiPacket&)=delete;
     ClearDxgiPacket& operator=(const ClearDxgiPacket&)=delete;
     ClearDxgiPacket(ClearDxgiPacket&& other) noexcept { *this=std::move(other); }
     ClearDxgiPacket& operator=(ClearDxgiPacket&& other) noexcept {
         if(this!=&other){clear();roi=other.roi;generation=other.generation;maskEpoch=other.maskEpoch;masked=other.masked;
-            originX=other.originX;originY=other.originY;canvasW=other.canvasW;canvasH=other.canvasH;luma=other.luma;pixels=std::move(other.pixels);}
+            originX=other.originX;originY=other.originY;canvasW=other.canvasW;canvasH=other.canvasH;luma=other.luma;
+            qaMaskAcquireQpc=other.qaMaskAcquireQpc;qaPublishQpc=other.qaPublishQpc;pixels=std::move(other.pixels);}
         return *this;
     }
     void clear(){if(!pixels.empty())SecureZeroMemory(pixels.data(),pixels.size());pixels.clear();}
@@ -9780,6 +9782,15 @@ public:
 };
 struct ClearDxgiRequest { RECT roi{}; int originX=0,originY=0,canvasW=0,canvasH=0,interval=30; bool valid=false; };
 enum class ClearDxgiPublishResult { Rejected, Ordinary, EpochReady };
+static uint64_t ClearDxgiQaElapsedUs(LONGLONG first,LONGLONG last,LONGLONG frequency){
+    if(first<=0||last<first||frequency<=0)return 0;
+    return uint64_t(std::min(60000000.0,double(last-first)*1000000.0/double(frequency)));
+}
+static void ClearDxgiQaAccumulate(std::atomic<uint64_t>& sum,std::atomic<uint64_t>& maximum,uint64_t value){
+    sum.fetch_add(value,std::memory_order_relaxed);
+    auto old=maximum.load(std::memory_order_relaxed);
+    while(old<value&&!maximum.compare_exchange_weak(old,value,std::memory_order_relaxed)){}
+}
 struct ClearDxgiWorker {
     const HWND hwnd,visualHwnd; const HMONITOR monitor; const uint64_t generation;
     ClearDxgiMailbox mailbox; std::mutex mtx; ClearDxgiRequest request;
@@ -9788,15 +9799,26 @@ struct ClearDxgiWorker {
     // Only the capture producer owns this epoch. The mailbox remains the
     // authoritative boundary for accepting or rejecting every packet.
     uint64_t lastPublishedMaskEpoch=0;
+    LONGLONG qaFrequency=0; // constant after worker construction
+    std::atomic<uint64_t> qaMaskInitial{0},qaMaskPointer{0},qaMaskDesktop{0},qaMaskOther{0};
+    std::atomic<uint64_t> qaPublishSamples{0},qaPublishUsSum{0},qaPublishUsMax{0};
+    std::atomic<uint64_t> qaAdoptedEpoch{0},qaAdoptSamples{0},qaAdoptUsSum{0},qaAdoptUsMax{0},qaQueueUsSum{0},qaQueueUsMax{0};
     ClearDxgiPublishResult publish(ClearDxgiPacket&& packet){
         const auto e=packet.maskEpoch;
+        const auto acquired=packet.qaMaskAcquireQpc,published=packet.qaPublishQpc;
         if(!mailbox.publish(std::move(packet)))return ClearDxgiPublishResult::Rejected;
         captured.fetch_add(1,std::memory_order_relaxed);
         const bool first=e!=lastPublishedMaskEpoch;lastPublishedMaskEpoch=e;
+        if(first&&acquired>0&&published>=acquired&&qaFrequency>0){
+            qaPublishSamples.fetch_add(1,std::memory_order_relaxed);
+            ClearDxgiQaAccumulate(qaPublishUsSum,qaPublishUsMax,ClearDxgiQaElapsedUs(acquired,published,qaFrequency));
+        }
         return first?ClearDxgiPublishResult::EpochReady:ClearDxgiPublishResult::Ordinary;
     }
     bool claimNotification(){return !cancelled.load(std::memory_order_acquire)&&!notified.exchange(true,std::memory_order_acq_rel);}
-    explicit ClearDxgiWorker(HWND w,HMONITOR m,uint64_t gen,HWND visual=nullptr):hwnd(w),visualHwnd(visual),monitor(m),generation(gen),mailbox(gen){}
+    explicit ClearDxgiWorker(HWND w,HMONITOR m,uint64_t gen,HWND visual=nullptr):hwnd(w),visualHwnd(visual),monitor(m),generation(gen),mailbox(gen){
+        LARGE_INTEGER frequency{};if(QueryPerformanceFrequency(&frequency))qaFrequency=frequency.QuadPart;
+    }
     ~ClearDxgiWorker(){if(thread)CloseHandle(thread);if(wake)CloseHandle(wake);}
 };
 struct ClearDxgiGpu {
@@ -11777,6 +11799,9 @@ private:
 
 
 enum class WacShaderReject : uint32_t { None, Ineligible, NoFrame, Identity, BodyGap, Affinity, Backend, Count };
+static bool IsWacVisibleRecoveryGap(WacShaderReject reason){
+    return reason==WacShaderReject::NoFrame||reason==WacShaderReject::BodyGap||reason==WacShaderReject::Identity;
+}
 // A missing verified source must immediately become neutral. Only when a
 // fresh packet is accepted do we begin a bounded hold/fade; this state stores
 // time, never an old frame, texture, or captured pixel.
@@ -12893,8 +12918,8 @@ static bool NoteClearDxgiMaskState(JunkiNotchUiController& ui,bool masked){
     // A fresh epoch is recovery work even if the island was idle.
     bp.activeUntilMs=std::max(bp.activeUntilMs,GetTickCount64()+450);
     if(ui.clearGpu.wacShader)ui.clearGpu.wacShader->invalidate();
-    if(ui.clearGpu.wacShaderFramesPresented)ui.clearGpu.wacOpticsRecovery.gap();
-    else ui.clearGpu.wacOpticsRecovery.reset();
+    // Do not arm a visual recovery here: the fresh packet can already be
+    // available in this same UI tick. Source invalidation above remains immediate.
     ui.clearGpu.wacShaderPresented=false;
     bp.hasFrame=false;bp.validCanvasPxRc=RECT{};
     if(!bp.rawSnapPixels.empty())SecureZeroMemory(bp.rawSnapPixels.data(),bp.rawSnapPixels.size());
@@ -12910,8 +12935,7 @@ static bool NoteClearDxgiMaskState(JunkiNotchUiController& ui,bool masked){
 
 static void PurgeClearDxgiBackdrop(JunkiNotchUiController& ui){
     if(ui.clearGpu.wacShader)ui.clearGpu.wacShader->invalidate();
-    if(ui.clearGpu.wacShaderFramesPresented)ui.clearGpu.wacOpticsRecovery.gap();
-    else ui.clearGpu.wacOpticsRecovery.reset();
+    ui.clearGpu.wacOpticsRecovery.reset();
     ui.clearGpu.wacShaderPresented=false;
     ReleaseDxgiCapture(ui.backdrop);
     InvalidateMaterialCaches(ui,true);
@@ -13006,8 +13030,7 @@ static void DestroyNativeClearLens(JunkiNotchUiController& ui,bool resetFailure=
 static void DestroyBackdropResources(JunkiNotchUiController& ui) {
     DestroyNativeClearLens(ui);
     if(ui.clearGpu.wacShader)ui.clearGpu.wacShader->invalidate();
-    if(ui.clearGpu.wacShaderFramesPresented)ui.clearGpu.wacOpticsRecovery.gap();
-    else ui.clearGpu.wacOpticsRecovery.reset();
+    ui.clearGpu.wacOpticsRecovery.reset();
     ui.clearGpu.wacShaderPresented=false;
     MaterialResourceCache& mc = ui.matCache;
     ResetMaterialEffects(mc);
@@ -13275,12 +13298,24 @@ struct WacShaderQaRecordV3 {WacShaderQaRecordV2 v2;DWORD gpuFailed,stage,error,a
 static_assert(sizeof(WacShaderQaRecordV3)==144);
 struct WacShaderQaRecordV4 {WacShaderQaRecordV3 v3;uint64_t recoveryHoldFrames,recoveryMixedFrames;DWORD mixPermille,reserved;};
 static_assert(sizeof(WacShaderQaRecordV4)==168);
+struct WacShaderQaRecordV5 {WacShaderQaRecordV4 v4;
+    uint64_t workerGeneration,maskInitial,maskPointerOnly,maskDesktop,maskOther;
+    uint64_t publishSamples,publishUsSum,publishUsMax,adoptSamples,adoptUsSum,adoptUsMax,queueUsSum,queueUsMax;
+};
+static_assert(sizeof(WacShaderQaRecordV5)==272);
 static void NoteWacShaderPresented(JunkiNotchUiController& ui,bool shader,bool neutral=false,bool mixed=false,bool recoveryHold=false,float freshMix=1.f){
     auto& gpu=ui.clearGpu;gpu.wacShaderPresented=shader;
     if(shader){++gpu.wacShaderFramesPresented;gpu.wacOpticsRecovery.presentedExact();}
     else if(mixed)++gpu.wacRecoveryMixedFrames;
     else if(recoveryHold)++gpu.wacRecoveryHoldFrames;
-    else if(gpu.active){++gpu.wacFallbackFramesPresented;++gpu.wacRejectCounts[size_t(gpu.wacLastReject)];}
+    else if(gpu.active){
+        ++gpu.wacFallbackFramesPresented;++gpu.wacRejectCounts[size_t(gpu.wacLastReject)];
+        // This function is called only after successful foreground Present.
+        // A rejected or invalidated source that never actually reached the
+        // display does not manufacture a neutral hold when a fresh ROI arrives.
+        if(gpu.wacShaderFramesPresented&&IsWacVisibleRecoveryGap(gpu.wacLastReject))gpu.wacOpticsRecovery.gap();
+        else gpu.wacOpticsRecovery.reset();
+    }
     const ULONGLONG now=GetTickCount64();
     if(gpu.active)ui.clearGpuRecovery.presented(now);
     if(now<gpu.wacQaNextTick)return;
@@ -13329,6 +13364,34 @@ static void NoteWacShaderPresented(JunkiNotchUiController& ui,bool shader,bool n
             v.attempts=ui.clearGpuRecovery.attempts;v.retryAt=ui.clearGpuRecovery.retryAt;
             r->recoveryHoldFrames=gpu.wacRecoveryHoldFrames;r->recoveryMixedFrames=gpu.wacRecoveryMixedFrames;
             r->mixPermille=shader?1000u:mixed?DWORD(std::lround(1000.f*ClampVal(freshMix,0.f,1.f))):0u;r->reserved=0;
+            MemoryBarrier();InterlockedIncrement(&v.v2.v1.sequence);UnmapViewOfFile(r);
+        }
+        CloseHandle(mapping);
+    }
+    if(HANDLE mapping=OpenFileMappingW(FILE_MAP_WRITE,FALSE,L"Local\\JunkiNotch_WacShaderQA_v5")){
+        if(auto* r=static_cast<WacShaderQaRecordV5*>(MapViewOfFile(mapping,FILE_MAP_WRITE,0,0,sizeof(WacShaderQaRecordV5)))){
+            auto& v=r->v4.v3;InterlockedIncrement(&v.v2.v1.sequence);fill(v.v2.v1,5);
+            std::copy(gpu.wacRejectCounts.begin(),gpu.wacRejectCounts.end(),v.v2.reasons);
+            v.v2.maskTransitions=gpu.wacMaskTransitions;const auto& e=ui.backdrop.wacEnvelope.roi;const auto& roi=ui.backdrop.validCanvasPxRc;
+            v.v2.requestW=e.right-e.left;v.v2.requestH=e.bottom-e.top;v.v2.validW=roi.right-roi.left;v.v2.validH=roi.bottom-roi.top;
+            v.gpuFailed=ui.clearGpuFailed;v.stage=DWORD(ui.clearGpuRecovery.lastStage);v.error=DWORD(ui.clearGpuRecovery.lastError);
+            v.attempts=ui.clearGpuRecovery.attempts;v.retryAt=ui.clearGpuRecovery.retryAt;
+            r->v4.recoveryHoldFrames=gpu.wacRecoveryHoldFrames;r->v4.recoveryMixedFrames=gpu.wacRecoveryMixedFrames;
+            r->v4.mixPermille=shader?1000u:mixed?DWORD(std::lround(1000.f*ClampVal(freshMix,0.f,1.f))):0u;r->v4.reserved=0;
+            auto worker=ui.backdrop.worker;
+            r->workerGeneration=worker?worker->generation:0;
+            r->maskInitial=worker?worker->qaMaskInitial.load(std::memory_order_relaxed):0;
+            r->maskPointerOnly=worker?worker->qaMaskPointer.load(std::memory_order_relaxed):0;
+            r->maskDesktop=worker?worker->qaMaskDesktop.load(std::memory_order_relaxed):0;
+            r->maskOther=worker?worker->qaMaskOther.load(std::memory_order_relaxed):0;
+            r->publishSamples=worker?worker->qaPublishSamples.load(std::memory_order_relaxed):0;
+            r->publishUsSum=worker?worker->qaPublishUsSum.load(std::memory_order_relaxed):0;
+            r->publishUsMax=worker?worker->qaPublishUsMax.load(std::memory_order_relaxed):0;
+            r->adoptSamples=worker?worker->qaAdoptSamples.load(std::memory_order_relaxed):0;
+            r->adoptUsSum=worker?worker->qaAdoptUsSum.load(std::memory_order_relaxed):0;
+            r->adoptUsMax=worker?worker->qaAdoptUsMax.load(std::memory_order_relaxed):0;
+            r->queueUsSum=worker?worker->qaQueueUsSum.load(std::memory_order_relaxed):0;
+            r->queueUsMax=worker?worker->qaQueueUsMax.load(std::memory_order_relaxed):0;
             MemoryBarrier();InterlockedIncrement(&v.v2.v1.sequence);UnmapViewOfFile(r);
         }
         CloseHandle(mapping);
@@ -18893,6 +18956,7 @@ static DWORD WINAPI ClearDxgiWorkerProc(LPVOID param){
         auto fail=[&](const wchar_t* why,HRESULT error){if(!alive())return;worker->failure=why;worker->error=error;worker->failed.store(true,std::memory_order_release);NotifyClearDxgi(worker,rt);};
         try{if(alive()&&InitClearDxgiGpu(*worker,gpu,reason,hr)){
             bool known=false,masked=false;uint64_t epoch=worker->mailbox.maskEpoch();
+            LONGLONG qaMaskAcquireQpc=0;
             ClearDxgiRequest previous{};ClearDxgiPacket last;ULONGLONG lastPoll=0;unsigned failures=0;
             while(alive()){
                 ClearDxgiRequest req;{std::lock_guard<std::mutex> guard(worker->mtx);req=worker->request;}
@@ -18907,7 +18971,18 @@ static DWORD WINAPI ClearDxgiWorkerProc(LPVOID param){
                 failures=0;
                 const bool nextMasked=info.ProtectedContentMaskedOut!=FALSE;
                 const bool changed=!known||nextMasked!=masked;
-                if(changed){known=true;masked=nextMasked;epoch=worker->mailbox.advanceMask(masked);last.clear();previous={};NotifyClearDxgi(worker,rt);}
+                if(changed){
+                    // Classify documented DXGI metadata only; never ignore a
+                    // transition because it happened on a pointer-only frame.
+                    if(!known)worker->qaMaskInitial.fetch_add(1,std::memory_order_relaxed);
+                    else if(info.LastPresentTime.QuadPart==0&&info.AccumulatedFrames==0&&info.TotalMetadataBufferSize==0&&info.LastMouseUpdateTime.QuadPart!=0)
+                        worker->qaMaskPointer.fetch_add(1,std::memory_order_relaxed);
+                    else if(info.LastPresentTime.QuadPart!=0||info.AccumulatedFrames!=0||info.TotalMetadataBufferSize!=0)
+                        worker->qaMaskDesktop.fetch_add(1,std::memory_order_relaxed);
+                    else worker->qaMaskOther.fetch_add(1,std::memory_order_relaxed);
+                    LARGE_INTEGER stamp{};if(QueryPerformanceCounter(&stamp))qaMaskAcquireQpc=stamp.QuadPart;
+                    known=true;masked=nextMasked;epoch=worker->mailbox.advanceMask(masked);last.clear();previous={};NotifyClearDxgi(worker,rt);
+                }
                 // ROI is absolute on the requested monitor, clipped before touching GPU pixels.
                 RECT screen{req.originX+req.roi.left,req.originY+req.roi.top,req.originX+req.roi.right,req.originY+req.roi.bottom},boxRc{};
                 if(!alive()||!IntersectRect(&boxRc,&screen,&gpu.output)){gpu.dupl->ReleaseFrame();continue;}
@@ -18943,6 +19018,9 @@ static DWORD WINAPI ClearDxgiWorkerProc(LPVOID param){
                 // sanitized packet: the invalidation message may have been
                 // consumed while readback was pending. Ordinary captures keep
                 // the phase-aligned timer and never enqueue an extra repaint.
+                if(qaMaskAcquireQpc>0&&worker->qaAdoptedEpoch.load(std::memory_order_relaxed)!=epoch){
+                    LARGE_INTEGER stamp{};if(QueryPerformanceCounter(&stamp)){packet.qaMaskAcquireQpc=qaMaskAcquireQpc;packet.qaPublishQpc=stamp.QuadPart;}
+                }
                 if(worker->publish(std::move(packet))==ClearDxgiPublishResult::EpochReady)
                     NotifyClearDxgi(worker,rt);
             }
@@ -19051,6 +19129,17 @@ static bool AdoptClearDxgiPacket(JunkiNotchUiController& ui){
         if(!VerifyClearDxgiExclusion(ui)){BackOffClearDxgi(ui,L"Window exclusion lost during shader upload",E_ACCESSDENIED);return true;}
     }
     bp.activeUntilMs=GetTickCount64()+450;bp.dxgiConsecutiveFailures=0;ui.clearDxgiRestarts=0;ui.clearDxgiFailure=nullptr;ui.clearDxgiError=S_OK;
+    // First accepted fresh packet for the epoch, after all ordinary WDA,
+    // identity and upload checks. No capture-derived values are logged.
+    if(worker->qaAdoptedEpoch.exchange(packet.maskEpoch,std::memory_order_relaxed)!=packet.maskEpoch&&
+       packet.qaMaskAcquireQpc>0&&packet.qaPublishQpc>=packet.qaMaskAcquireQpc&&worker->qaFrequency>0){
+        LARGE_INTEGER stamp{};
+        if(QueryPerformanceCounter(&stamp)&&stamp.QuadPart>=packet.qaPublishQpc){
+            worker->qaAdoptSamples.fetch_add(1,std::memory_order_relaxed);
+            ClearDxgiQaAccumulate(worker->qaAdoptUsSum,worker->qaAdoptUsMax,ClearDxgiQaElapsedUs(packet.qaMaskAcquireQpc,stamp.QuadPart,worker->qaFrequency));
+            ClearDxgiQaAccumulate(worker->qaQueueUsSum,worker->qaQueueUsMax,ClearDxgiQaElapsedUs(packet.qaPublishQpc,stamp.QuadPart,worker->qaFrequency));
+        }
+    }
     ++bp.workerAdopted;++ui.perfCounters.dxgiPixelChanges;ui.renderDirty=true;return true;
 }
 static bool WantsWacClearShaderPath(const JunkiNotchUiController& ui,const ModSettings& cfg,const MaterialGeometry& g,
@@ -19069,9 +19158,9 @@ static bool RenderWacClearShader(JunkiNotchUiController& ui,const ModSettings& c
     if(presentedMix)*presentedMix=0.f;
     auto reject=[&](WacShaderReject reason){
         gpu.wacLastReject=reason;
-        if(gpu.wacShaderFramesPresented&&(reason==WacShaderReject::NoFrame||reason==WacShaderReject::BodyGap||reason==WacShaderReject::Identity))
-            gpu.wacOpticsRecovery.gap();
-        else gpu.wacOpticsRecovery.reset();
+        // Gap reasons invalidate/reject source normally but only a
+        // successfully presented gap may restart the time-only recovery.
+        if(!IsWacVisibleRecoveryGap(reason))gpu.wacOpticsRecovery.reset();
         return false;
     };
     if(!WantsWacClearShaderPath(ui,cfg,g,mp))return reject(WacShaderReject::Ineligible);

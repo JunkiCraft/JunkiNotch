@@ -124,7 +124,9 @@ static int OpticsRecovery240Fixture(){
             const auto coldMp=ResolveMaterialParameters(ResolveEffectiveTheme(u,c),c,true,false,.45f,g.h,&u);float coldMix=-1.f;
             check(RenderWacClearShader(u,c,g,coldMp,u.backdrop.snapBmp.Get(),u.backdrop.snapGen,&coldMix)&&coldMix==1.f&&read()==oldFrame&&!u.clearGpu.wacOpticsRecovery.moving(),"cold start uses full fresh exact render before any prior presentation");
         }
-        u.clearGpu.wacShaderFramesPresented=1; // Synthetic prior successful exact presentation state.
+        const HRESULT firstPresent=PresentClearGpu(u);
+        if(SUCCEEDED(firstPresent))NoteWacShaderPresented(u,true);
+        check(SUCCEEDED(firstPresent)&&u.clearGpu.wacShaderFramesPresented>0&&!u.clearGpu.wacOpticsRecovery.moving(),"successful exact synthetic presentation establishes prior visible source");
         check(neutral(g),"pure source-free neutral reference renders");
         const auto neutralFrame=read();
         check(maxDiff(oldFrame,neutralFrame)>20,"poison source visibly differs from neutral reference");
@@ -133,13 +135,36 @@ static int OpticsRecovery240Fixture(){
         check(RefreshClearDxgiWorkerEpoch(u)&&!u.backdrop.hasFrame&&!u.backdrop.snapBmp,"mask epoch purges old CPU/GPU-backed snapshot before recovery");
         check(!exactGpu(g,oldKey,req,0.f)&&!exactGpu(g,oldKey,req,.5f)&&!exactGpu(g,oldKey,req,1.f),"invalid old key fails every blend weight, no retained texture access");
         check(neutral(g)&&read()==neutralFrame,"during mask gap only unchanged source-free geometry is available");
-        check(adopt(7+styleIndex),"fresh sanitized synthetic ROI accepted in new epoch");
+        check(!u.clearGpu.wacOpticsRecovery.pending&&!u.clearGpu.wacOpticsRecovery.moving(),"purge and an unpresented neutral draw do not arm recovery");
+        u.clearGpu.detached=true;const HRESULT refusedPresent=PresentClearGpu(u);u.clearGpu.detached=false;
+        check(FAILED(refusedPresent)&&!u.clearGpu.wacOpticsRecovery.pending,"refused neutral Present cannot arm visible-gap recovery");
+        check(adopt(7+styleIndex),"same-tick fresh sanitized synthetic ROI accepted in new epoch");
+        const auto sameTickKey=keyNow();
+        const auto sameMp=ResolveMaterialParameters(ResolveEffectiveTheme(u,c),c,true,false,.45f,g.h,&u);
+        check(exactGpu(g,sameTickKey,req,1.f),"same-tick fresh exact reference renders");
+        const auto sameFrame=read();float sameMix=-1.f;
+        check(RenderWacClearShader(u,c,g,sameMp,u.backdrop.snapBmp.Get(),u.backdrop.snapGen,&sameMix)&&sameMix==1.f&&read()==sameFrame&&!u.clearGpu.wacOpticsRecovery.pending,
+              "same-tick purge/adopt without successful neutral Present immediately renders exact fresh pixels");
+        // Now actually present a no-source neutral frame. Only the accepted Present
+        // authorizes the time-only recovery phase: no previous image survives.
+        worker->mailbox.advanceMask(!worker->mailbox.masked());
+        check(!sourceRender(g)&&RefreshClearDxgiWorkerEpoch(u)&&!sourceRender(g)&&u.clearGpu.wacLastReject==WacShaderReject::NoFrame&&neutral(g)&&read()==neutralFrame,
+              "real gap rejects old epoch and renders source-free neutral before Present");
+        const auto fallbackBefore=u.clearGpu.wacFallbackFramesPresented;
+        const HRESULT gapPresent=PresentClearGpu(u);
+        if(SUCCEEDED(gapPresent))NoteWacShaderPresented(u,false,true);
+        check(SUCCEEDED(gapPresent)&&u.clearGpu.wacFallbackFramesPresented==fallbackBefore+1&&u.clearGpu.wacOpticsRecovery.pending&&!u.clearGpu.wacOpticsRecovery.moving(),
+              "successful visible NoFrame neutral Present arms exactly one recovery and no extra timer yet");
+        check(adopt(17+styleIndex),"fresh sanitized synthetic ROI accepted after visible gap");
         const auto freshKey=keyNow();
         const auto mp=ResolveMaterialParameters(ResolveEffectiveTheme(u,c),c,true,false,.45f,g.h,&u);
         float presented=-1.f;
         check(RenderWacClearShader(u,c,g,mp,u.backdrop.snapBmp.Get(),u.backdrop.snapGen,&presented)&&presented==0.f&&read()==neutralFrame&&u.clearGpu.wacOpticsRecovery.moving(),
               "production wrapper starts fresh hold after prior exact epoch and requests continued frames");
         const auto holdStarted=u.clearGpu.wacOpticsRecovery.readySince;
+        const HRESULT heldPresent=PresentClearGpu(u);
+        if(SUCCEEDED(heldPresent))NoteWacShaderPresented(u,false,true,false,true,0.f);
+        check(SUCCEEDED(heldPresent)&&u.clearGpu.wacOpticsRecovery.readySince==holdStarted&&u.clearGpu.wacOpticsRecovery.moving(),"successful recovery hold Present does not count as another source gap");
         check(!exactGpu(g,oldKey,req,.5f),"fresh upload cannot resurrect prior epoch key");
         check(exactGpu(g,freshKey,req,1.f),"fresh exact path renders reference independently of old poison source");
         const auto freshFrame=read();
@@ -154,13 +179,46 @@ static int OpticsRecovery240Fixture(){
         check(!exactGpu(g,invalid,req,.5f),"mismatched publication cannot be blended");
         RECT missing=req;missing.left=-1;
         check(!exactGpu(g,freshKey,missing,.5f),"out-of-ROI blend request rejects rather than sampling outside validated bounds");
-        check(adopt(7+styleIndex)&&u.backdrop.snapGen!=freshKey.publication&&u.clearGpu.wacOpticsRecovery.readySince==holdStarted&&u.clearGpu.wacOpticsRecovery.moving(),
+        check(adopt(17+styleIndex)&&u.backdrop.snapGen!=freshKey.publication&&u.clearGpu.wacOpticsRecovery.readySince==holdStarted&&u.clearGpu.wacOpticsRecovery.moving(),
               "new publication in same epoch does not restart recovery timeline");
         const auto latestFreshKey=keyNow();
-        // Repeated epoch flips during recovery must immediately purge again.
-        worker->mailbox.advanceMask(!mask);worker->mailbox.advanceMask(mask);
-        check(!sourceRender(g)&&RefreshClearDxgiWorkerEpoch(u)&&!u.backdrop.hasFrame&&!exactGpu(g,latestFreshKey,req,.25f)&&!u.clearGpu.wacOpticsRecovery.moving(),"rapid mask round trip rejects previous fresh key even if final mask bit unchanged");
+        // A second epoch during the ramp must purge old textures, but an
+        // unpresented gap does not restart a time-only exposure phase.
+        const bool currentMask=worker->mailbox.masked();
+        worker->mailbox.advanceMask(!currentMask);worker->mailbox.advanceMask(currentMask);
+        check(!sourceRender(g)&&RefreshClearDxgiWorkerEpoch(u)&&!u.backdrop.hasFrame&&!exactGpu(g,latestFreshKey,req,.25f)&&u.clearGpu.wacOpticsRecovery.moving()&&u.clearGpu.wacOpticsRecovery.readySince==holdStarted,
+              "rapid same-bit mask roundtrip purges prior fresh key but preserves unpresented recovery phase");
+        check(neutral(g)&&read()==neutralFrame&&u.clearGpu.wacOpticsRecovery.readySince==holdStarted,
+              "unpresented neutral draw cannot reset an active recovery phase");
+        check(adopt(27+styleIndex)&&u.clearGpu.wacOpticsRecovery.readySince==holdStarted,"new sanitized epoch may adopt with same existing timing phase (no old source)");
+        const auto rampKey=keyNow();
+        // Deterministic synthetic time-only phase near ramp midpoint. If the
+        // benchmark host stalls, full (1) is valid, but restarting at zero is not.
+        u.clearGpu.wacOpticsRecovery.readySince=GetTickCount64()-120;
+        const auto rampStarted=u.clearGpu.wacOpticsRecovery.readySince;
+        float rampMix=-1.f;
+        check(RenderWacClearShader(u,c,g,mp,u.backdrop.snapBmp.Get(),u.backdrop.snapGen,&rampMix)&&rampMix>0.f&&rampMix<=1.f&&u.clearGpu.wacOpticsRecovery.readySince==rampStarted,
+              "verified new epoch continues nonzero exposure rather than restarting hold");
+        check(!exactGpu(g,latestFreshKey,req,.25f),"blend cannot sample old epoch after new source adoption");
+        // A second actual visible gap is different: it restarts the ramp.
+        worker->mailbox.advanceMask(!worker->mailbox.masked());
+        check(!sourceRender(g)&&RefreshClearDxgiWorkerEpoch(u)&&!sourceRender(g)&&neutral(g)&&!exactGpu(g,rampKey,req,.5f),"further actual no-source gap purges newest key");
+        const HRESULT gapAgain=PresentClearGpu(u);
+        if(SUCCEEDED(gapAgain))NoteWacShaderPresented(u,false,true);
+        check(SUCCEEDED(gapAgain)&&u.clearGpu.wacOpticsRecovery.pending&&!u.clearGpu.wacOpticsRecovery.moving()&&u.clearGpu.wacOpticsRecovery.readySince==0,
+              "second successful visible fallback restarts timing once");
+        check(adopt(37+styleIndex),"second visible gap receives only newly verified sanitized pixels");
+        float restarted=-1.f;
+        check(RenderWacClearShader(u,c,g,mp,u.backdrop.snapBmp.Get(),u.backdrop.snapGen,&restarted)&&restarted==0.f&&read()==neutralFrame,
+              "fresh frame after second visible gap begins neutral exposure again");
+        c.reducedMotionMode=ReducedMotionMode::On;float reduced=-1.f;
+        check(RenderWacClearShader(u,c,g,mp,u.backdrop.snapBmp.Get(),u.backdrop.snapGen,&reduced)&&reduced==1.f&&!u.clearGpu.wacOpticsRecovery.pending,
+              "reduced motion uses exact fresh source instead of recovery animation");c.reducedMotionMode=ReducedMotionMode::Off;
+        u.clearGpu.wacOpticsRecovery.gap();c.clearGlassRealOptics=false;
+        check(!sourceRender(g)&&!u.clearGpu.wacOpticsRecovery.pending,"policy-ineligible path resets timing and refuses capture sampling");c.clearGlassRealOptics=true;
     }
+    check(IsWacVisibleRecoveryGap(WacShaderReject::NoFrame)&&IsWacVisibleRecoveryGap(WacShaderReject::BodyGap)&&IsWacVisibleRecoveryGap(WacShaderReject::Identity),"only current source-availability reasons are eligible for visible gap recovery");
+    check(!IsWacVisibleRecoveryGap(WacShaderReject::None)&&!IsWacVisibleRecoveryGap(WacShaderReject::Ineligible)&&!IsWacVisibleRecoveryGap(WacShaderReject::Affinity)&&!IsWacVisibleRecoveryGap(WacShaderReject::Backend),"policy, affinity, and backend errors cannot arm source recovery");
     // Recovery's time-state is pixel-free and independent of packet publication serial.
     WacOpticsRecoveryState recovery;
     auto approxMix=[](float a,float b){return std::fabs(a-b)<.001f;};
@@ -176,13 +234,13 @@ static int OpticsRecovery240Fixture(){
     recovery.presentedExact();check(!recovery.moving(),"confirmed exact presentation stops recovery frame scheduling");
     recovery.gap();check(approxMix(recovery.freshMix(2000),0.f)&&recovery.moving(),"second gap restarts fresh verification timeline");
     const float partial=recovery.freshMix(2120);
-    recovery.gap();check(partial>0.f&&partial<1.f&&approxMix(recovery.freshMix(2121),0.f),"new epoch during ramp instantly resets old exposure and begins new neutral hold");
+    recovery.gap();check(partial>0.f&&partial<1.f&&approxMix(recovery.freshMix(2121),0.f),"a second successful visible gap during ramp restarts neutral hold");
     check(approxMix(recovery.freshMix(2291),1.f)&&recovery.moving(),"new epoch reaches exact output independently of prior elapsed time");
     recovery.presentedExact();check(!recovery.moving(),"new epoch requires successful presentation before settling");
     recovery.gap();recovery.reset();check(approxMix(recovery.freshMix(2400),1.f)&&!recovery.moving(),"policy exit reset clears pending recovery instead of retaining source state");
     PurgeClearDxgiBackdrop(u);check(!u.backdrop.worker&&!u.backdrop.snapBmp&&!u.backdrop.hasFrame,"cleanup retains no synthetic source or worker");
     stage.Reset();bb.Reset();d3d.Reset();cleanup();
-    printf("OPTICS_RECOVERY240_RESULT passes=%d failures=%d\n",passes,failures);
+    printf("VISIBLE_GAP241_RESULT passes=%d failures=%d\n",passes,failures);
     return failures?1:0;
 }
 int main(){return OpticsRecovery240Fixture();}

@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.225
+// @version         3.9.0-rc.3-pro.227
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -79,6 +79,7 @@ Find the project and Bridge source in the [JunkiNotch repository](https://github
 #include <d2d1effects.h>
 #include <d2d1helper.h>
 #include <d3d11.h>
+#include <d3dcompiler.h>
 #include <dxgi1_2.h>
 #include <dxgi1_6.h>
 #include <d3d12.h>
@@ -133,6 +134,8 @@ Find the project and Bridge source in the [JunkiNotch repository](https://github
 #include <vector>
 #include <sstream>
 #include <array>
+#include <utility>
+#include <climits>
 
 #ifdef GetCurrentTime
 #undef GetCurrentTime
@@ -9772,11 +9775,11 @@ public:
 };
 struct ClearDxgiRequest { RECT roi{}; int originX=0,originY=0,canvasW=0,canvasH=0,interval=30; bool valid=false; };
 struct ClearDxgiWorker {
-    const HWND hwnd; const HMONITOR monitor; const uint64_t generation;
+    const HWND hwnd,visualHwnd; const HMONITOR monitor; const uint64_t generation;
     ClearDxgiMailbox mailbox; std::mutex mtx; ClearDxgiRequest request;
     HANDLE wake=nullptr,thread=nullptr; std::atomic<bool> cancelled{false},notified{false},failed{false};
     std::atomic<uint64_t> captured{0}; const wchar_t* failure=L"Desktop capture worker"; HRESULT error=E_FAIL;
-    explicit ClearDxgiWorker(HWND w,HMONITOR m,uint64_t gen):hwnd(w),monitor(m),generation(gen),mailbox(gen){}
+    explicit ClearDxgiWorker(HWND w,HMONITOR m,uint64_t gen,HWND visual=nullptr):hwnd(w),visualHwnd(visual),monitor(m),generation(gen),mailbox(gen){}
     ~ClearDxgiWorker(){if(thread)CloseHandle(thread);if(wake)CloseHandle(wake);}
 };
 struct ClearDxgiGpu {
@@ -11087,13 +11090,465 @@ static constexpr std::array<int,8> kWidgetIds{0,2,3,4,5,6,7,8};
 static constexpr bool IsDockPage(int id){return std::find(kDockPages.begin(),kDockPages.end(),id)!=kDockPages.end();}
 static int WidgetIndex(int id){auto it=std::find(kWidgetIds.begin(),kWidgetIds.end(),id);return it==kWidgetIds.end()?-1:int(it-kWidgetIds.begin());}
 static int AdvanceWidget(int id,int direction){const int i=WidgetIndex(id),n=int(kWidgetIds.size());return kWidgetIds[(std::max(0,i)+direction+n)%n];}
+/*
+MIT License
+
+Copyright (c) 2026 al1h3n
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+*/
+/*
+MIT License
+
+Copyright (c) 2026 Ryenryen
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+*/
+// WacIsland source from pinned commit 1cd5c82884da6d2767780f366e689278ed96d1d3.
+// Shader also credits liquid-rust 0.2.6, Copyright (c) 2026 al1h3n, MIT OR Apache-2.0.
+static constexpr char kExactWacShader[] = R"WACGLASS(
+// Wacisland Liquid Glass D3D11 Shader (SM 5.0)
+//
+// Optical SDF, squircle bevel slope, Snell refraction, dispersion, and specular rim
+// lighting are ported from liquid-rust 0.2.6 (https://github.com/al1h3n/liquid-rust),
+// Copyright (c) 2026 al1h3n, dual-licensed under MIT OR Apache-2.0.
+//
+// Streamlined for Wacisland's ultra-low-memory D3D11 + Direct2D composition pipeline:
+// - Single pass directly into the SwapChain back buffer (zero intermediate render target)
+// - Zero blur pyramid (reads cropped B8G8R8A8_UNORM sRGB or HDR R16G16B16A16_FLOAT scRGB desktop texture directly)
+// - Crisp inner-edge Snell refraction + subtle chromatic dispersion + light clear glass tone
+//   + dual-sided vibrant specular highlight & inner rim light.
+
+cbuffer GlassParams : register(b0) {
+    float4 viewport;      // (canvas_w_px, canvas_h_px, 1/canvas_w_px, 1/canvas_h_px)
+    float4 pill_rect;     // (center_x_px, center_y_px, half_w_px, half_h_px)
+    float4 shape_params;  // (corner_r_px, depth_px, scale_pt, corner_exponent)
+    float4 optics;        // (refraction, dispersion, has_backdrop, is_dark)
+    float4 lighting;      // (bg_overlay_alpha, specular_strength, rim_strength, hairline_strength)
+    float4 light_offset;  // (magnification, hdr_inv_sdr_white, canvas_to_bg_x_px, canvas_to_bg_y_px)
+    float4 bg_metrics;    // (1/bg_tex_w, 1/bg_tex_h, bg_valid_w_px, bg_valid_h_px)
+};
+
+Texture2D<float4> bg_tex : register(t0);
+SamplerState bg_samp : register(s0);
+
+static const float ETA = 1.56;
+static const float KIT_OFFSET = 40.0;
+
+float4 vs_glass(uint vi : SV_VertexID) : SV_Position {
+    float2 uv = float2((vi << 1) & 2, vi & 2);
+    return float4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0, 1.0);
+}
+
+// ---------------------------------------------------------------- distance field (liquid-rust)
+
+float3 sdg_rrect(float2 p, float2 half_sz, float r, float n, float soft) {
+    float2 sg = float2(p.x >= 0.0 ? 1.0 : -1.0, p.y >= 0.0 ? 1.0 : -1.0);
+    float2 w = abs(p) - (half_sz - float2(r, r));
+    float g = max(w.x, w.y);
+    if (g > 0.0) {
+        float2 q = max(w, float2(1e-7, 1e-7));
+        if (n <= 2.001) {
+            float l = length(q);
+            return float3(l - r, sg * q / l);
+        }
+        float l = pow(pow(q.x, n) + pow(q.y, n), 1.0 / n);
+        float2 grad = pow(q / l, float2(n - 1.0, n - 1.0));
+        float gl = length(grad);
+        return float3((l - r) / gl, sg * grad / gl);
+    }
+    float2 e = exp((w - float2(g, g)) / max(soft, 1e-3));
+    return float3(g - r, sg * normalize(e));
+}
+
+// ---------------------------------------------------------------- maths helpers (liquid-rust)
+
+float erf_approx(float x) {
+    float c = clamp(x, -4.0, 4.0);
+    return tanh(c * (1.1283792 + 0.1003 * c * c));
+}
+
+float phi(float x, float sigma) {
+    return 0.5 + 0.5 * erf_approx(x / (max(sigma, 1e-3) * 1.4142135));
+}
+
+float coverage(float d) {
+    return saturate(0.5 - d);
+}
+
+float blend_lum(float3 c) {
+    return dot(c, float3(0.3, 0.59, 0.11));
+}
+
+// Squircle bevel h(t) = (1 - (1 - t)^4)^(1/4): Apple's soft flat-to-curve profile.
+float bevel_slope(float t) {
+    float u = 1.0 - t;
+    float u3 = u * u * u;
+    return u3 * pow(max(1.0 - u3 * u, 1e-5), -0.75);
+}
+
+// Lateral travel (in units of glass thickness) of a vertical ray refracted by a
+// surface tilted by atan(slope). Uses atan to avoid asin(>1) NaN at steep edges.
+float refract_offset(float slope, float eta) {
+    float theta = atan(slope);
+    return tan(theta - asin(clamp(sin(theta) / eta, -1.0, 1.0)));
+}
+
+float inner_shadow_rrect(
+    float2 rel,
+    float2 half_sz,
+    float r,
+    float n,
+    float soft,
+    float2 offset,
+    float grow,
+    float sigma
+) {
+    float hole = sdg_rrect(rel - offset, half_sz, r, n, soft).x - grow;
+    return phi(hole, sigma);
+}
+
+float3 sample_bg(float2 canvas_px, float is_dark) {
+    if (optics.z > 0.5) {
+        float2 local_px = canvas_px + light_offset.zw;
+        float2 clamped = clamp(local_px, float2(0.5, 0.5), max(bg_metrics.zw - float2(0.5, 0.5), float2(0.5, 0.5)));
+        float2 uv = clamped * bg_metrics.xy;
+        return bg_tex.SampleLevel(bg_samp, uv, 0.0).rgb;
+    }
+    // Graceful fallback if desktop duplication is temporarily unavailable.
+    float vy = saturate(canvas_px.y * viewport.w);
+    return (is_dark > 0.5)
+        ? lerp(float3(0.06, 0.065, 0.08), float3(0.035, 0.04, 0.055), vy)
+        : lerp(float3(0.95, 0.97, 1.00), float3(0.86, 0.90, 0.95), vy);
+}
+
+// ---------------------------------------------------------------- fragment
+
+float4 fs_glass(float4 pos : SV_Position) : SV_Target {
+    float2 p = pos.xy;
+    float2 rel = p - pill_rect.xy;
+    float2 half_sz = pill_rect.zw;
+    float r = shape_params.x;
+    float depth = max(shape_params.y, 1.0);
+    float pt = max(shape_params.z, 0.5);
+    float corner_n = shape_params.w;
+    float soft = depth * 0.35;
+
+    float3 dg = sdg_rrect(rel, half_sz, r, corner_n, soft);
+    float glen = max(length(dg.yz), 1e-3);
+    float d = dg.x / glen;
+    float2 n = dg.yz / glen;
+    float cov = coverage(d);
+    if (cov <= 0.0001) {
+        return float4(0.0, 0.0, 0.0, 0.0);
+    }
+
+    float refraction = optics.x;
+    float dispersion = optics.y;
+    float has_backdrop = optics.z;
+    float is_dark = optics.w;
+
+    // 1. Convex lens magnification + inner-edge bevel Snell refraction (+ subtle dispersion).
+    float magnification = max(light_offset.x, 1.0);
+    float2 base_p = pill_rect.xy + rel / magnification;
+    float t = saturate(-d / depth);
+    float3 col;
+    if (t < 1.0 && refraction > 0.0) {
+        float slope = bevel_slope(t);
+        float reach = refraction * depth;
+        float disp = dispersion * 0.25;
+        float off_g = reach * refract_offset(slope, ETA);
+        if (disp > 0.0) {
+            float off_r = reach * refract_offset(slope, ETA - disp);
+            float off_b = reach * refract_offset(slope, ETA + disp);
+            col = float3(
+                sample_bg(base_p - n * off_r, is_dark).r,
+                sample_bg(base_p - n * off_g, is_dark).g,
+                sample_bg(base_p - n * off_b, is_dark).b
+            );
+        } else {
+            col = sample_bg(base_p - n * off_g, is_dark);
+        }
+    } else {
+        col = sample_bg(base_p, is_dark);
+    }
+
+    // HDR scRGB (linear, 1.0 = 80 nits): normalize once after dispersion merge, preserve hue
+    // on true HDR highlights (> 1.0), then encode to sRGB for our SDR swap chain.
+    if (light_offset.y > 0.0) {
+        float3 lin = max(col, 0.0) * light_offset.y;
+        lin /= max(max(lin.r, max(lin.g, lin.b)), 1.0);
+        float3 lo = lin * 12.92;
+        float3 hi = 1.055 * pow(max(lin, 1e-7), 1.0 / 2.4) - 0.055;
+        col = saturate(lerp(hi, lo, step(lin, 0.0031308)));
+    }
+
+    // 2. Theme-matched ultra-low-opacity background overlay tint (user-adjustable).
+    //    Dark theme uses an ultra-sheer dark obsidian overlay; light theme uses pure white.
+    float3 g = col;
+    float bg_overlay_alpha = saturate(lighting.x);
+    if (bg_overlay_alpha > 0.0001) {
+        float3 overlay_rgb = (is_dark > 0.5)
+            ? float3(0.035, 0.038, 0.048)
+            : float3(0.985, 0.990, 1.000);
+        g = lerp(g, overlay_rgb, bg_overlay_alpha);
+    }
+
+    // 3. Authentic vertical glass specular highlight:
+    //    Top edge catches the brightest specular reflection, bottom edge catches a softer
+    //    secondary reflection, and left/right edges remain completely free of border glare.
+    float spec_strength = max(lighting.y, 0.0);
+    if (spec_strength > 0.0001) {
+        float top_w = pow(max(-n.y, 0.0), 2.4);
+        float bot_w = pow(max(n.y, 0.0), 2.4);
+        float dir = top_w + bot_w * 0.42;
+
+        if (dir > 0.0005) {
+            float line_w = exp(d / (1.15 * pt));
+            float lum_g = blend_lum(g);
+            float3 vivid = float3(lum_g, lum_g, lum_g) + (g - float3(lum_g, lum_g, lum_g)) * 1.8;
+            float3 highlight = saturate(lerp(vivid * 1.35 + float3(0.32, 0.34, 0.38), float3(1.0, 1.0, 1.0), 0.56));
+            g = lerp(g, highlight, saturate(line_w * dir * spec_strength * 1.15));
+
+            // 4. Dual-sided vertical inner bevel rim & crisp 1.25pt inner hairline (top brighter than bottom, zero on left/right).
+            if (-d < 45.0 * pt) {
+                float o = min(KIT_OFFSET * pt, min(half_sz.x, half_sz.y) * 1.6);
+                float2 away = float2(0.0, o);
+                if (lighting.z > 0.0) {
+                    float rim_sigma = 4.2 * pt;
+                    float rim_top = inner_shadow_rrect(rel, half_sz, r, corner_n, soft, away, o, rim_sigma) * top_w;
+                    float rim_bot = inner_shadow_rrect(rel, half_sz, r, corner_n, soft, -away, o, rim_sigma) * bot_w * 0.40;
+                    g += lighting.z * (rim_top + rim_bot);
+                }
+                if (lighting.w > 0.0) {
+                    float2 h = float2(0.0, 1.25 * pt);
+                    float line_top = inner_shadow_rrect(rel, half_sz, r, corner_n, soft, h, 0.0, 0.24 * pt) * top_w;
+                    float line_bot = inner_shadow_rrect(rel, half_sz, r, corner_n, soft, -h, 0.0, 0.24 * pt) * bot_w * 0.40;
+                    g += lighting.w * (line_top + line_bot);
+                }
+            }
+        }
+    }
+
+    float fallback_a = max(0.38, bg_overlay_alpha);
+    float out_a = cov * (has_backdrop > 0.5 ? 1.0 : fallback_a);
+    float3 out_rgb = saturate(g);
+    return float4(out_rgb * out_a, out_a);
+}
+
+)WACGLASS";
+
+namespace junki_wac {
+// Isolated D3D11 prototype. Desktop acquisition, mask epoch, affinity and
+// fallback handling stay in the calling JunkiNotch controller.
+template<class T> class Com {
+    T* p_=nullptr;
+public:
+    Com()=default; ~Com(){reset();}
+    Com(const Com&)=delete; Com& operator=(const Com&)=delete;
+    Com(Com&& o) noexcept:p_(std::exchange(o.p_,nullptr)){}
+    Com& operator=(Com&& o) noexcept{reset(); p_=std::exchange(o.p_,nullptr);return *this;}
+    T* get() const{return p_;}
+    T* operator->()const{return p_;}
+    explicit operator bool()const{return p_!=nullptr;}
+    T** put(){reset(); return &p_;}
+    void reset(){if(p_)p_->Release();p_=nullptr;}
+};
+struct GlassConstants {
+    float viewport[4], pillRect[4], shape[4], optics[4], lighting[4], lightOffset[4], backdropMetrics[4];
+};
+static_assert(sizeof(GlassConstants)==7*4*sizeof(float));
+struct PacketKey { uint64_t generation=0,maskEpoch=0; int originX=0,originY=0,canvasW=0,canvasH=0; uint64_t publication=0; };
+inline bool SameKey(const PacketKey& a,const PacketKey& b){
+    return a.generation==b.generation&&a.maskEpoch==b.maskEpoch&&a.originX==b.originX&&a.originY==b.originY&&a.canvasW==b.canvasW&&a.canvasH==b.canvasH&&a.publication==b.publication;
+}
+struct RoundedPillPx {
+    float left=0,top=0,width=0,height=0,radius=0,scale=1;
+};
+struct GlassStyle {
+    bool dark=true;
+    float overlay=.15f,specular=.7f,refraction=.8f,magnify=1.12f;
+};
+class ShaderRenderer {
+    Com<ID3D11Device> device_;
+    Com<ID3D11DeviceContext> context_;
+    Com<ID3D11VertexShader> vs_;
+    Com<ID3D11PixelShader> ps_;
+    Com<ID3D11Buffer> constants_;
+    Com<ID3D11RasterizerState> raster_;
+    Com<ID3D11BlendState> blend_;
+    Com<ID3D11SamplerState> sampler_;
+    Com<ID3D11Texture2D> backdrop_;
+    Com<ID3D11ShaderResourceView> backdropView_;
+    PacketKey key_{};
+    RECT roi_{};
+    bool valid_=false,cbValid_=false;
+    GlassConstants last_{};
+    std::string error_;
+    static bool finite(float v){return std::isfinite(v);}
+public:
+    ShaderRenderer()=default;
+    ShaderRenderer(const ShaderRenderer&)=delete;
+    ShaderRenderer& operator=(const ShaderRenderer&)=delete;
+    const std::string& error() const{return error_;}
+    void invalidate(){valid_=false;key_={};roi_={};backdropView_.reset();backdrop_.reset();}
+    // Caller supplies the already selected explicit discrete GPU device.
+    // Runtime shader compiler is loaded only from System32.
+    HRESULT init(ID3D11Device* device) {
+        if(!device)return E_INVALIDARG;
+        if(device_)return E_UNEXPECTED;
+        device->AddRef(); *device_.put()=device;
+        device_->GetImmediateContext(context_.put());
+        if(!context_)return E_FAIL;
+        HMODULE m=LoadLibraryExW(L"d3dcompiler_47.dll",nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32);
+        if(!m){error_="D3DCompiler 47 unavailable";return HRESULT_FROM_WIN32(GetLastError());}
+        using Compiler=decltype(&D3DCompile);
+        auto compile=reinterpret_cast<Compiler>(GetProcAddress(m,"D3DCompile"));
+        if(!compile){FreeLibrary(m);error_="D3DCompile missing";return E_NOINTERFACE;}
+        Com<ID3DBlob> vb,pb,errors;
+        auto compileOne=[&](const char* entry,const char* target,Com<ID3DBlob>& blob){
+            HRESULT hr=compile(kExactWacShader,sizeof(kExactWacShader)-1,"WacIsland pinned Liquid Glass",nullptr,nullptr,
+                entry,target,D3DCOMPILE_ENABLE_STRICTNESS|D3DCOMPILE_OPTIMIZATION_LEVEL3,0,blob.put(),errors.put());
+            if(FAILED(hr)&&errors)error_.assign(static_cast<const char*>(errors->GetBufferPointer()),errors->GetBufferSize());
+            return hr;
+        };
+        HRESULT hr=compileOne("vs_glass","vs_5_0",vb);
+        if(SUCCEEDED(hr))hr=compileOne("fs_glass","ps_5_0",pb);
+        if(SUCCEEDED(hr))hr=device_->CreateVertexShader(vb->GetBufferPointer(),vb->GetBufferSize(),nullptr,vs_.put());
+        if(SUCCEEDED(hr))hr=device_->CreatePixelShader(pb->GetBufferPointer(),pb->GetBufferSize(),nullptr,ps_.put());
+        vb.reset();pb.reset();errors.reset();FreeLibrary(m);
+        if(FAILED(hr))return hr;
+        D3D11_BUFFER_DESC cb{};cb.ByteWidth=sizeof(GlassConstants);cb.Usage=D3D11_USAGE_DEFAULT;cb.BindFlags=D3D11_BIND_CONSTANT_BUFFER;
+        if(FAILED(hr=device_->CreateBuffer(&cb,nullptr,constants_.put())))return hr;
+        D3D11_RASTERIZER_DESC r{};r.FillMode=D3D11_FILL_SOLID;r.CullMode=D3D11_CULL_NONE;r.DepthClipEnable=TRUE;r.ScissorEnable=TRUE;
+        if(FAILED(hr=device_->CreateRasterizerState(&r,raster_.put())))return hr;
+        D3D11_BLEND_DESC b{};b.RenderTarget[0].RenderTargetWriteMask=D3D11_COLOR_WRITE_ENABLE_ALL;
+        // Exact shader already returns premultiplied RGBA. Blend disabled: replace pass.
+        if(FAILED(hr=device_->CreateBlendState(&b,blend_.put())))return hr;
+        D3D11_SAMPLER_DESC s{};s.Filter=D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+        s.AddressU=s.AddressV=s.AddressW=D3D11_TEXTURE_ADDRESS_CLAMP;
+        s.ComparisonFunc=D3D11_COMPARISON_NEVER;s.MinLOD=0;s.MaxLOD=D3D11_FLOAT32_MAX;s.MaxAnisotropy=1;
+        return device_->CreateSamplerState(&s,sampler_.put());
+    }
+    // Only fully validated, tightly packed sanitized BGRA ROI is accepted.
+    // CPU caller owns secure zeroization; do not pass a raw output frame.
+    HRESULT upload(const PacketKey& key,const RECT& roi,const uint8_t* pixels,size_t n) {
+        valid_=false;
+        if(!device_||!context_||!pixels||!key.generation||!key.maskEpoch||key.canvasW<=0||key.canvasH<=0||
+           roi.left<0||roi.top<0||roi.right>key.canvasW||roi.bottom>key.canvasH||roi.right<=roi.left||roi.bottom<=roi.top){
+            invalidate();return E_INVALIDARG;
+        }
+        const auto w=UINT(roi.right-roi.left),h=UINT(roi.bottom-roi.top);
+        if(w>D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION||h>D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION||n!=size_t(w)*h*4){invalidate();return E_INVALIDARG;}
+        D3D11_TEXTURE2D_DESC desc{};if(backdrop_)backdrop_->GetDesc(&desc);
+        HRESULT hr=S_OK;
+        if(!backdrop_||desc.Width!=w||desc.Height!=h){
+            backdropView_.reset();backdrop_.reset();desc={};desc.Width=w;desc.Height=h;desc.MipLevels=1;desc.ArraySize=1;
+            desc.Format=DXGI_FORMAT_B8G8R8A8_UNORM;desc.SampleDesc.Count=1;desc.Usage=D3D11_USAGE_DEFAULT;
+            desc.BindFlags=D3D11_BIND_SHADER_RESOURCE;
+            D3D11_SUBRESOURCE_DATA data{};data.pSysMem=pixels;data.SysMemPitch=w*4;
+            if(FAILED(hr=device_->CreateTexture2D(&desc,&data,backdrop_.put()))||
+               FAILED(hr=device_->CreateShaderResourceView(backdrop_.get(),nullptr,backdropView_.put()))){invalidate();return hr;}
+        }else context_->UpdateSubresource(backdrop_.get(),0,nullptr,pixels,w*4,0);
+        key_=key;roi_=roi;valid_=true;return S_OK;
+    }
+    // Prototyped surface is exactly WacIsland's symmetric rounded rectangle.
+    // requiredROI is the caller's safe current capture requirement (48 DIP
+    // maximum Wac reach, clipped to actual monitor); it MUST contain the
+    // current panel. No source is sampled if generation/epoch/origin differ.
+    // Call outside a Direct2D BeginDraw/EndDraw interval.
+    bool render(ID3D11RenderTargetView* rtv,const PacketKey& current,const RECT& requiredROI,
+                RoundedPillPx p,GlassStyle style){
+        if(!rtv||!valid_||!SameKey(key_,current)||!backdropView_||!vs_||!ps_||!constants_||!sampler_||
+           requiredROI.right<=requiredROI.left||requiredROI.bottom<=requiredROI.top||
+           requiredROI.left<roi_.left||requiredROI.top<roi_.top||requiredROI.right>roi_.right||requiredROI.bottom>roi_.bottom)return false;
+        if(!finite(p.left)||!finite(p.top)||!finite(p.width)||!finite(p.height)||!finite(p.radius)||!finite(p.scale)||
+           p.width<2||p.height<2||p.scale<=0||!finite(style.overlay)||!finite(style.specular)||!finite(style.refraction)||!finite(style.magnify))return false;
+        const float cw=float(current.canvasW),ch=float(current.canvasH);
+        if(p.left<0||p.top<0||p.left+p.width>cw||p.top+p.height>ch||
+           p.left<requiredROI.left||p.top<requiredROI.top||
+           p.left+p.width>requiredROI.right||p.top+p.height>requiredROI.bottom)return false;
+        const float hw=p.width*.5f,hh=p.height*.5f,pt=std::max(1.f,p.scale);
+        const float radius=std::clamp(p.radius,0.f,std::min(hw,hh));
+        const float depth=std::clamp(26.f*pt,1.f,std::min(hw,hh));
+        const float ref=std::clamp(style.refraction,0.f,1.f),spec=std::clamp(style.specular,0.f,1.f);
+        const float alpha=std::clamp(style.overlay,0.f,1.f),mag=std::clamp(style.magnify,1.f,1.5f);
+        const float bw=float(roi_.right-roi_.left),bh=float(roi_.bottom-roi_.top);
+        GlassConstants c{{cw,ch,1.f/cw,1.f/ch},{p.left+hw,p.top+hh,hw,hh},{radius,depth,pt,2.f},
+            {ref*1.45f,ref*.28f,1.f,style.dark?1.f:0.f},{alpha,spec,spec*.20f,spec*.22f},
+            {mag,0.f,-float(roi_.left),-float(roi_.top)},{1.f/bw,1.f/bh,bw,bh}};
+        const LONG iLeft=std::max(0L,LONG(std::floor(p.left))-2);
+        const LONG iTop=std::max(0L,LONG(std::floor(p.top))-2);
+        const LONG iRight=std::min(LONG(current.canvasW),LONG(std::ceil(p.left+p.width))+2);
+        const LONG iBottom=std::min(LONG(current.canvasH),LONG(std::ceil(p.top+p.height))+2);
+        const RECT sc{iLeft,iTop,iRight,iBottom};
+        if(!cbValid_||std::memcmp(&c,&last_,sizeof(c))){context_->UpdateSubresource(constants_.get(),0,nullptr,&c,0,0);last_=c;cbValid_=true;}
+        const float transparent[4]={};
+        context_->ClearRenderTargetView(rtv,transparent);
+        D3D11_VIEWPORT vp{0,0,cw,ch,0,1};context_->OMSetRenderTargets(1,&rtv,nullptr);
+        context_->OMSetBlendState(blend_.get(),nullptr,UINT_MAX);context_->RSSetState(raster_.get());
+        context_->RSSetViewports(1,&vp);context_->RSSetScissorRects(1,&sc);
+        context_->IASetInputLayout(nullptr);context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        context_->GSSetShader(nullptr,nullptr,0);context_->HSSetShader(nullptr,nullptr,0);context_->DSSetShader(nullptr,nullptr,0);
+        context_->VSSetShader(vs_.get(),nullptr,0);context_->PSSetShader(ps_.get(),nullptr,0);
+        ID3D11Buffer* cb=constants_.get();context_->PSSetConstantBuffers(0,1,&cb);
+        auto* srv=backdropView_.get();context_->PSSetShaderResources(0,1,&srv);
+        auto* sampler=sampler_.get();context_->PSSetSamplers(0,1,&sampler);
+        context_->Draw(3,0);
+        srv=nullptr;context_->PSSetShaderResources(0,1,&srv);
+        context_->OMSetRenderTargets(0,nullptr,nullptr);
+        return SUCCEEDED(device_->GetDeviceRemovedReason());
+    }
+};
+} // namespace junki_wac
+
+
 struct ClearGpuPresenter {
     bool active=false,styleApplied=false,detached=false;HMONITOR monitor=nullptr;uint64_t regionSerial=0;
+    HWND visualHwnd=nullptr;int visualX=0,visualY=0;
     std::wstring adapterName;
     RECT visualClip{};bool clipValid=false,clipExpanded=false;
     ComPtr<ID3D11Device> device;ComPtr<IDXGISwapChain1> swap;
     ComPtr<IDCompositionDevice> composition;ComPtr<IDCompositionTarget> target;ComPtr<IDCompositionVisual> visual;
     ComPtr<ID2D1Device> d2dDevice;ComPtr<ID2D1DeviceContext> context;ComPtr<ID2D1Bitmap1> bitmap;
+    // Same explicit non-UMA device and swap-chain buffer as the D2D foreground.
+    std::unique_ptr<junki_wac::ShaderRenderer> wacShader;
+    ComPtr<ID3D11RenderTargetView> wacRtv;
+    bool wacShaderPresented=false;uint64_t wacShaderFramesPresented=0,wacFallbackFramesPresented=0;ULONGLONG wacQaNextTick=0;
 };
 
 struct JunkiNotchUiController {
@@ -12143,6 +12598,8 @@ static bool NoteClearDxgiMaskState(JunkiNotchUiController& ui,bool masked){
     const bool changed=!bp.maskStateKnown||bp.lastProtectedMaskedOut!=masked;
     bp.maskStateKnown=true;bp.lastProtectedMaskedOut=masked;
     if(!changed)return false;
+    if(ui.clearGpu.wacShader)ui.clearGpu.wacShader->invalidate();
+    ui.clearGpu.wacShaderPresented=false;
     bp.hasFrame=false;bp.validCanvasPxRc=RECT{};
     if(!bp.rawSnapPixels.empty())SecureZeroMemory(bp.rawSnapPixels.data(),bp.rawSnapPixels.size());
     if(!bp.snapPixels.empty())SecureZeroMemory(bp.snapPixels.data(),bp.snapPixels.size());
@@ -12156,6 +12613,8 @@ static bool NoteClearDxgiMaskState(JunkiNotchUiController& ui,bool masked){
 }
 
 static void PurgeClearDxgiBackdrop(JunkiNotchUiController& ui){
+    if(ui.clearGpu.wacShader)ui.clearGpu.wacShader->invalidate();
+    ui.clearGpu.wacShaderPresented=false;
     ReleaseDxgiCapture(ui.backdrop);
     InvalidateMaterialCaches(ui,true);
     ResetMaterialEffects(ui.matCache);
@@ -12167,6 +12626,8 @@ static void DestroyHostCompositionUnderlay(JunkiNotchUiController& ui);
 static void DestroyWindowCaptureProvider(JunkiNotchUiController& ui);
 
 static void DestroyBackdropResources(JunkiNotchUiController& ui) {
+    if(ui.clearGpu.wacShader)ui.clearGpu.wacShader->invalidate();
+    ui.clearGpu.wacShaderPresented=false;
     MaterialResourceCache& mc = ui.matCache;
     ResetMaterialEffects(mc);
     mc.clipLayer.Reset();
@@ -12263,42 +12724,82 @@ static void ResetMaterialBrushes(MaterialResourceCache& mc) {
 }
 
 static void HideInteractiveInputWindow(JunkiNotchUiController& ui);
+static constexpr wchar_t kClearGpuVisualClass[]=L"JunkiNotchClearGpuVisualClass";
+static LRESULT CALLBACK ClearGpuVisualWndProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
+    if(msg==WM_NCHITTEST)return HTTRANSPARENT;
+    if(msg==WM_MOUSEACTIVATE)return MA_NOACTIVATE;
+    if(msg==WM_ERASEBKGND)return 1;
+    if(msg==WM_PAINT){PAINTSTRUCT ps{};BeginPaint(hwnd,&ps);EndPaint(hwnd,&ps);return 0;}
+    return DefWindowProcW(hwnd,msg,wp,lp);
+}
+static void HideClearGpuVisual(JunkiNotchUiController& ui){if(ui.clearGpu.visualHwnd&&IsWindow(ui.clearGpu.visualHwnd))ShowWindow(ui.clearGpu.visualHwnd,SW_HIDE);}
 static void HideForClearGpuSwitch(JunkiNotchUiController& ui){
     if(ui.hwnd&&IsWindow(ui.hwnd)&&IsWindowVisible(ui.hwnd)){
         ShowWindow(ui.hwnd,SW_HIDE);ui.clearGpuRestoreVisible=true;
     }
+    HideClearGpuVisual(ui);
     HideInteractiveInputWindow(ui);
 }
-static bool SetClearGpuWindowStyle(HWND hwnd,bool gpu){
+[[maybe_unused]] static bool SetClearGpuWindowStyle(HWND hwnd,bool gpu){
     if(!hwnd||!IsWindow(hwnd))return false;
     const auto ex=GetWindowLongPtrW(hwnd,GWL_EXSTYLE);
-    // NOREDIRECTIONBITMAP is rejected as a dynamic style on existing HWNDs.
-    // A regular non-layered window supports the same premultiplied DComp alpha.
     const auto desired=gpu?(ex&~WS_EX_LAYERED):(ex|WS_EX_LAYERED);
     SetLastError(ERROR_SUCCESS);
     if(ex!=desired&&!SetWindowLongPtrW(hwnd,GWL_EXSTYLE,desired)&&GetLastError()!=ERROR_SUCCESS)return false;
     if(!SetWindowPos(hwnd,nullptr,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE|SWP_FRAMECHANGED))return false;
-    const auto actual=GetWindowLongPtrW(hwnd,GWL_EXSTYLE);
-    return actual==desired;
+    return GetWindowLongPtrW(hwnd,GWL_EXSTYLE)==desired;
+}
+static bool BlankClearGpuCoordinator(JunkiNotchUiController& ui){
+    // The old layered HWND coordinates input/lifecycle only. Replace its prior
+    // pixels with an all-transparent synthetic surface before showing the GPU visual.
+    if(!ui.hwnd||!SetClearGpuWindowStyle(ui.hwnd,false)||ui.canvasPxW<=0||ui.canvasPxH<=0)return false;
+    HDC screen=GetDC(nullptr);if(!screen)return false;HDC mem=CreateCompatibleDC(screen);
+    BITMAPINFO bmi{};bmi.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);bmi.bmiHeader.biWidth=ui.canvasPxW;bmi.bmiHeader.biHeight=-ui.canvasPxH;
+    bmi.bmiHeader.biPlanes=1;bmi.bmiHeader.biBitCount=32;bmi.bmiHeader.biCompression=BI_RGB;
+    void* bits=nullptr;HBITMAP bitmap=mem?CreateDIBSection(screen,&bmi,DIB_RGB_COLORS,&bits,nullptr,0):nullptr;BOOL okay=FALSE;
+    if(bitmap&&bits){SecureZeroMemory(bits,size_t(ui.canvasPxW)*ui.canvasPxH*4);auto old=SelectObject(mem,bitmap);
+        POINT src{};SIZE size{ui.canvasPxW,ui.canvasPxH};BLENDFUNCTION blend{AC_SRC_OVER,0,255,AC_SRC_ALPHA};
+        okay=UpdateLayeredWindow(ui.hwnd,screen,nullptr,&size,mem,&src,0,&blend,ULW_ALPHA);
+        SelectObject(mem,old);}
+    if(bitmap)DeleteObject(bitmap);if(mem)DeleteDC(mem);ReleaseDC(nullptr,screen);return okay!=FALSE;
+}
+static bool CreateClearGpuVisualWindow(JunkiNotchUiController& ui){
+    auto& gpu=ui.clearGpu;const auto inst=GetModuleHandleW(nullptr);
+    WNDCLASSEXW wc{};wc.cbSize=sizeof(wc);
+    if(!GetClassInfoExW(inst,kClearGpuVisualClass,&wc)){
+        wc.lpfnWndProc=ClearGpuVisualWndProc;wc.hInstance=inst;wc.lpszClassName=kClearGpuVisualClass;
+        if(!RegisterClassExW(&wc))return false;
+    }
+    gpu.visualHwnd=CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP|WS_EX_TRANSPARENT|WS_EX_TOPMOST|WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE,
+        kClearGpuVisualClass,L"",WS_POPUP,ui.lastWinX,ui.lastWinY,ui.canvasPxW,ui.canvasPxH,nullptr,nullptr,inst,nullptr);
+    if(!gpu.visualHwnd){UnregisterClassW(kClearGpuVisualClass,inst);return false;}
+    gpu.styleApplied=true;gpu.visualX=ui.lastWinX;gpu.visualY=ui.lastWinY;
+    HRGN empty=CreateRectRgn(0,0,0,0);if(!empty)return false;
+    if(!SetWindowRgn(gpu.visualHwnd,empty,FALSE)){DeleteObject(empty);return false;}
+    return true;
+}
+static bool PositionClearGpuVisualWindow(JunkiNotchUiController& ui){
+    auto& gpu=ui.clearGpu;if(!gpu.visualHwnd||!IsWindow(gpu.visualHwnd))return false;
+    if(gpu.visualX==ui.lastWinX&&gpu.visualY==ui.lastWinY&&GetWindow(ui.hwnd,GW_HWNDNEXT)==gpu.visualHwnd)return true;
+    if(!SetWindowPos(gpu.visualHwnd,ui.hwnd,ui.lastWinX,ui.lastWinY,ui.canvasPxW,ui.canvasPxH,SWP_NOACTIVATE|SWP_NOOWNERZORDER))return false;
+    gpu.visualX=ui.lastWinX;gpu.visualY=ui.lastWinY;return true;
 }
 static void DestroyClearGpuPresenter(JunkiNotchUiController& ui){
     auto& gpu=ui.clearGpu;
-    if(!gpu.styleApplied&&!gpu.active&&!gpu.composition)return;
-    // Caller joins capture worker first; hide and detach before changing style or releasing exclusion.
+    if(!gpu.styleApplied&&!gpu.active&&!gpu.composition&&!gpu.visualHwnd)return;
+    // Caller joins capture worker first. Actual visual is hidden and detached before HWND destruction.
     HideForClearGpuSwitch(ui);
     if(gpu.active){ui.dc.Reset();ui.rt.Reset();}
     if(gpu.context)gpu.context->SetTarget(nullptr);
     if(gpu.visual)gpu.visual->SetContent(nullptr);
     if(gpu.target)gpu.target->SetRoot(nullptr);
     if(gpu.composition){gpu.composition->Commit();DwmFlush();}
+    gpu.wacShader.reset();gpu.wacRtv.Reset();gpu.wacShaderPresented=false;gpu.wacShaderFramesPresented=0;gpu.wacFallbackFramesPresented=0;gpu.wacQaNextTick=0;
     gpu.bitmap.Reset();gpu.context.Reset();gpu.d2dDevice.Reset();gpu.visual.Reset();gpu.target.Reset();gpu.composition.Reset();gpu.swap.Reset();gpu.device.Reset();
-    if(gpu.styleApplied&&ui.hwnd&&IsWindow(ui.hwnd)){
-        SetWindowRgn(ui.hwnd,nullptr,FALSE);
-        if(!SetClearGpuWindowStyle(ui.hwnd,false))ui.clearGpuError=HRESULT_FROM_WIN32(GetLastError());
-    }
+    if(gpu.visualHwnd&&IsWindow(gpu.visualHwnd))DestroyWindow(gpu.visualHwnd);
+    gpu.visualHwnd=nullptr;UnregisterClassW(kClearGpuVisualClass,GetModuleHandleW(nullptr));
     gpu.active=false;gpu.styleApplied=false;gpu.detached=false;gpu.regionSerial=0;gpu.monitor=nullptr;gpu.adapterName.clear();gpu.clipValid=false;gpu.clipExpanded=false;ui.clearDxgiFramePresented=false;
 }
-// Selection is scoped to this renderer. Desktop duplication remains on the output-owning adapter.
 static bool IsClearDiscreteAdapterDescription(const DXGI_ADAPTER_DESC1& desc,bool architectureKnown,bool uma){
     return architectureKnown&&!uma&&desc.DedicatedVideoMemory>0&&!(desc.Flags&(DXGI_ADAPTER_FLAG_SOFTWARE|DXGI_ADAPTER_FLAG_REMOTE));
 }
@@ -12330,12 +12831,12 @@ static ComPtr<IDXGIAdapter1> SelectClearDiscreteAdapter(std::wstring& name){
 static HRESULT InitClearGpuPresenter(JunkiNotchUiController& ui){
     auto& gpu=ui.clearGpu;if(!ui.hwnd||!ui.d2dFactory||ui.canvasPxW<=0||ui.canvasPxH<=0)return E_INVALIDARG;
     auto discrete=SelectClearDiscreteAdapter(gpu.adapterName);if(!discrete)return DXGI_ERROR_NOT_FOUND;
-    HideForClearGpuSwitch(ui);gpu.styleApplied=true;
-    if(!SetClearGpuWindowStyle(ui.hwnd,true))return E_FAIL;
-    HRGN empty=CreateRectRgn(0,0,0,0);if(!empty)return E_OUTOFMEMORY;
-    if(!SetWindowRgn(ui.hwnd,empty,FALSE)){DeleteObject(empty);return E_FAIL;}
-    if(ui.appliedDisplayAffinity==WDA_EXCLUDEFROMCAPTURE){DWORD actual=0;
-        if(!SetWindowDisplayAffinity(ui.hwnd,WDA_EXCLUDEFROMCAPTURE)||!GetWindowDisplayAffinity(ui.hwnd,&actual)||actual!=WDA_EXCLUDEFROMCAPTURE)return E_ACCESSDENIED;}
+    HideForClearGpuSwitch(ui);
+    if(!BlankClearGpuCoordinator(ui)||!CreateClearGpuVisualWindow(ui))return E_FAIL;
+    // Both native HWNDs must be excluded before any desktop frame is acquired.
+    if(ui.appliedDisplayAffinity==WDA_EXCLUDEFROMCAPTURE){DWORD main=0,visual=0;
+        if(!SetWindowDisplayAffinity(ui.hwnd,WDA_EXCLUDEFROMCAPTURE)||!GetWindowDisplayAffinity(ui.hwnd,&main)||main!=WDA_EXCLUDEFROMCAPTURE||
+           !SetWindowDisplayAffinity(gpu.visualHwnd,WDA_EXCLUDEFROMCAPTURE)||!GetWindowDisplayAffinity(gpu.visualHwnd,&visual)||visual!=WDA_EXCLUDEFROMCAPTURE)return E_ACCESSDENIED;}
     D3D_FEATURE_LEVEL fl{};HRESULT hr=D3D11CreateDevice(discrete.Get(),D3D_DRIVER_TYPE_UNKNOWN,nullptr,D3D11_CREATE_DEVICE_BGRA_SUPPORT,nullptr,0,D3D11_SDK_VERSION,gpu.device.Put(),&fl,nullptr);
     if(FAILED(hr))return hr;
     ComPtr<IDXGIDevice> dx;ComPtr<IDXGIAdapter> adapter;ComPtr<IDXGIFactory2> factory;
@@ -12348,7 +12849,7 @@ static HRESULT InitClearGpuPresenter(JunkiNotchUiController& ui){
     sd.SwapEffect=DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;sd.AlphaMode=DXGI_ALPHA_MODE_PREMULTIPLIED;
     if(FAILED(hr=factory->CreateSwapChainForComposition(gpu.device.Get(),&sd,nullptr,gpu.swap.Put())))return hr;
     if(FAILED(hr=DCompositionCreateDevice(dx.Get(),__uuidof(IDCompositionDevice),gpu.composition.PutVoid())))return hr;
-    if(FAILED(hr=gpu.composition->CreateTargetForHwnd(ui.hwnd,TRUE,gpu.target.Put())))return hr;
+    if(FAILED(hr=gpu.composition->CreateTargetForHwnd(gpu.visualHwnd,TRUE,gpu.target.Put())))return hr;
     if(FAILED(hr=gpu.composition->CreateVisual(gpu.visual.Put())))return hr;
     if(FAILED(hr=gpu.visual->SetContent(gpu.swap.Get())))return hr;
     if(FAILED(hr=gpu.target->SetRoot(gpu.visual.Get())))return hr;
@@ -12361,7 +12862,44 @@ static HRESULT InitClearGpuPresenter(JunkiNotchUiController& ui){
     if(FAILED(hr=gpu.context->CreateBitmapFromDxgiSurface(surface.Get(),&props,gpu.bitmap.Put())))return hr;
     gpu.context->SetTarget(gpu.bitmap.Get());gpu.context->SetDpi(96.f,96.f);
     if(FAILED(hr=gpu.context->QueryInterface(__uuidof(ID2D1RenderTarget),ui.rt.PutVoid())))return hr;
+    // Optional Wac shader, never a new adapter or capture route. Compilation/RTV
+    // failure keeps the established Clear D2D shader/effects path intact.
+    ComPtr<ID3D11Texture2D> wacBackbuffer;
+    if(SUCCEEDED(surface->QueryInterface(__uuidof(ID3D11Texture2D),wacBackbuffer.PutVoid()))&&
+       SUCCEEDED(gpu.device->CreateRenderTargetView(wacBackbuffer.Get(),nullptr,gpu.wacRtv.Put()))){
+        auto shader=std::make_unique<junki_wac::ShaderRenderer>();
+        const HRESULT shaderHr=shader->init(gpu.device.Get());
+        if(SUCCEEDED(shaderHr))gpu.wacShader=std::move(shader);
+        else{gpu.wacRtv.Reset();if(g_whModContextActive.load(std::memory_order_acquire))Wh_Log(L"Wac SM5 unavailable: 0x%08X",static_cast<unsigned>(shaderHr));}
+    }
     ui.dc=gpu.context;gpu.active=true;gpu.detached=false;gpu.monitor=ui.hMon;gpu.regionSerial=0;return S_OK;
+}
+// Optional QA-only numeric marker: the reader creates this small local mapping.
+// No background logging, screen samples, titles or content. Once per 250 ms at
+// most; no mapping is retained by the mod. Readers use the sequence lock.
+struct WacShaderQaRecord {
+    LONG sequence;DWORD version;uint64_t shaderFrames,fallbackFrames,lastTick;DWORD path,reserved;
+};
+static_assert(sizeof(WacShaderQaRecord)==40);
+static void NoteWacShaderPresented(JunkiNotchUiController& ui,bool shader){
+    auto& gpu=ui.clearGpu;gpu.wacShaderPresented=shader;
+    if(shader)++gpu.wacShaderFramesPresented;
+    else if(gpu.active)++gpu.wacFallbackFramesPresented;
+    const ULONGLONG now=GetTickCount64();
+    if(now<gpu.wacQaNextTick)return;
+    gpu.wacQaNextTick=now+250;
+    HANDLE mapping=OpenFileMappingW(FILE_MAP_WRITE,FALSE,L"Local\\JunkiNotch_WacShaderQA_v1");
+    if(!mapping)return;
+    auto* record=static_cast<WacShaderQaRecord*>(MapViewOfFile(mapping,FILE_MAP_WRITE,0,0,sizeof(WacShaderQaRecord)));
+    if(record){
+        InterlockedIncrement(&record->sequence);
+        record->version=1;record->shaderFrames=gpu.wacShaderFramesPresented;
+        record->fallbackFrames=gpu.wacFallbackFramesPresented;record->lastTick=now;
+        record->path=shader?1u:gpu.active?2u:0u;record->reserved=0;
+        MemoryBarrier();InterlockedIncrement(&record->sequence);
+        UnmapViewOfFile(record);
+    }
+    CloseHandle(mapping);
 }
 // Present with compositor queue pacing; a one-frame DO_NOT_WAIT queue discarded
 // real motion updates under load. No per-frame DwmFlush, only lifecycle flushes.
@@ -16886,6 +17424,17 @@ static bool VerifyDxgiExclusion(HWND hwnd){
     DWORD actual{};
     return hwnd&&GetWindowDisplayAffinity(hwnd,&actual)&&actual==WDA_EXCLUDEFROMCAPTURE;
 }
+static bool VerifyClearAffinity(HWND coordinator,HWND visual,DWORD expected){
+    DWORD actual=~DWORD(0);if(!coordinator||!GetWindowDisplayAffinity(coordinator,&actual)||actual!=expected)return false;
+    actual=~DWORD(0);return !visual||(GetWindowDisplayAffinity(visual,&actual)&&actual==expected);
+}
+static bool VerifyClearDxgiExclusion(HWND coordinator,HWND visual){return VerifyDxgiExclusion(coordinator)&&(!visual||VerifyDxgiExclusion(visual));}
+static bool VerifyClearDxgiExclusion(const JunkiNotchUiController& ui){return VerifyClearDxgiExclusion(ui.hwnd,ui.clearGpu.visualHwnd);}
+static bool SetClearAffinity(JunkiNotchUiController& ui,DWORD wanted){
+    if(!ui.hwnd||!SetWindowDisplayAffinity(ui.hwnd,wanted))return false;
+    if(ui.clearGpu.visualHwnd&&!SetWindowDisplayAffinity(ui.clearGpu.visualHwnd,wanted))return false;
+    return VerifyClearAffinity(ui.hwnd,ui.clearGpu.visualHwnd,wanted);
+}
 // A rendered optical frame may contain desktop pixels. Keep exclusion until a
 // fresh non-DXGI layer is presented, or hide the window first if exclusion is lost.
 // An OS-revoked exclusion is unlike ordinary opt-out: never reshow an old GPU buffer.
@@ -16899,10 +17448,11 @@ static void DetachClearGpuOnAffinityLoss(JunkiNotchUiController& ui){
 }
 static void PrepareClearDxgiExit(JunkiNotchUiController& ui){
     if(!ui.clearDxgiFramePresented||!ui.hwnd)return;
-    if(VerifyDxgiExclusion(ui.hwnd)){
+    if(VerifyClearDxgiExclusion(ui)){
         // Even if hidden now, retain exclusion until the old layered bitmap has been replaced.
         ui.clearDxgiReleaseAffinityPending=true;
     }else{
+        HideClearGpuVisual(ui);
         if(IsWindowVisible(ui.hwnd)){
             ShowWindow(ui.hwnd,SW_HIDE);ui.clearDxgiRestoreVisible=true;
             HideInteractiveInputWindow(ui);
@@ -16920,9 +17470,7 @@ static void PrepareClearDxgiExit(JunkiNotchUiController& ui){
 static bool CompleteClearDxgiExitAfterFallback(JunkiNotchUiController& ui){
     if(!ui.clearDxgiReleaseAffinityPending)return true;
     if(!ui.hwnd||ui.backdrop.worker||ui.activeBackdropKind==BackdropProviderKind::DesktopDuplication)return false;
-    DWORD actual=~DWORD(0);
-    if(FAILED(DwmFlush())||!SetWindowDisplayAffinity(ui.hwnd,WDA_NONE)||
-       !GetWindowDisplayAffinity(ui.hwnd,&actual)||actual!=WDA_NONE)return false;
+    if(FAILED(DwmFlush())||!SetClearAffinity(ui,WDA_NONE))return false;
     ui.appliedDisplayAffinity=WDA_NONE;ui.displayAffinityExcluded=false;ui.clearDxgiReleaseAffinityPending=false;ui.streamAffinityVerified=true;return true;
 }
 static void BackOffClearDxgi(JunkiNotchUiController& ui,const wchar_t* reason=L"Capture unavailable",HRESULT error=E_FAIL){
@@ -16935,14 +17483,14 @@ static void BackOffClearDxgi(JunkiNotchUiController& ui,const wchar_t* reason=L"
     ui.displayAffinityExcluded=false;
     // Mark affinity unknown/possibly excluded until restoring it has actually succeeded.
     ui.appliedDisplayAffinity=WDA_EXCLUDEFROMCAPTURE;
-    if(ui.hwnd&&!ui.clearDxgiReleaseAffinityPending&&SetWindowDisplayAffinity(ui.hwnd,WDA_NONE)){
+    if(ui.hwnd&&!ui.clearDxgiReleaseAffinityPending&&SetClearAffinity(ui,WDA_NONE)){
         ui.appliedDisplayAffinity=WDA_NONE;ui.clearDxgiReleaseAffinityPending=false;
     }
 }
 // A transient DDA reset is common immediately after switching DWM affinity.
 // Retry the same verified-excluded window without repeatedly toggling exclusion.
 static void RetryClearDxgi(JunkiNotchUiController& ui,const wchar_t* reason,HRESULT error){
-    if(!VerifyDxgiExclusion(ui.hwnd)||++ui.clearDxgiRestarts>=3){
+    if(!VerifyClearDxgiExclusion(ui)||++ui.clearDxgiRestarts>=3){
         BackOffClearDxgi(ui,reason,error);return;
     }
     ui.clearDxgiFailure=reason;ui.clearDxgiError=error;
@@ -16951,6 +17499,7 @@ static void RetryClearDxgi(JunkiNotchUiController& ui,const wchar_t* reason,HRES
     ui.backdrop.lastRetryMs=GetTickCount64();
 }
 static bool ApplyCapturePolicy(JunkiNotchUiController& ui, const CapturePolicyDecision& dec) {
+    if(ui.hiddenByFullscreen||ui.screenshotHiding||ui.workstationLocked||!IsWindowVisible(ui.hwnd))HideClearGpuVisual(ui);
     if(ui.activeBackdropKind==BackdropProviderKind::DesktopDuplication&&!dec.allowDxgiCapture){
         PrepareClearDxgiExit(ui);PurgeClearDxgiBackdrop(ui);
     }
@@ -16983,9 +17532,9 @@ static bool ApplyCapturePolicy(JunkiNotchUiController& ui, const CapturePolicyDe
     }
     if(dec.allowDxgiCapture){
         // Set AND read back the exact affinity (older Windows may substitute WDA_MONITOR).
-        if(!VerifyDxgiExclusion(ui.hwnd)){
+        if(!VerifyClearDxgiExclusion(ui)){
             if(ui.clearDxgiFramePresented&&ui.displayAffinityExcluded){BackOffClearDxgi(ui,L"Window exclusion lost after sampled presentation",E_ACCESSDENIED);return false;}
-            if(!ui.hwnd||!SetWindowDisplayAffinity(ui.hwnd,WDA_EXCLUDEFROMCAPTURE)||!VerifyDxgiExclusion(ui.hwnd)){
+            if(!SetClearAffinity(ui,WDA_EXCLUDEFROMCAPTURE)){
                 BackOffClearDxgi(ui,L"Window exclusion verification failed",HRESULT_FROM_WIN32(GetLastError()));return false;
             }
         }
@@ -16995,11 +17544,11 @@ static bool ApplyCapturePolicy(JunkiNotchUiController& ui, const CapturePolicyDe
         ui.displayAffinityExcluded=false;
         if(dec.streamCompatibility){
             ui.streamAffinityVerified=false;
-            if(ui.hwnd&&!ui.clearDxgiReleaseAffinityPending){DWORD actual=~DWORD(0);
-                if(!GetWindowDisplayAffinity(ui.hwnd,&actual)||actual!=WDA_NONE){SetWindowDisplayAffinity(ui.hwnd,WDA_NONE);actual=~DWORD(0);}
-                if(GetWindowDisplayAffinity(ui.hwnd,&actual)&&actual==WDA_NONE){ui.appliedDisplayAffinity=WDA_NONE;ui.streamAffinityVerified=true;}
+            if(ui.hwnd&&!ui.clearDxgiReleaseAffinityPending){
+                if(!VerifyClearAffinity(ui.hwnd,ui.clearGpu.visualHwnd,WDA_NONE))SetClearAffinity(ui,WDA_NONE);
+                if(VerifyClearAffinity(ui.hwnd,ui.clearGpu.visualHwnd,WDA_NONE)){ui.appliedDisplayAffinity=WDA_NONE;ui.streamAffinityVerified=true;}
             }
-        }else if(ui.hwnd&&!ui.clearDxgiReleaseAffinityPending&&ui.appliedDisplayAffinity!=dec.desiredAffinity&&SetWindowDisplayAffinity(ui.hwnd,dec.desiredAffinity)){
+        }else if(ui.hwnd&&!ui.clearDxgiReleaseAffinityPending&&ui.appliedDisplayAffinity!=dec.desiredAffinity&&SetClearAffinity(ui,dec.desiredAffinity)){
             ui.appliedDisplayAffinity=dec.desiredAffinity;ui.clearDxgiReleaseAffinityPending=false;
         }
     }
@@ -17489,7 +18038,7 @@ static bool InitClearDxgiGpu(ClearDxgiWorker& worker,ClearDxgiGpu& gpu,const wch
             stage=L"Monitor output rotation";if(desc.Rotation!=DXGI_MODE_ROTATION_IDENTITY){hr=E_NOTIMPL;return false;}
             stage=L"Desktop D3D11 device";D3D_FEATURE_LEVEL fl{};
             hr=D3D11CreateDevice(adapter.Get(),D3D_DRIVER_TYPE_UNKNOWN,nullptr,D3D11_CREATE_DEVICE_BGRA_SUPPORT,nullptr,0,D3D11_SDK_VERSION,gpu.dev.Put(),&fl,gpu.ctx.Put());if(FAILED(hr))return false;
-            if(worker.cancelled.load()||!VerifyDxgiExclusion(worker.hwnd)){stage=L"Window exclusion before initialization";hr=E_ACCESSDENIED;return false;}
+            if(worker.cancelled.load()||!VerifyClearDxgiExclusion(worker.hwnd,worker.visualHwnd)){stage=L"Window exclusion before initialization";hr=E_ACCESSDENIED;return false;}
             stage=L"DXGI output interface";ComPtr<IDXGIOutput1> out;hr=output->QueryInterface(__uuidof(IDXGIOutput1),reinterpret_cast<void**>(out.Put()));if(FAILED(hr)||!out)return false;
             stage=L"Desktop duplication";hr=out->DuplicateOutput(gpu.dev.Get(),gpu.dupl.Put());if(FAILED(hr)||!gpu.dupl)return false;
             gpu.output=desc.DesktopCoordinates;return true;
@@ -17523,7 +18072,7 @@ static DWORD WINAPI ClearDxgiWorkerProc(LPVOID param){
                 if(!req.valid||now-lastPoll<static_cast<ULONGLONG>(delay)){
                     DWORD wait=req.valid?static_cast<DWORD>(delay-(now-lastPoll)):200;WaitForSingleObject(worker->wake,wait);continue;}
                 lastPoll=now;
-                if(!VerifyDxgiExclusion(worker->hwnd)){fail(L"Window exclusion lost on worker",E_ACCESSDENIED);break;}
+                if(!VerifyClearDxgiExclusion(worker->hwnd,worker->visualHwnd)){fail(L"Window exclusion lost on worker",E_ACCESSDENIED);break;}
                 DXGI_OUTDUPL_FRAME_INFO info{};ComPtr<IDXGIResource> resource;
                 hr=gpu.dupl->AcquireNextFrame(0,&info,resource.Put());if(hr==DXGI_ERROR_WAIT_TIMEOUT)continue;
                 if(FAILED(hr)||!resource){if(SUCCEEDED(hr))gpu.dupl->ReleaseFrame();if(hr==DXGI_ERROR_ACCESS_LOST||hr==DXGI_ERROR_INVALID_CALL||++failures>=3){fail(L"Acquire desktop frame",hr);break;}continue;}
@@ -17557,7 +18106,7 @@ static DWORD WINAPI ClearDxgiWorkerProc(LPVOID param){
                     for(int x=0;x<w;++x){const auto px=srcRow[x]|0xFF000000u;dstRow[x]=px;if(((x|y)&7)==0){sum+=(.2126*((px>>16)&255)+.7152*((px>>8)&255)+.0722*(px&255))/255.;++count;}}}
                 gpu.ctx->Unmap(gpu.staging.Get(),0);unmap.ctx=nullptr;packet.luma=count?float(sum/count):.25f;
                 if(!alive())break;
-                if(!VerifyDxgiExclusion(worker->hwnd)){fail(L"Window exclusion lost before publication",E_ACCESSDENIED);break;}
+                if(!VerifyClearDxgiExclusion(worker->hwnd,worker->visualHwnd)){fail(L"Window exclusion lost before publication",E_ACCESSDENIED);break;}
                 const bool same=!requestChanged&&!changed&&EqualRect(&last.roi,&packet.roi)&&last.pixels==packet.pixels;
                 previous=req;if(same)continue;
                 last.clear();last.roi=packet.roi;last.pixels=packet.pixels;
@@ -17569,14 +18118,14 @@ static DWORD WINAPI ClearDxgiWorkerProc(LPVOID param){
     if(SUCCEEDED(com))CoUninitialize();worker.reset();rt.reset();if(module)FreeLibraryAndExitThread(module,0);return 0;
 }
 
-static RECT RequiredClearDxgiRegion(const JunkiNotchUiController& ui,const MaterialGeometry& g,bool includeTarget=true){
+static RECT RequiredClearDxgiRegion(const JunkiNotchUiController& ui,const MaterialGeometry& g,bool includeTarget=true,float actualPadDip=42.f){
     const float width=includeTarget?std::max(ui.spW.t,g.w):g.w;
     const float height=includeTarget?std::max(ui.spH.t,g.h):g.h;
     float targetLeft=g.cx-width*.5f-(includeTarget?16.f:0.f);
     float targetRight=g.cx+width*.5f+(includeTarget?16.f:0.f);
     float targetBot=g.topY+height;
     // Actual display needs at most 40 DIP optical displacement + interpolation; target request retains extra reach.
-    const int pad=static_cast<int>(std::ceil((includeTarget?48.f:42.f)*g.dpiScale));
+    const int pad=static_cast<int>(std::ceil((includeTarget?48.f:actualPadDip)*g.dpiScale));
     RECT need{
         std::clamp(int(std::floor(std::min(g.left-g.earR,targetLeft)*g.dpiScale))-pad,0,ui.canvasPxW),
         std::clamp(int(std::floor(g.topY*g.dpiScale))-pad,0,ui.canvasPxH),
@@ -17592,7 +18141,7 @@ static bool ClearDxgiRegionContains(const RECT& v,const RECT& n){
 }
 static bool ClearDxgiFrameCovers(const JunkiNotchUiController& ui,const MaterialGeometry& g,bool includeTarget=false){
     const auto& bp=ui.backdrop;
-    return bp.worker&&bp.workerEpoch==bp.worker->mailbox.maskEpoch()&&bp.boundMon==ui.hMon&&
+    return bp.worker&&bp.worker->visualHwnd==ui.clearGpu.visualHwnd&&bp.workerEpoch==bp.worker->mailbox.maskEpoch()&&bp.boundMon==ui.hMon&&
         bp.workerSnapX==ui.lastWinX&&bp.workerSnapY==ui.lastWinY&&bp.stageW==ui.canvasPxW&&bp.stageH==ui.canvasPxH&&
         bp.hasFrame&&bp.snapBmp&&ClearDxgiRegionContains(bp.validCanvasPxRc,RequiredClearDxgiRegion(ui,g,includeTarget));
 }
@@ -17626,7 +18175,7 @@ static bool AdoptClearDxgiPacket(JunkiNotchUiController& ui){
     ClearDxgiPacket packet;if(!worker->mailbox.take(packet))return updated;
     updated=RefreshClearDxgiWorkerEpoch(ui)||updated;
     if(!ClearDxgiPacketMatches(packet,worker->generation,worker->mailbox.maskEpoch(),ui.lastWinX,ui.lastWinY,ui.canvasPxW,ui.canvasPxH)||
-       !VerifyDxgiExclusion(ui.hwnd))return updated;
+       !VerifyClearDxgiExclusion(ui))return updated;
     const int w=ui.canvasPxW,h=ui.canvasPxH,pw=packet.roi.right-packet.roi.left;
     if(!bp.snapBmp||bp.snapW!=w||bp.snapH!=h){
         std::vector<uint32_t> blank(size_t(w)*h,0);D2D1_BITMAP_PROPERTIES props=D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED));
@@ -17638,18 +18187,51 @@ static bool AdoptClearDxgiPacket(JunkiNotchUiController& ui){
     if(worker->mailbox.maskEpoch()!=packet.maskEpoch){RefreshClearDxgiWorkerEpoch(ui);return true;}
     bp.bgLuminance=bp.hasFrame?.7f*bp.bgLuminance+.3f*packet.luma:packet.luma;
     bp.hasFrame=true;bp.workerSnapX=packet.originX;bp.workerSnapY=packet.originY;bp.validCanvasPxRc=packet.roi;bp.snapGen=g_backdropSnapGen.fetch_add(1,std::memory_order_acq_rel);
+    // Publication binds both textures to the same sanitized ROI. Recheck the
+    // authoritative mask epoch after upload and before any frame presentation.
+    if(ui.clearGpu.active&&ui.clearGpu.wacShader){
+        const junki_wac::PacketKey shaderKey{packet.generation,packet.maskEpoch,packet.originX,packet.originY,w,h,bp.snapGen};
+        const HRESULT shaderUpload=ui.clearGpu.wacShader->upload(shaderKey,packet.roi,packet.pixels.data(),packet.pixels.size());
+        if(FAILED(shaderUpload))ui.clearGpu.wacShaderPresented=false;
+        if(worker->mailbox.maskEpoch()!=packet.maskEpoch){RefreshClearDxgiWorkerEpoch(ui);return true;}
+        if(!VerifyClearDxgiExclusion(ui)){BackOffClearDxgi(ui,L"Window exclusion lost during shader upload",E_ACCESSDENIED);return true;}
+    }
     bp.activeUntilMs=GetTickCount64()+450;bp.dxgiConsecutiveFailures=0;ui.clearDxgiRestarts=0;ui.clearDxgiFailure=nullptr;ui.clearDxgiError=S_OK;
     ++bp.workerAdopted;++ui.perfCounters.dxgiPixelChanges;ui.renderDirty=true;return true;
+}
+static bool RenderWacClearShader(JunkiNotchUiController& ui,const ModSettings& cfg,const MaterialGeometry& g,
+                                 const MaterialParameters& mp,ID2D1Bitmap* source,uint64_t sourceGen){
+    auto& gpu=ui.clearGpu;auto& bp=ui.backdrop;
+    // Wac's analytic SDF is a symmetric rounded rectangle, not concave
+    // notch ears. Preserve the authentic flush notch path and opacity option.
+    // Never run this pass in Stream, CPU, diagnostic, or another backdrop route.
+    if(!gpu.active||gpu.detached||ui.clearGpuFailed||!gpu.wacShader||!gpu.wacRtv||
+       !cfg.clearGlassRealOptics||cfg.clearGlassStreamCompatibility||cfg.clearGlassRenderer!=ClearGlassRenderer::DiscreteGpu||
+       !cfg.appearanceGlass||!cfg.liveBackdrop||cfg.diagnosticBackdrop||ui.studioSample||ui.hasQuickTheme||
+       ui.workstationLocked||ui.hiddenByFullscreen||ui.screenshotHiding||ui.highContrastActive||
+       !mp.clearGlass()||!mp.transparencyEnabled||mp.materialOpacity<.999f||g.h<12.f||
+       (g.isFlushNotch&&g.earR>.5f)||!source||source!=bp.snapBmp.Get()||sourceGen!=bp.snapGen||
+       ui.activeBackdropKind!=BackdropProviderKind::DesktopDuplication||!ui.displayAffinityExcluded||
+       !ClearDxgiFrameCovers(ui,g)||!VerifyClearDxgiExclusion(ui))return false;
+    const auto worker=bp.worker;if(!worker)return false;
+    // The Wac Snell reach at full refraction needs 48 DIP; legacy D2D uses 42.
+    // Include physical-pixel interpolation and monitor clipping via the existing helper.
+    const RECT required=RequiredClearDxgiRegion(ui,g,false,48.f);
+    if(!ClearDxgiRegionContains(bp.validCanvasPxRc,required))return false;
+    const junki_wac::PacketKey key{worker->generation,bp.workerEpoch,ui.lastWinX,ui.lastWinY,ui.canvasPxW,ui.canvasPxH,bp.snapGen};
+    const junki_wac::RoundedPillPx pill{g.left*g.dpiScale,g.topY*g.dpiScale,g.w*g.dpiScale,g.h*g.dpiScale,g.botR*g.dpiScale,g.dpiScale};
+    const junki_wac::GlassStyle style{!mp.isLight,mp.tintOpacity,mp.specularStrength,mp.refractionStrength,mp.glassMagnification};
+    return gpu.wacShader->render(gpu.wacRtv.Get(),key,required,pill,style);
 }
 static bool UpdateDxgiBackdrop(JunkiNotchUiController& ui,const MaterialGeometry& g,bool pollAllowed,bool& outGotUpdate){
     outGotUpdate=false;auto& bp=ui.backdrop;
     if(ui.studioSample||ui.workstationLocked||ui.hiddenByFullscreen||ui.screenshotHiding||ui.activeBackdropKind!=BackdropProviderKind::DesktopDuplication||!IsWindowVisible(ui.hwnd))return false;
-    if(!ui.displayAffinityExcluded||!VerifyDxgiExclusion(ui.hwnd)){BackOffClearDxgi(ui,L"Window exclusion lost before capture");return false;}
-    if(bp.worker&&(bp.boundMon!=ui.hMon||bp.stageW!=ui.canvasPxW||bp.stageH!=ui.canvasPxH)){PurgeClearDxgiBackdrop(ui);}
+    if(!ui.displayAffinityExcluded||!VerifyClearDxgiExclusion(ui)){BackOffClearDxgi(ui,L"Window exclusion lost before capture");return false;}
+    if(bp.worker&&(bp.boundMon!=ui.hMon||bp.stageW!=ui.canvasPxW||bp.stageH!=ui.canvasPxH||bp.worker->visualHwnd!=ui.clearGpu.visualHwnd)){PurgeClearDxgiBackdrop(ui);}
     if(!bp.worker){
         const auto now=GetTickCount64();if(bp.lastRetryMs&&now-bp.lastRetryMs<500)return false;
         bp.lastRetryMs=now;bp.outRect=ui.monRect;bp.boundMon=ui.hMon;bp.stageW=ui.canvasPxW;bp.stageH=ui.canvasPxH;
-        auto worker=std::make_shared<ClearDxgiWorker>(ui.hwnd,ui.hMon,bp.workerNextGeneration++);worker->wake=CreateEventW(nullptr,FALSE,FALSE,nullptr);
+        auto worker=std::make_shared<ClearDxgiWorker>(ui.hwnd,ui.hMon,bp.workerNextGeneration++,ui.clearGpu.visualHwnd);worker->wake=CreateEventW(nullptr,FALSE,FALSE,nullptr);
         if(!worker->wake){RetryClearDxgi(ui,L"Desktop worker wake event",HRESULT_FROM_WIN32(GetLastError()));return false;}
         auto* holder=new std::shared_ptr<ClearDxgiWorker>(worker);worker->thread=SpawnSafeWorkerThread(ClearDxgiWorkerProc,holder,ui.runtimeState);
         if(!worker->thread){delete holder;RetryClearDxgi(ui,L"Desktop worker start",HRESULT_FROM_WIN32(GetLastError()));return false;}
@@ -18203,6 +18785,7 @@ static void DrawShadowIfEnabled(
     JunkiNotchUiController& ui, ID2D1Geometry* bodyGeo, const MaterialGeometry& g, const MaterialParameters& mp) {
 
     if (!bodyGeo || !ui.matCache.brScratch) return;
+    if(mp.clearGlass()&&ui.activeBackdropKind==BackdropProviderKind::DesktopDuplication)return;
     bool drawShadow = false;
     float intensity = 0.0f;
     if (mp.theme == JunkiNotchTheme::Solid) {
@@ -18700,7 +19283,7 @@ static bool EnsureLiquidBaseBaked(
     if(mp.clearGlass()&&srcSz.width==static_cast<UINT32>(ui.canvasPxW)&&srcSz.height==static_cast<UINT32>(ui.canvasPxH)){
         const D2D1_RECT_F fullPxRc{0.f,0.f,float(ui.canvasPxW),float(ui.canvasPxH)};
         const float x=g.cx*g.dpiScale,y=(g.topY+g.bottom)*.5f*g.dpiScale;
-        bdc->BeginDraw();
+        bdc->BeginDraw();bdc->Clear(D2D1::ColorF(0,0,0,0));
         bdc->SetTransform(D2D1::Matrix3x2F::Scale(mp.glassMagnification,mp.glassMagnification,{x,y}));
         bdc->DrawBitmap(sourceBmp,fullPxRc,1.f,D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
         bdc->SetTransform(D2D1::Matrix3x2F::Identity());
@@ -19070,7 +19653,7 @@ static void RenderLiquidGlassSurface(
     // effects are temporarily unavailable. The layered surface shows through
     // to the desktop until a blurred source returns; never force a 90% fill.
     if(mp.clearGlass()&&!baseOk){
-        auto fallback=mp;if(!(ui.activeBackdropKind==BackdropProviderKind::DesktopDuplication&&ui.backdrop.hasFrame))fallback.tintOpacity=std::max(.38f,mp.tintOpacity);
+        auto fallback=mp;if(ui.activeBackdropKind!=BackdropProviderKind::DesktopDuplication)fallback.tintOpacity=std::max(.38f,mp.tintOpacity);
         FillVerticalGlassVeil(ui.rt.Get(),mc,g,fallback,canvasRc,1.f,1.f,true);
     }else FillVerticalGlassVeil(ui.rt.Get(), mc, g, mp, canvasRc, 1.0f, 1.0f, true);
 
@@ -30114,13 +30697,25 @@ static bool ClearGpuVisualMoving(const JunkiNotchUiController& ui,const Material
         ui.hasPendingBubble!=ui.hasShownBubble||(ui.hasPendingBubble&&!same(ui.pendingBubble,ui.shownBubble))||
         quick!=ui.hasShownQuick||(quick&&!same(ui.flow.quickPanelRc,ui.shownQuick));
 }
+// Inspired by WacIsland 1cd5c82 region_padding/pixel_region: the visual
+// coverage needs a fringe beyond the binary pixel-center input region. Keep input exact.
+static HRGN CreateClearVisualRegion(HRGN exact,int padding=2){
+    if(!exact)return nullptr;HRGN result=CreateRectRgn(0,0,0,0),part=CreateRectRgn(0,0,0,0);
+    if(!result||!part){if(result)DeleteObject(result);if(part)DeleteObject(part);return nullptr;}
+    bool ok=CombineRgn(result,exact,nullptr,RGN_COPY)!=ERROR;
+    padding=std::clamp(padding,0,2);
+    for(int dy=-padding;ok&&dy<=padding;++dy)for(int dx=-padding;ok&&dx<=padding;++dx){
+        if(!dx&&!dy)continue;ok=CombineRgn(part,exact,nullptr,RGN_COPY)!=ERROR&&OffsetRgn(part,dx,dy)!=ERROR&&CombineRgn(result,result,part,RGN_OR)!=ERROR;
+    }
+    DeleteObject(part);if(!ok){DeleteObject(result);return nullptr;}return result;
+}
 static bool GrowClearGpuVisualClip(JunkiNotchUiController& ui,const RECT& need,bool moving){
     auto& gpu=ui.clearGpu;if(!gpu.active)return true;if(gpu.detached||ui.clearGpuFailed)return false;
     if(gpu.clipValid&&!moving&&!gpu.clipExpanded)return true;
     if(gpu.clipValid&&gpu.clipExpanded&&ClearDxgiRegionContains(gpu.visualClip,need))return true;
     RECT envelope=need;if(gpu.clipValid){RECT united{};UnionRect(&united,&gpu.visualClip,&need);envelope=united;}
     HRGN rgn=CreateRectRgn(envelope.left,envelope.top,envelope.right,envelope.bottom);
-    if(!rgn||!SetWindowRgn(ui.hwnd,rgn,FALSE)){if(rgn)DeleteObject(rgn);ui.clearGpuFailed=true;ui.clearGpuError=E_FAIL;ui.surfaceDirty=true;ui.renderDirty=true;return false;}
+    if(!rgn||!gpu.visualHwnd||!SetWindowRgn(gpu.visualHwnd,rgn,FALSE)){if(rgn)DeleteObject(rgn);ui.clearGpuFailed=true;ui.clearGpuError=E_FAIL;ui.surfaceDirty=true;ui.renderDirty=true;return false;}
     gpu.visualClip=envelope;gpu.clipValid=true;gpu.clipExpanded=true;return true;
 }
 static bool SettleClearGpuVisualClip(JunkiNotchUiController& ui){
@@ -30128,10 +30723,15 @@ static bool SettleClearGpuVisualClip(JunkiNotchUiController& ui){
     if(gpu.detached||ui.clearGpuFailed)return false;
     // Called only after a fresh settled Present. One compositor flush per transition,
     // never per animation frame; now the old larger swapchain image cannot be clipped.
+    if(!IsWindowVisible(ui.hwnd))return true;
+    if(ui.clearDxgiFramePresented&&!VerifyClearDxgiExclusion(ui)){BackOffClearDxgi(ui,L"Window exclusion lost at settled presentation",E_ACCESSDENIED);return false;}
     if(FAILED(DwmFlush())){ui.clearGpuFailed=true;ui.clearGpuError=E_FAIL;ui.surfaceDirty=true;ui.renderDirty=true;return false;}
-    HRGN exact=CreateRectRgn(0,0,0,0);RECT bounds{};
-    if(!exact||GetWindowRgn(ui.inputHwnd,exact)==ERROR||GetRgnBox(exact,&bounds)==ERROR||!SetWindowRgn(ui.hwnd,exact,FALSE)){
-        if(exact)DeleteObject(exact);ui.clearGpuFailed=true;ui.clearGpuError=E_FAIL;ui.surfaceDirty=true;ui.renderDirty=true;return false;}
+    HRGN exact=CreateRectRgn(0,0,0,0),clip=nullptr,canvas=nullptr;RECT bounds{};
+    bool okay=exact&&GetWindowRgn(ui.inputHwnd,exact)!=ERROR;
+    if(okay){clip=CreateClearVisualRegion(exact,2);canvas=CreateRectRgn(0,0,ui.canvasPxW,ui.canvasPxH);okay=clip&&canvas&&CombineRgn(clip,clip,canvas,RGN_AND)!=ERROR&&GetRgnBox(clip,&bounds)!=ERROR;}
+    if(exact)DeleteObject(exact);if(canvas)DeleteObject(canvas);
+    if(!okay||!gpu.visualHwnd||!SetWindowRgn(gpu.visualHwnd,clip,FALSE)){
+        if(clip)DeleteObject(clip);ui.clearGpuFailed=true;ui.clearGpuError=E_FAIL;ui.surfaceDirty=true;ui.renderDirty=true;return false;}
     gpu.visualClip=bounds;gpu.regionSerial=ui.inputRgnSerial;gpu.clipValid=true;gpu.clipExpanded=false;return true;
 }
 
@@ -30422,10 +31022,15 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
             morph.begin(static_cast<const uint32_t*>(ui.dibBits),ui.canvasPxW,ui.canvasPxH,
                         ui.lastGeom,slide,cfg.motionStyle==1);
     }
+    // One exact Wac HLSL material pass on the actual composition backbuffer.
+    // D2D continues to draw the original foreground after D3D unbinds the RTV.
+    const bool wacShaderFrame=!usingHostComposition&&activeTheme==JunkiNotchTheme::LiquidGlass&&
+        RenderWacClearShader(ui,cfg,geom,mp,liveSourceBmp,liveSourceGen);
+    if(wacShaderFrame)ui.perfCounters.backdropSource=L"DXGI worker + Wac SM5";
     // Begin frame drawing
     ui.rt->BeginDraw();
     ui.rt->SetTransform(canvasTransform);
-    ui.rt->Clear(D2D1::ColorF(0, 0, 0, 0));
+    if(!wacShaderFrame)ui.rt->Clear(D2D1::ColorF(0, 0, 0, 0));
 
     if (cfg.idleBehavior == IdleBehavior::Autohide && ui.mode == JunkiNotchVisualMode::Compact && geom.h < 12.0f) {
         mc.brScratch->SetColor(mp.isLight ? D2D1::ColorF(0.90f, 0.91f, 0.94f, 0.42f) : D2D1::ColorF(0.06f, 0.06f, 0.07f, 0.45f));
@@ -30465,6 +31070,7 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
             }
             break;
         case JunkiNotchTheme::LiquidGlass: {
+            if(wacShaderFrame)break;
             if (usingHostComposition) {
                 RenderHostCompositionGlassSurface(ui, geom, mp, activeTheme, fullCanvasRc);
                 break;
@@ -33502,15 +34108,17 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
     QueryPerformanceCounter(&presStartQpc);
 
     if(liveSourceBmp&&ui.activeBackdropKind==BackdropProviderKind::DesktopDuplication&&ui.backdrop.worker){
-        if(!VerifyDxgiExclusion(ui.hwnd)){BackOffClearDxgi(ui,L"Window exclusion lost before presentation",E_ACCESSDENIED);return;}
+        if(!VerifyClearDxgiExclusion(ui)){BackOffClearDxgi(ui,L"Window exclusion lost before presentation",E_ACCESSDENIED);return;}
         if(ui.backdrop.worker->mailbox.maskEpoch()!=ui.backdrop.workerEpoch){ui.renderDirty=true;return;}
     }
     // Stage 8: GPU Clear uses composited flip presentation; all other modes retain GDI.
     BOOL ulwOk=FALSE;
     const bool visualMoving=ui.clearGpu.active&&ClearGpuVisualMoving(ui,geom);
     if(ui.clearGpu.active){
-        if(ui.clearGpu.detached||ui.clearGpuFailed||!GrowClearGpuVisualClip(ui,ClearGpuVisualEnvelope(ui,geom),visualMoving)){ui.renderDirty=true;return;}
-        if(liveSourceBmp&&ui.activeBackdropKind==BackdropProviderKind::DesktopDuplication&&!VerifyDxgiExclusion(ui.hwnd)){BackOffClearDxgi(ui,L"Window exclusion lost before GPU presentation",E_ACCESSDENIED);return;}
+        if(ui.clearGpu.detached||ui.clearGpuFailed){ui.renderDirty=true;return;}
+        if(!PositionClearGpuVisualWindow(ui)){ui.clearGpuFailed=true;ui.clearGpuError=E_FAIL;ui.surfaceDirty=true;ui.renderDirty=true;return;}
+        if(!GrowClearGpuVisualClip(ui,ClearGpuVisualEnvelope(ui,geom),visualMoving)){ui.renderDirty=true;return;}
+        if(liveSourceBmp&&ui.activeBackdropKind==BackdropProviderKind::DesktopDuplication&&!VerifyClearDxgiExclusion(ui)){BackOffClearDxgi(ui,L"Window exclusion lost before GPU presentation",E_ACCESSDENIED);return;}
         HRESULT hr=PresentClearGpu(ui);
         if(hr==DXGI_ERROR_WAS_STILL_DRAWING){ui.renderDirty=true;return;}
         if(FAILED(hr)){ui.clearGpuFailed=true;ui.clearGpuError=hr;if(g_whModContextActive.load(std::memory_order_acquire))Wh_Log(L"Clear GPU Present fallback: 0x%08X",static_cast<unsigned>(hr));DestroyRenderSurface(ui);return;}
@@ -33528,7 +34136,9 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
     ui.pageTiming.Mark(8);
     if(ulwOk)prepareDockPage();
     if (!ulwOk) { morph.reset();ui.renderDirty=true; return; }
+    NoteWacShaderPresented(ui,wacShaderFrame); // only after successful Present
     if(ui.clearGpuRestoreVisible&&!ui.hiddenByFullscreen&&!ui.screenshotHiding&&!ui.workstationLocked){ShowWindow(ui.hwnd,SW_SHOWNOACTIVATE);ui.clearGpuRestoreVisible=false;}
+    if(ui.clearGpu.active&&ui.clearGpu.visualHwnd&&IsWindowVisible(ui.hwnd)&&!ui.hiddenByFullscreen&&!ui.screenshotHiding&&!ui.workstationLocked&&!IsWindowVisible(ui.clearGpu.visualHwnd))ShowWindow(ui.clearGpu.visualHwnd,SW_SHOWNOACTIVATE);
     ui.clearDxgiFramePresented=ui.activeBackdropKind==BackdropProviderKind::DesktopDuplication&&dxgiReady&&liveSourceBmp;
     if(!ui.clearDxgiFramePresented&&ui.activeBackdropKind!=BackdropProviderKind::DesktopDuplication){
         if(ui.clearDxgiReleaseAffinityPending)CompleteClearDxgiExitAfterFallback(ui);
@@ -33559,7 +34169,10 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
     ui.hasShownBubble=ui.hasPendingBubble;
     ui.shownBubble=ui.pendingBubble;
     SyncInteractiveWindowRegion(ui, geom);
-    if(ui.clearGpu.active&&!visualMoving)SettleClearGpuVisualClip(ui);
+    if(ui.clearGpu.active){
+        if(!PositionClearGpuVisualWindow(ui)){ui.clearGpuFailed=true;ui.clearGpuError=E_FAIL;ui.surfaceDirty=true;ui.renderDirty=true;}
+        else if(!visualMoving)SettleClearGpuVisualClip(ui);
+    }
 
     LARGE_INTEGER rEndQpc{};
     if(ui.pageTiming.buffer)ui.pageTiming.row.q[11]|=(ui.pageInsetPx<<1) |
@@ -34179,7 +34792,7 @@ static void StartScreenshotWorkflow(JunkiNotchUiController& ui) {
     ui.cameraUserStarted = false;
     EnsureCameraThreadState(false);
     ui.preScreenshotMode = ui.mode;
-    ui.appBurst.clear();ui.screenshotHiding = true;
+    ui.appBurst.clear();ui.screenshotHiding = true;HideClearGpuVisual(ui);
     if(ui.activeBackdropKind==BackdropProviderKind::DesktopDuplication){
         ShowWindow(ui.hwnd,SW_HIDE);SyncCapturePolicyForUi(ui,GetSettingsCopy());
     }
@@ -35000,7 +35613,7 @@ struct View : SettingsUI::SettingsBase {
        status=S(u.clearDxgiFailure)+L" · "+code;
       }else status=tr(L"Preparing / native fallback",L"Đang chuẩn bị / dự phòng kính Windows");
      }
-     if(u.clearGpu.active)status=S(u.clearGpu.adapterName)+L" · "+status;
+     if(u.clearGpu.active)status=S(u.clearGpu.adapterName)+(u.clearGpu.wacShaderPresented?L" · Wac SM5 · ":L" · ")+status;
      else if(u.clearCpuSurface)status=S(L"CPU / software D2D · ")+status;
      row(L"Clear Liquid Glass",status,388);
      // Keep all existing Clear controls in the fixed-height Extra themes menu.
@@ -37773,6 +38386,14 @@ static LONGLONG AnimationWait100ns(DWORD hz, LONGLONG frequency, LONGLONG origin
     return static_cast<LONGLONG>(std::max(10000., std::min(wait, period)) + .5);
 }
 
+static LONGLONG ClearGpuAnimationWait100ns(DWORD hz,LONGLONG frequency,LONGLONG origin,LONGLONG now){
+    const double period=1.0e7/(hz>1?hz:60);double wait=period;
+    if(frequency>0&&origin>0&&now>=origin){const double elapsed=(now-origin)*1.0e7/frequency;
+        wait=(std::floor(elapsed/period)+1.)*period-elapsed;
+        // No catch-up bursts: if the next slot is too close, take the following compositor slot.
+        if(wait<10000.)wait+=period;}
+    return static_cast<LONGLONG>(std::max(10000.,wait)+.5);
+}
 static bool ArmFrameTimer(JunkiNotchUiController& ui, int cadenceMode) {
     if (!ui.frameTimer) return false;
     ui.animTimerHighFps = cadenceMode >= 2;
@@ -37782,8 +38403,8 @@ static bool ArmFrameTimer(JunkiNotchUiController& ui, int cadenceMode) {
         if (!ui.animationOriginQpc) ui.animationOriginQpc = start;
         LARGE_INTEGER now{};
         QueryPerformanceCounter(&now);
-        due.QuadPart = -AnimationWait100ns(ui.monitorHz, ui.qpcFreq.QuadPart,
-                                          ui.animationOriginQpc, start, now.QuadPart);
+        due.QuadPart=ui.clearGpu.active?-ClearGpuAnimationWait100ns(ui.monitorHz,ui.qpcFreq.QuadPart,ui.animationOriginQpc,now.QuadPart):
+            -AnimationWait100ns(ui.monitorHz,ui.qpcFreq.QuadPart,ui.animationOriginQpc,start,now.QuadPart);
     } else {
         ui.animationOriginQpc = 0;
         int interval=cadenceMode==1?33:200;
@@ -37983,6 +38604,7 @@ static void StepAllAnimations(JunkiNotchUiController& ui, bool forceRender = fal
         if (full != ui.hiddenByFullscreen) {
             ui.hiddenByFullscreen = full;
             if (full) {
+                HideClearGpuVisual(ui);
                 if(ui.activeBackdropKind==BackdropProviderKind::DesktopDuplication){
                     ShowWindow(ui.hwnd,SW_HIDE);SyncCapturePolicyForUi(ui,cfg);
                 }
@@ -38112,7 +38734,7 @@ static void StepAllAnimations(JunkiNotchUiController& ui, bool forceRender = fal
                                 static_cast<double>(ui.qpcFreq.QuadPart));
     }
     ui.lastFrameQpc = nowQpc;
-    dt = ClampVal(dt, 0.001f, 0.033f);
+    dt = ClampVal(dt,0.001f,ui.clearGpu.active?0.05f:0.033f);
     // Time spent asleep precedes the new target. Do not integrate it as
     // though the new request had arrived at the previous idle tick.
     if(retargeted && !ui.animTimerHighFps)
@@ -38563,10 +39185,12 @@ static void StepAllAnimations(JunkiNotchUiController& ui, bool forceRender = fal
                 wCopyUs = static_cast<double>(ws.copyUsSum.load(std::memory_order_relaxed)) / static_cast<double>(cSamp);
             }
         }
-        Wh_Log(L"RenderStats theme=%s prov=%d P50=%.2fms P95=%.2fms P99=%.2fms frames=%llu pres=%llu src=%s coldD2d=%.2fms coldWnd=%.2fms coldD3d=%.2fms coldDupl=%.2fms coldEff=%.2fms coldOpt=%.2fms coldVis=%.2fms coldCmp=%.2fms capUs=%.1f rdUs=%.1f effUs=%.1f cmpUs=%.1f prsUs=%.1f acHit=%llu/%llu lqHit=%llu/%llu polls=%llu pxChg=%llu wgcArr=%llu wgcPub=%llu wgcSkip=%llu wgcDrop=%llu wgcCopyUs=%.1f wgcAdpUs=%.1f",
+        Wh_Log(L"RenderStats theme=%s prov=%d P50=%.2fms P95=%.2fms P99=%.2fms frames=%llu pres=%llu wac=%llu wacFallback=%llu src=%s coldD2d=%.2fms coldWnd=%.2fms coldD3d=%.2fms coldDupl=%.2fms coldEff=%.2fms coldOpt=%.2fms coldVis=%.2fms coldCmp=%.2fms capUs=%.1f rdUs=%.1f effUs=%.1f cmpUs=%.1f prsUs=%.1f acHit=%llu/%llu lqHit=%llu/%llu polls=%llu pxChg=%llu wgcArr=%llu wgcPub=%llu wgcSkip=%llu wgcDrop=%llu wgcCopyUs=%.1f wgcAdpUs=%.1f",
                ThemeShortLabel(activeTheme), static_cast<int>(capDec.provider), p50, p95, p99,
                static_cast<unsigned long long>(ui.statFramesRendered),
                static_cast<unsigned long long>(ui.statFramesPresented),
+               static_cast<unsigned long long>(ui.clearGpu.wacShaderFramesPresented),
+               static_cast<unsigned long long>(ui.clearGpu.wacFallbackFramesPresented),
                ui.perfCounters.backdropSource,
                ui.perfCounters.coldInitD2dMs, ui.perfCounters.coldCreateWndMs,
                ui.perfCounters.coldD3dCreateMs, ui.perfCounters.coldDuplMs, ui.perfCounters.coldEffectsMs,
@@ -39974,7 +40598,7 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
                 if(ui->ws.target==3)LeaveKeyboardMode(*ui,true);
                 if (ui->keyboardModeActive) LeaveKeyboardMode(*ui, false);
                 ForgetTodayPreviews(*ui);
-                ui->morph.reset();ui->appBurst.clear();ui->workstationLocked = true;
+                ui->morph.reset();ui->appBurst.clear();ui->workstationLocked = true;HideClearGpuVisual(*ui);
                 g_osdManager.Clear();
                 ui->noticeSwap.clear();
                 if(ui->activeOsd.appAlert()){ui->activeOsd={};ui->noticeBitmap.Reset();ui->noticePixels.reset();}

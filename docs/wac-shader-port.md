@@ -1,0 +1,77 @@
+# WacIsland Liquid Glass source port (Pro.227)
+
+## Provenance and licensing
+
+This opt-in discrete-GPU Clear Glass shader uses WacIsland's original
+`src/gfx/liquid_glass.hlsl` from commit
+`1cd5c82884da6d2767780f366e689278ed96d1d3`.
+Source: https://github.com/GEORGEWWWU/Wacisland/blob/1cd5c82884da6d2767780f366e689278ed96d1d3/src/gfx/liquid_glass.hlsl
+
+The exact shader file SHA-256 is
+`9F163A5AEC0B1FBF801931F59B52AD918446F63B760352F56822BF8EE47A4425`.
+The shader includes upstream liquid-rust 0.2.6 attribution, and the source
+includes the complete WacIsland MIT notice (Ryenryen, 2026) and liquid-rust
+0.2.6 MIT notice (al1h3n, 2026, selected from MIT OR Apache-2.0).
+Liquid-rust's exact version notice was retrieved from the official crates.io
+artifact: https://static.crates.io/crates/liquid-rust/liquid-rust-0.2.6.crate
+
+## Integration
+
+One D3D11 SM5 pass writes analytic rounded-rectangle signed-distance-field
+coverage, Snell refraction, chromatic dispersion, specular highlights and
+rim lighting into the composition swap-chain backbuffer on the existing
+explicit non-UMA GPU. Direct2D then draws the original JunkiNotch content
+on that same backbuffer without clearing or drawing the older multipass
+material on success. The exact original HLSL is embedded unmodified.
+
+The source is a cropped sanitized BGRA packet already accepted by the existing
+capture worker; no added capture path. Publication, generation, mask epoch,
+origin and dimensions must match the latest verified packet. Required current
+ROI has 48 DIP Wac reach. Both coordinator and visual HWND must remain exactly
+capture-excluded at adoption, render and presentation. CPU/Stream/no-opt-in,
+diagnostic, missing or stale source, incompatible shape or non-default overall
+opacity retain the existing fallback/legacy path. Existing native hit geometry
+is unchanged. No pixel data is published by the optional QA mapping.
+
+The user's saved Floating Pill is symmetric, so this exact shader geometry
+applies. Concave flush notch ears use the existing D2D material instead of
+changing the user's silhouette. The original shader's no-backdrop branch is
+intentionally not used: Pro.226's native/transparent fallback remains the
+safe stable-tint path when current sanitized ROI is not available.
+
+Constant mapping derives from WacIsland's liquid_glass.rs: 26 DIP bevel depth
+bounded by half dimensions, refraction strength ×1.45, dispersion ×0.28,
+specular and vertical rim strengths ×0.20 and ×0.22, settings magnification
+and tint. JunkiNotch's existing auto-contrast can increase tint for readability.
+Shader uses SDR BGRA packets already provided by JunkiNotch's worker; it does
+not add WacIsland HDR capture or its whole renderer architecture. Material
+opacity other than 100% stays legacy.
+
+Both the legacy D2D bitmap and shader ROI texture are uploaded by the adopter
+to preserve fallback compatibility; this is not zero-copy and does not remove
+the cross-adapter display capture transfer. No blanket smoothness or FPS claim.
+
+## Verification
+
+The independent shader prototype in junki-wac-shader-prototype compiled as
+an optimized Windows x64 fixture with -Wall -Wextra -Werror, ran on the actual
+NVIDIA GTX 1650 Max-Q (4,129,292,288 bytes dedicated VRAM, non-UMA), and passed
+31/31 synthetic checks. Exact shader readback had 450 antialiased partial-alpha
+pixels, 0 premultiplication violations, 0 outside alpha. Zero-optics crop center
+matched source, the refracted edge changed while deep center stayed unchanged;
+same-device D2D overlay preserved nearby glass. Stale packet metadata and
+invalid byte counts rejected. No desktop imagery was captured.
+
+The new integrated fixture in tests/wac_integrated_fixture.cpp runs the actual
+GPU allocator, synthetic mailbox adoption and integrated renderer for compact
+and expanded Floating Pill, captures only its artificial swapchain, and tests
+mask/purge/stream/CPU/shape/opacity/publication rejection plus numeric QA probe.
+Its benchmark opt-in runs five alternating pairs of 24 varied geometry frames
+for legacy D2D versus Wac HLSL on the same discrete device, measuring material
+plus same D2D foreground through actual GPU query completion. Adoption excluded
+and identical, no live FPS inference. The combined regression suite passed all seven sections, including 20 shader integration checks. The optional optimized benchmark has not been run.
+
+For real local path proof, Read-WacShaderQA.ps1 creates the short-lived named
+mapping and reports only numeric successful-presentation counters/path/time.
+Path 1 means Wac SM5; 2 means discrete GPU legacy fallback; 0 means other
+renderer. The settings status shows Wac SM5 only after a successful frame. On the local test machine, 18 seconds of live numeric readings confirmed 947 additional successful shader presentations and 65 additional fallback presentations. The test did not measure displayed frame rate or visual smoothness.

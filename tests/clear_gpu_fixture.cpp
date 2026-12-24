@@ -35,9 +35,9 @@ static bool RunClearGpuBackendBenchmark(JunkiNotchUiController& u,ModSettings& c
             ++u.inputRgnSerial; const RECT visualNeed{0,0,w,std::min(h,200)}; if(!GrowClearGpuVisualClip(u,visualNeed,true))return false;
         }
         SetWindowPos(u.hwnd,nullptr,0,0,w,h,SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);
-        if(!SetWindowDisplayAffinity(u.hwnd,WDA_EXCLUDEFROMCAPTURE)||!VerifyDxgiExclusion(u.hwnd))return false;
+        if(!SetClearAffinity(u,WDA_EXCLUDEFROMCAPTURE)||!VerifyClearDxgiExclusion(u))return false;
         u.appliedDisplayAffinity=WDA_EXCLUDEFROMCAPTURE;u.displayAffinityExcluded=true;
-        ShowWindow(u.hwnd,SW_SHOWNOACTIVATE);
+        ShowWindow(u.hwnd,SW_SHOWNOACTIVATE);if(gpu)ShowWindow(u.clearGpu.visualHwnd,SW_SHOWNOACTIVATE);
         ComPtr<ID2D1Bitmap> textures[2];
         const auto props=D2D1::BitmapProperties(D2D1::PixelFormat(
             DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED));
@@ -74,7 +74,7 @@ static bool RunClearGpuBackendBenchmark(JunkiNotchUiController& u,ModSettings& c
             const auto submitted=Clock::now();
             if(FAILED(DwmFlush()))return false;
             const auto finished=Clock::now();
-            if(!VerifyDxgiExclusion(u.hwnd))return false;
+            if(!VerifyClearDxgiExclusion(u))return false;
             if(measured){draw.push_back(elapsed(start,drew));submit.push_back(elapsed(drew,submitted));
                 completion.push_back(elapsed(submitted,finished));total.push_back(elapsed(start,finished));++accepted;}
             return true;
@@ -89,8 +89,6 @@ static bool RunClearGpuBackendBenchmark(JunkiNotchUiController& u,ModSettings& c
     return okay;
 }
 int main(){
-    SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-    winrt::init_apartment(winrt::apartment_type::single_threaded);
     int failures=0;
     auto check=[&](bool result,const char* label){
         printf("%s %s\n",result?"PASS":"FAIL",label);
@@ -154,19 +152,28 @@ int main(){
     check(!WantsClearGpuPresenter(u,c),"missing input sibling retains GDI");
     u.inputHwnd=input;
 
-    SetLayeredWindowAttributes(u.hwnd,0,0,LWA_ALPHA);
+    check(BlankClearGpuCoordinator(u),"coordinator starts with ordinary transparent layered DIB (no LWA mode)");
     ShowWindow(u.hwnd,SW_SHOWNOACTIVATE);
     const bool initialAffinity=SetWindowDisplayAffinity(u.hwnd,WDA_EXCLUDEFROMCAPTURE)&&VerifyDxgiExclusion(u.hwnd);
     check(initialAffinity,"synthetic layered window exact exclusion");
     if(!initialAffinity){cleanup();return 1;}
     const auto baseStyle=GetWindowLongPtrW(u.hwnd,GWL_EXSTYLE);
-    check(SetClearGpuWindowStyle(u.hwnd,true),"GPU window style setter succeeds");
-    const auto gpuStyle=GetWindowLongPtrW(u.hwnd,GWL_EXSTYLE);
-    check(!(gpuStyle&WS_EX_LAYERED)&&((gpuStyle^baseStyle)&~WS_EX_LAYERED)==0,
+    // Exercise legacy style setter on separate disposable HWND. Do not perturb the
+    // production coordinator: it must remain layered for the entire GPU lifecycle.
+    const HWND styleTest=CreateWindowExW(static_cast<DWORD>(styles),wc.lpszClassName,L"",WS_POPUP,
+                                       -30000,-30000,160,54,nullptr,nullptr,inst,nullptr);
+    const LONG_PTR styleBase=GetWindowLongPtrW(styleTest,GWL_EXSTYLE);
+    check(styleTest&&SetClearGpuWindowStyle(styleTest,true),"GPU window style setter succeeds");
+    const auto gpuStyle=GetWindowLongPtrW(styleTest,GWL_EXSTYLE);
+    check(!(gpuStyle&WS_EX_LAYERED)&&((gpuStyle^styleBase)&~WS_EX_LAYERED)==0,
           "GPU style changes only layered bit");
-    check(SetWindowDisplayAffinity(u.hwnd,WDA_EXCLUDEFROMCAPTURE)&&VerifyDxgiExclusion(u.hwnd),"composition style supports exact exclusion");
-    check(SetClearGpuWindowStyle(u.hwnd,false),"GDI style setter succeeds");
-    check(GetWindowLongPtrW(u.hwnd,GWL_EXSTYLE)==baseStyle,"GDI style restored exactly");
+    check(styleTest&&SetWindowDisplayAffinity(styleTest,WDA_EXCLUDEFROMCAPTURE)&&VerifyDxgiExclusion(styleTest),
+          "composition style supports exact exclusion");
+    check(styleTest&&SetClearGpuWindowStyle(styleTest,false),"GDI style setter succeeds");
+    check(styleTest&&GetWindowLongPtrW(styleTest,GWL_EXSTYLE)==styleBase,"GDI style restored exactly");
+    if(styleTest){SetWindowDisplayAffinity(styleTest,WDA_NONE);DestroyWindow(styleTest);}
+    check(GetWindowLongPtrW(u.hwnd,GWL_EXSTYLE)==baseStyle&&VerifyDxgiExclusion(u.hwnd),
+          "style probe leaves real coordinator layered and excluded");
     check(GetWindowLongPtrW(u.inputHwnd,GWL_EXSTYLE)==inputStyles,"independent input sibling styles never changed");
 
     // Switch through the production surface allocator, which resets all target-dependent resources.
@@ -175,23 +182,29 @@ int main(){
     c.lyricsCompactEnabled=false;c.islandScale=100;
     u.surfaceDirty=true;
     const bool switched=EnsureRenderSurface(u,c)&&u.clearGpu.active;
+    printf("GPU_ALLOC active=%d failed=%d hr=0x%08X cpu=%d coordinatorStyle=0x%llX visual=%p\n",int(u.clearGpu.active),int(u.clearGpuFailed),static_cast<unsigned>(u.clearGpuError),int(u.clearCpuSurface),static_cast<unsigned long long>(GetWindowLongPtrW(u.hwnd,GWL_EXSTYLE)),static_cast<void*>(u.clearGpu.visualHwnd));
     check(switched&&u.clearGpu.styleApplied&&u.clearGpu.swap&&u.clearGpu.context&&u.rt&&
           !u.gdiRt&&!u.memDC&&!u.dibBits,
           "production allocator chooses real GPU surface with no GDI/DIB target");
     if(switched){
-        check(VerifyDxgiExclusion(u.hwnd),"GPU allocation preserves exact exclusion");
+        check(VerifyClearDxgiExclusion(u),"GPU allocation preserves exact exclusion on both windows");
+        const HWND firstVisual=u.clearGpu.visualHwnd;
+        const LONG_PTR visualStyle=GetWindowLongPtrW(firstVisual,GWL_EXSTYLE);
+        check(firstVisual&&firstVisual!=u.hwnd&&firstVisual!=u.inputHwnd&&IsWindow(firstVisual)&&
+              (visualStyle&WS_EX_NOREDIRECTIONBITMAP)&&!(visualStyle&WS_EX_LAYERED)&&GetWindowLongPtrW(u.hwnd,GWL_EXSTYLE)==baseStyle,
+              "GPU uses distinct creation-time nonredirected visual; coordinator stays layered");
         HRGN inputRegion=CreateRectRgn(0,0,u.canvasPxW,180);
         if(!SetWindowRgn(u.inputHwnd,inputRegion,FALSE))DeleteObject(inputRegion);
         ++u.inputRgnSerial;
         const RECT syntheticNeed{0,0,u.canvasPxW,180};
         check(GrowClearGpuVisualClip(u,syntheticNeed,true),"GPU visual envelope grows before synthetic present");
         HRGN actual=CreateRectRgn(0,0,0,0),expect=CreateRectRgn(0,0,0,0);
-        const bool regionsMatch=GetWindowRgn(u.hwnd,actual)!=ERROR&&GetWindowRgn(u.inputHwnd,expect)!=ERROR&&
+        const bool regionsMatch=GetWindowRgn(u.clearGpu.visualHwnd,actual)!=ERROR&&GetWindowRgn(u.inputHwnd,expect)!=ERROR&&
                                 EqualRgn(actual,expect)!=FALSE&&u.clearGpu.clipExpanded;
         check(regionsMatch&&!u.clearGpuFailed,"initial synthetic visual envelope covers independent input region");
         DeleteObject(actual);DeleteObject(expect);
         SetWindowPos(u.hwnd,nullptr,0,0,u.canvasPxW,u.canvasPxH,SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);
-        ShowWindow(u.hwnd,SW_SHOWNOACTIVATE);
+        ShowWindow(u.hwnd,SW_SHOWNOACTIVATE);ShowWindow(u.clearGpu.visualHwnd,SW_SHOWNOACTIVATE);
         u.activeBackdropKind=BackdropProviderKind::DesktopDuplication;
         u.matCache.optScaleDiv=1;
         const int w=u.canvasPxW,h=u.canvasPxH;
@@ -220,7 +233,7 @@ int main(){
                 if(hr==DXGI_ERROR_WAS_STILL_DRAWING){++busy;DwmFlush();hr=PresentClearGpu(u);}
                 presented&=SUCCEEDED(hr);
                 accepted+=SUCCEEDED(hr);
-                excluded&=VerifyDxgiExclusion(u.hwnd);
+                excluded&=VerifyClearDxgiExclusion(u);
                 presented&=SUCCEEDED(DwmFlush());
             }
         }
@@ -228,13 +241,13 @@ int main(){
         check(rendered,"actual Clear optical renderer succeeds on GPU target");
         check(presented&&accepted==15,"15 actual GPU presents with DWM completion succeed");
         check(SettleClearGpuVisualClip(u)&&!u.clearGpu.clipExpanded&&u.clearGpu.regionSerial==u.inputRgnSerial,"GPU settles visual clipping only after presentation");
-        check(excluded&&VerifyDxgiExclusion(u.hwnd),"GPU presentations never lose exact exclusion");
+        check(excluded&&VerifyClearDxgiExclusion(u),"GPU presentations never lose exact exclusion");
         src.Reset();
         c.clearGlassRealOptics=false;u.surfaceDirty=true;
         check(EnsureRenderSurface(u,c)&&u.gdiRt&&u.memDC&&u.dibBits&&!u.clearGpu.active,
               "turning off real optics restores the GDI renderer through production allocator");
-        check(GetWindowLongPtrW(u.hwnd,GWL_EXSTYLE)==baseStyle,
-              "GPU teardown restores original layered window style");
+        check(GetWindowLongPtrW(u.hwnd,GWL_EXSTYLE)==baseStyle&&!u.clearGpu.visualHwnd&&!IsWindow(firstVisual),
+              "GPU teardown destroys dedicated visual and preserves coordinator style");
         check(VerifyDxgiExclusion(u.hwnd),"teardown preserves exclusion until fallback frame/affinity handoff");
         check(GetWindowLongPtrW(u.inputHwnd,GWL_EXSTYLE)==inputStyles,
               "production GPU lifecycle leaves input sibling styles unchanged");
@@ -242,30 +255,31 @@ int main(){
         // Exercise the actual affinity-loss path on a second synthetic GPU layer.
         c.clearGlassRealOptics=true;u.clearGpuFailed=false;u.surfaceDirty=true;
         const bool reentered=EnsureRenderSurface(u,c)&&u.clearGpu.active;
-        check(reentered&&VerifyDxgiExclusion(u.hwnd),"GPU can re-enter after ordinary GDI fallback");
+        check(reentered&&VerifyClearDxgiExclusion(u),"GPU can re-enter after ordinary GDI fallback");
         if(reentered){
             HRGN inputRegion2=CreateRectRgn(0,0,u.canvasPxW,std::min(u.canvasPxH,180));
             if(!SetWindowRgn(u.inputHwnd,inputRegion2,FALSE))DeleteObject(inputRegion2);
             ++u.inputRgnSerial;const RECT detachNeed{0,0,u.canvasPxW,std::min(u.canvasPxH,180)};check(GrowClearGpuVisualClip(u,detachNeed,true),"GPU re-entry has bounded synthetic envelope");
-            ShowWindow(u.hwnd,SW_SHOWNOACTIVATE);ShowWindow(u.inputHwnd,SW_SHOWNOACTIVATE);u.inputVisible=true;
+            ShowWindow(u.hwnd,SW_SHOWNOACTIVATE);ShowWindow(u.clearGpu.visualHwnd,SW_SHOWNOACTIVATE);ShowWindow(u.inputHwnd,SW_SHOWNOACTIVATE);u.inputVisible=true;
             u.rt->BeginDraw();u.rt->Clear(D2D1::ColorF(.15f,.25f,.45f,.8f));const auto drawHr=u.rt->EndDraw();
             auto hr=PresentClearGpu(u);if(hr==DXGI_ERROR_WAS_STILL_DRAWING){DwmFlush();hr=PresentClearGpu(u);}
             check(SUCCEEDED(drawHr)&&SUCCEEDED(hr)&&SUCCEEDED(DwmFlush())&&
-                  IsWindowVisible(u.hwnd)&&IsWindowVisible(u.inputHwnd),
+                  IsWindowVisible(u.hwnd)&&IsWindowVisible(u.clearGpu.visualHwnd)&&IsWindowVisible(u.inputHwnd),
                   "synthetic GPU layer and input sibling are visible before affinity loss");
             u.clearDxgiFramePresented=true;
-            check(SetWindowDisplayAffinity(u.hwnd,WDA_NONE)&&!VerifyDxgiExclusion(u.hwnd),
-                  "simulate explicit loss of exclusion on fixture window");
+            check(SetWindowDisplayAffinity(u.clearGpu.visualHwnd,WDA_NONE)&&VerifyDxgiExclusion(u.hwnd)&&!VerifyClearDxgiExclusion(u),
+                  "simulate loss of only visual exclusion while coordinator remains excluded");
+            const HWND detachedVisual=u.clearGpu.visualHwnd;
             PrepareClearDxgiExit(u);
-            check(!IsWindowVisible(u.hwnd)&&!IsWindowVisible(u.inputHwnd),
+            check(!IsWindowVisible(u.hwnd)&&!IsWindowVisible(u.clearGpu.visualHwnd)&&!IsWindowVisible(u.inputHwnd),
                   "lost-affinity path immediately hides both synthetic windows");
             check(u.clearGpu.detached&&u.clearGpuFailed&&u.surfaceDirty&&
                   PresentClearGpu(u)==E_UNEXPECTED,
                   "lost-affinity path detaches GPU and rejects all subsequent present");
             check(EnsureRenderSurface(u,c)&&u.gdiRt&&u.memDC&&u.dibBits&&!u.clearGpu.active&&
-                  GetWindowLongPtrW(u.hwnd,GWL_EXSTYLE)==baseStyle,
+                  GetWindowLongPtrW(u.hwnd,GWL_EXSTYLE)==baseStyle&&!u.clearGpu.visualHwnd&&!IsWindow(detachedVisual),
                   "lost-affinity fallback restores layered GDI surface");
-            check(!IsWindowVisible(u.hwnd)&&!IsWindowVisible(u.inputHwnd),
+            check(!IsWindowVisible(u.hwnd)&&!IsWindowVisible(u.clearGpu.visualHwnd)&&!IsWindowVisible(u.inputHwnd),
                   "old detached content cannot reappear before a fresh fallback frame");
         }
     }

@@ -37,5 +37,18 @@ int main() {
     test(!fail,"120 changing optical geometries preserve maps and displacement");
     u.activeBackdropKind=BackdropProviderKind::None;
     test(UpdateLiquidOpticalMaps(u,g,mp,bevel,disp)&&u.matCache.dispPixels.size()==fullCount,"other/native path restores configured full-resolution map");
+    // A late frame must wait for a future refresh phase, not schedule a catch-up burst.
+    for (DWORD hz : {60u,75u,120u,144u}) {
+        const LONGLONG qpc=10000000, origin=10000000;
+        const double period=10000000.0/double(hz);
+        bool valid=true;
+        for (int i=0;i<400;++i) {
+            const LONGLONG now=origin+LONGLONG(std::llround(double(i)*period+0.83*period));
+            const LONGLONG due=ClearGpuAnimationWait100ns(hz,qpc,origin,now);
+            const double target=double(now-origin+due)/period;
+            valid=valid&&due>=10000&&due<=period+10001&&std::abs(target-std::round(target))<0.00005;
+        }
+        test(valid,"Clear late-frame scheduler aligns to future refresh without catch-up");
+    }
     return fail?1:0;
 }

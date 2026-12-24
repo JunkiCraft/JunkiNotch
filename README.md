@@ -97,4 +97,4 @@ Keep the directory in place after registration. Open **JunkiNotch Notifications*
 - **No Windows notifications:** verify the Bridge is connected and Windows has granted notification access. Local reminders work without the Bridge.
 - **Shortcut unavailable:** review **General > Keyboard shortcuts**. Smart OCR defaults to **Ctrl + Alt + T** when available; check the actual binding in Shelf.
 
-The mod declares the MIT license in its source metadata. Provider content and external services have their own terms. Weather data: [Open-Meteo](https://open-meteo.com/) (CC BY 4.0) and GeoNames.
+The mod declares the MIT license in its source metadata. Clear Liquid Glass includes the original [WacIsland Liquid Glass shader](docs/wac-shader-port.md) for supported rounded Pill shapes on discrete GPUs. Its WacIsland and liquid-rust MIT notices are in [docs/licenses](docs/licenses) and the standalone mod source. Provider content and external services have their own terms. Weather data: [Open-Meteo](https://open-meteo.com/) (CC BY 4.0) and GeoNames.

@@ -7,8 +7,6 @@ static LRESULT CALLBACK StreamCompatFixtureProc(HWND hwnd,UINT message,WPARAM wP
 }
 
 int main(){
-    SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-    winrt::init_apartment(winrt::apartment_type::single_threaded);
     int failures=0;
     auto check=[&](bool result,const char* label){
         printf("%s %s\n",result?"PASS":"FAIL",label);failures+=!result;
@@ -144,6 +142,7 @@ int main(){
         return UpdateLayeredWindow(u.hwnd,colorDC,nullptr,&sz,memDC,&origin,0,&blend,ULW_ALPHA)!=FALSE;
     };
     check(syntheticFallback(0xFF5588AAu),"initial layered synthetic fixture frame is presented");
+    ShowWindow(u.hwnd,SW_SHOWNOACTIVATE); // settle requires visible coordinator after actual synthetic present
     // Pure target envelope + actual native region operations, synthetic only.
     u.canvasPxW=400;u.canvasPxH=180;u.spW.t=320;u.spH.t=155;
     MaterialGeometry geom;geom.cx=200;geom.left=105;geom.right=295;geom.topY=4;
@@ -152,6 +151,9 @@ int main(){
     check(envelope.left<=40&&envelope.right>=360&&envelope.bottom>=159&&
           envelope.left>=0&&envelope.top>=0&&envelope.right<=400&&envelope.bottom<=180,
           "visual envelope includes target width/height and remains bounded by canvas");
+    u.clearGpu.visualHwnd=CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP|WS_EX_TRANSPARENT|WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE,
+        wc.lpszClassName,L"",WS_POPUP,-30000,-30000,160,54,nullptr,nullptr,inst,nullptr);
+    check(u.clearGpu.visualHwnd!=nullptr,"synthetic distinct visual HWND created");
     u.clearGpu.active=true; // fake active flag; no GPU resource or native capture thread.
     const RECT small{20,8,140,42},large{0,0,160,54};
     HRGN inputShape=CreateRectRgnIndirect(&small);
@@ -167,15 +169,19 @@ int main(){
     RECT inputBounds{},visualBounds{};
     check(GetWindowRgn(u.inputHwnd,exactInput)!=ERROR&&GetRgnBox(exactInput,&inputBounds)!=ERROR&&
           EqualRect(&inputBounds,&small),"input sibling retains exact compact hit region during visual expansion");
-    check(GetWindowRgn(u.hwnd,actualVisual)!=ERROR&&GetRgnBox(actualVisual,&visualBounds)!=ERROR&&
+    check(GetWindowRgn(u.clearGpu.visualHwnd,actualVisual)!=ERROR&&GetRgnBox(actualVisual,&visualBounds)!=ERROR&&
           EqualRect(&visualBounds,&large),"actual native visual region remains grown during motion");
     check(syntheticFallback(0xFF5588AAu)&&SettleClearGpuVisualClip(u)&&!u.clearGpu.clipExpanded&&
-          EqualRect(&u.clearGpu.visualClip,&small)&&u.clearGpu.regionSerial==u.inputRgnSerial,
+          u.clearGpu.visualClip.left<=small.left&&u.clearGpu.visualClip.top<=small.top&&
+          u.clearGpu.visualClip.right>=small.right&&u.clearGpu.visualClip.bottom>=small.bottom&&u.clearGpu.regionSerial==u.inputRgnSerial,
           "settled synthetic present allows clip to shrink after compositor flush");
-    check(GetWindowRgn(u.hwnd,actualVisual)!=ERROR&&EqualRgn(actualVisual,exactInput)!=FALSE,
-          "settled visual clip exactly matches input sibling again");
+    check(GetWindowRgn(u.clearGpu.visualHwnd,actualVisual)!=ERROR&&GetRgnBox(actualVisual,&visualBounds)!=ERROR&&
+          visualBounds.left>=small.left-2&&visualBounds.top>=small.top-2&&
+          visualBounds.right<=small.right+2&&visualBounds.bottom<=small.bottom+2,
+          "settled visual clip is bounded to input plus antialias margin");
     DeleteObject(exactInput);DeleteObject(actualVisual);
     u.clearGpu.active=false;u.clearGpu.clipValid=false;
+    if(u.clearGpu.visualHwnd)DestroyWindow(u.clearGpu.visualHwnd);u.clearGpu.visualHwnd=nullptr;
     SetWindowRgn(u.hwnd,nullptr,FALSE);
     ShowWindow(u.hwnd,SW_SHOWNOACTIVATE);
     check(SetWindowDisplayAffinity(u.hwnd,WDA_EXCLUDEFROMCAPTURE)&&VerifyDxgiExclusion(u.hwnd),

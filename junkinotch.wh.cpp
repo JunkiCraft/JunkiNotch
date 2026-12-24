@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.213
+// @version         3.9.0-rc.3-pro.214
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -5522,7 +5522,7 @@ static HttpFetchResult HttpGetHttpsUtf8Ex(
 
     HttpFetchResult res = HttpFetchResult::NetworkUnavailable;
     if (pOpen && pConn && pReq && pSend && pRecv && pQryHdr && pRead && pClose) {
-        const wchar_t* agent=options.userAgent?options.userAgent:L"JunkiNotch/3.9.0-rc.3-pro.213 (Windhawk)";
+        const wchar_t* agent=options.userAgent?options.userAgent:L"JunkiNotch/3.9.0-rc.3-pro.214 (Windhawk)";
         HINTERNET_WH hSess = pOpen(agent, 4, nullptr, nullptr, 0);
         if (!hSess) hSess = pOpen(agent, 0, nullptr, nullptr, 0);
         if (hSess) {
@@ -10098,6 +10098,8 @@ static const std::wstring& SettingsVersionLabel() {
 struct HostCompositionUnderlay {
     bool refreshGlass = false;
     bool glassRequested = false;
+    ULONGLONG retryGlassAt = 0;
+    unsigned glassFailures = 0;
     HWND underlayHwnd = nullptr;
     PDISPATCHERQUEUECONTROLLER dqc = nullptr;
     HMODULE coreMsgDll = nullptr;
@@ -16594,6 +16596,10 @@ struct CapturePolicyDecision {
     bool useWallpaperBackdrop = false;
 };
 
+static bool GlassHostRetryDue(const HostCompositionUnderlay& hc, ULONGLONG now) {
+    return hc.unavailable && hc.retryGlassAt && now >= hc.retryGlassAt;
+}
+
 static CapturePolicyDecision ResolveCapturePolicyDecision(
     const JunkiNotchUiController& ui, const ModSettings& cfg, const MaterialParameters& mp, bool useDiag) {
 
@@ -16609,7 +16615,9 @@ static CapturePolicyDecision ResolveCapturePolicyDecision(
     }
 
     if (cfg.liveBackdrop && !ui.hiddenByFullscreen && !ui.screenshotHiding && !ui.workstationLocked) {
-        if (!ui.hostComp.unavailable) {
+        const bool recoverGlass = mp.theme == JunkiNotchTheme::LiquidGlass &&
+            (!ui.hostComp.glassRequested || GlassHostRetryDue(ui.hostComp, GetTickCount64()));
+        if (!ui.hostComp.unavailable || recoverGlass) {
             dec.allowHostComposition = true;
             dec.provider = BackdropProviderKind::HostComposition;
             return dec;
@@ -18959,15 +18967,10 @@ static void RenderLiquidGlassSurface(
         ui.rt->DrawBitmap(mc.liquidBaseBmp.Get(), canvasRc, 1.0f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
     }
 
-    // Vertical near-black top -> frosted translucent glass bottom fallback
-    if (baseOk) {
-        FillVerticalGlassVeil(ui.rt.Get(), mc, g, mp, canvasRc, 1.0f, 1.0f, true);
-    } else if (mc.brScratch) {
-        D2D1_COLOR_F tint = mp.tintColor;
-        tint.a = 0.90f;
-        mc.brScratch->SetColor(tint);
-        ui.rt->FillRectangle(canvasRc, mc.brScratch.Get());
-    }
+    // Keep the same tint and vertical transmission even if the backdrop or
+    // effects are temporarily unavailable. The layered surface shows through
+    // to the desktop until a blurred source returns; never force a 90% fill.
+    FillVerticalGlassVeil(ui.rt.Get(), mc, g, mp, canvasRc, 1.0f, 1.0f, true);
 
     // Subtle normal- and luminance-responsive directional specular sheen
     if (optOk && mc.specularBmp && g.h >= 12.0f) {
@@ -19094,6 +19097,8 @@ static void DestroyHostCompositionUnderlay(JunkiNotchUiController& ui) {
     hc.appliedSaturation = -1.0f;
     hc.refreshGlass = false;
     hc.glassRequested = false;
+    hc.retryGlassAt = 0;
+    hc.glassFailures = 0;
     hc.mirroredHwnd = nullptr;
     hc.mirroredRgnSerial = 0;
     hc.hasSaturationEffect = false;
@@ -19134,6 +19139,21 @@ static void DestroyHostCompositionUnderlay(JunkiNotchUiController& ui) {
     hc.dqcAttempted = false;
 }
 
+static void MarkHostCompositionUnavailable(JunkiNotchUiController& ui, bool glass) {
+    auto& hc = ui.hostComp;
+    hc.unavailable = true;
+    HideHostCompositionUnderlay(ui);
+    if (!glass) return;
+    // A transient compositor/geometry failure must not permanently strand
+    // Glass on the fallback. Retry slowly if this system cannot host it.
+    hc.glassRequested = true;
+    constexpr UINT delay[] = {2000, 8000, 30000, 60000};
+    const unsigned index = std::min(hc.glassFailures, 3u);
+    hc.glassFailures = std::min(index + 1, 3u);
+    hc.retryGlassAt = GetTickCount64() + delay[index];
+    if (ui.hwnd) SetTimer(ui.hwnd, kTimerGlassRefreshId, delay[index], nullptr);
+}
+
 static bool EnsureHostCompositionUnderlay(
     JunkiNotchUiController& ui, const MaterialGeometry& geom, ID2D1Geometry* bodyGeo,
     const MaterialParameters& mp) {
@@ -19152,6 +19172,13 @@ static bool EnsureHostCompositionUnderlay(
     } guard(hc.inSync);
 
     const bool glass = mp.theme == JunkiNotchTheme::LiquidGlass;
+    if (glass && hc.unavailable &&
+        (!hc.glassRequested || GlassHostRetryDue(hc, GetTickCount64()))) {
+        const unsigned failures = hc.glassFailures;
+        DestroyHostCompositionUnderlay(ui);
+        hc.glassFailures = failures;
+        if (!IsActiveRuntime(ui.runtimeState)) return false;
+    }
     if (hc.ready && hc.glassRequested != glass) {
         DestroyHostCompositionUnderlay(ui);
         if (!IsActiveRuntime(ui.runtimeState)) return false;
@@ -19177,7 +19204,7 @@ static bool EnsureHostCompositionUnderlay(
                 ui.lastWinX, ui.lastWinY, std::max(1, ui.canvasPxW), std::max(1, ui.canvasPxH),
                 nullptr, nullptr, hInst, nullptr);
             if (!hc.underlayHwnd) {
-                hc.unavailable = true;
+                MarkHostCompositionUnavailable(ui, glass);
                 return false;
             }
             if (SetWindowDisplayAffinity(hc.underlayHwnd, WDA_NONE)) {
@@ -19204,10 +19231,11 @@ static bool EnsureHostCompositionUnderlay(
                 winrt::com_ptr<IUnknown> rawTgt;
                 HRESULT hrTgt = deskInterop->CreateDesktopWindowTarget(hc.underlayHwnd, TRUE, reinterpret_cast<void**>(rawTgt.put()));
                 if (FAILED(hrTgt) || !rawTgt) {
-                    hc.unavailable = true;
+                    const unsigned failures = hc.glassFailures;
                     DestroyHostCompositionUnderlay(ui);
-                    hc.unavailable = true;
+                    hc.glassFailures = failures;
                     hc.initAttempted = true;
+                    MarkHostCompositionUnavailable(ui, glass);
                     return false;
                 }
                 hc.target = rawTgt.as<wucd::DesktopWindowTarget>();
@@ -19268,15 +19296,16 @@ static bool EnsureHostCompositionUnderlay(
             if (glass) SetTimer(ui.hwnd, kTimerGlassRefreshId, 1800, nullptr);
             hc.unavailable = false;
         } catch (...) {
-            hc.unavailable = true;
             hc.ready = false;
-            HideHostCompositionUnderlay(ui);
+            MarkHostCompositionUnavailable(ui, glass);
             return false;
         }
     }
 
-    if (!IsActiveRuntime(ui.runtimeState) || !hc.ready || hc.unavailable ||
-        !hc.underlayHwnd || !hc.compositor || (!glass && (!hc.hostBrush || !hc.blurBrush))) {
+    if (!IsActiveRuntime(ui.runtimeState)) return false;
+    if (!hc.ready || hc.unavailable || !hc.underlayHwnd || !IsWindow(hc.underlayHwnd) ||
+        !hc.compositor || (!glass && (!hc.hostBrush || !hc.blurBrush))) {
+        if (!hc.unavailable) MarkHostCompositionUnavailable(ui, glass);
         return false;
     }
 
@@ -19337,14 +19366,19 @@ static bool EnsureHostCompositionUnderlay(
         }
         const int x = ui.lastWinX, y = ui.lastWinY;
         const int width = ui.canvasPxW, height = ui.canvasPxH;
-        if (!hc.visible || hc.lastX != x || hc.lastY != y ||
-            hc.lastW != width || hc.lastH != height ||
-            GetWindow(ui.hwnd, GW_HWNDNEXT) != hc.underlayHwnd) {
+        const bool restoreBackdrop = !hc.visible || hc.lastX != x || hc.lastY != y;
+        const bool repairOrder = GetWindow(ui.hwnd, GW_HWNDNEXT) != hc.underlayHwnd;
+        if (restoreBackdrop || hc.lastW != width || hc.lastH != height || repairOrder) {
             if (!SetWindowPos(hc.underlayHwnd, ui.hwnd, x, y, width, height,
                               SWP_NOACTIVATE | SWP_SHOWWINDOW)) {
-                HideHostCompositionUnderlay(ui);
+                MarkHostCompositionUnavailable(ui, glass);
                 return false;
             }
+            // Rebind after the compositor host is shown or moved (including
+            // re-entry after fullscreen), not on every animated size change.
+            if (glass && hc.hostBrush && restoreBackdrop) hc.refreshGlass = true;
+            if (glass && hc.hostBrush && (restoreBackdrop || repairOrder))
+                SetTimer(ui.hwnd, kTimerGlassRefreshId, 400, nullptr);
             hc.lastX = x;
             hc.lastY = y;
             hc.lastW = width;
@@ -19365,10 +19399,11 @@ static bool EnsureHostCompositionUnderlay(
             hc.hostBrush = next;
             hc.refreshGlass = false;
         }
+        hc.retryGlassAt = 0;
+        hc.glassFailures = 0;
         return true;
     } catch (...) {
-        hc.unavailable = true;
-        HideHostCompositionUnderlay(ui);
+        MarkHostCompositionUnavailable(ui, glass);
         return false;
     }
 }
@@ -38642,8 +38677,14 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
             if (wParam == kTimerGlassRefreshId) {
                 KillTimer(hwnd, kTimerGlassRefreshId);
                 if (ui->hostComp.glassRequested) {
-                    ui->hostComp.refreshGlass = true;
-                    if (ui->hostComp.visible) RenderJunkiNotch(*ui, true);
+                    auto& hc = ui->hostComp;
+                    const auto now = GetTickCount64();
+                    if (hc.unavailable && hc.retryGlassAt > now) {
+                        SetTimer(hwnd, kTimerGlassRefreshId, UINT(hc.retryGlassAt-now), nullptr);
+                    } else if (!ui->hiddenByFullscreen && !ui->screenshotHiding && !ui->workstationLocked) {
+                        hc.refreshGlass = true;
+                        if (hc.visible || GlassHostRetryDue(hc, now)) RenderJunkiNotch(*ui, true);
+                    }
                 }
                 return 0;
             }

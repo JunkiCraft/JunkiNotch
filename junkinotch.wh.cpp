@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.234
+// @version         3.9.0-rc.3-pro.235
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -11464,7 +11464,75 @@ inline bool SameKey(const PacketKey& a,const PacketKey& b){
 }
 struct RoundedPillPx {
     float left=0,top=0,width=0,height=0,radius=0,scale=1;
+    float ear=0; // physical pixels; zero selects the unmodified Wac Pill PS.
 };
+// Classic-specific geometry adapter. Keep the pinned Wac HLSL literal and
+// original Floating shader compilation unchanged; the separate Classic PS
+// reuses Wac optics and lighting with a different signed distance boundary.
+static std::string MakeClassicWacShaderSource(){
+    std::string src(kExactWacShader,sizeof(kExactWacShader)-1);
+    auto replaceOnce=[&](const char* from,const char* to){
+        const auto at=src.find(from);if(at==std::string::npos||src.find(from,at+std::strlen(from))!=std::string::npos)return false;
+        src.replace(at,std::strlen(from),to);return true;
+    };
+    constexpr char classicGeometry[]=R"CLASSICWAC(
+// Classic notch geometry: exact closed silhouette, matching the D2D path.
+// Mirrored half-plane y=0 at the flat top. Ears are concave quarter arcs.
+bool classic_inside(float2 p,float2 h,float r,float e){
+    float ax=abs(p.x), y=p.y+h.y, H=2.0*h.y;
+    if(y<0.0||y>H)return false;
+    float lim=h.x;
+    if(y<e){float dy=y-e;lim=h.x+e-sqrt(max(0.0,e*e-dy*dy));}
+    else if(y>H-r){float dy=y-(H-r);lim=h.x-r+sqrt(max(0.0,r*r-dy*dy));}
+    return ax<=lim;
+}
+float2 classic_arc_point(float2 p,float2 c,float r,float2 quadrant){
+    float2 v=(p-c)*quadrant;
+    float2 m=max(v,float2(0.0,0.0));float m2=dot(m,m);
+    float2 u=m2>1e-10?m*rsqrt(max(m2,1e-10)):(v.x>=v.y?float2(1,0):float2(0,1));
+    return c+r*u*quadrant;
+}
+void classic_candidate(float2 p,float2 q,float2 outward,inout float best,inout float2 nearest,inout float2 normal){
+    float2 v=p-q;float d2=dot(v,v);if(d2<best){best=d2;nearest=q;normal=outward;}
+}
+float3 sdg_classic(float2 rel,float2 h,float r,float e){
+    float sx=rel.x>=0.0?1.0:-1.0,H=2.0*h.y;
+    float2 p=float2(abs(rel.x),rel.y+h.y);
+    float2 nearest=float2(clamp(p.x,0.0,h.x+e),0.0),normal=float2(0,-1);
+    float2 v=p-nearest;float best=dot(v,v);
+    float2 ec=float2(h.x+e,e),eq=classic_arc_point(p,ec,e,float2(-1,-1));
+    classic_candidate(p,eq,(ec-eq)/max(e,1e-4),best,nearest,normal);
+    classic_candidate(p,float2(h.x,clamp(p.y,e,H-r)),float2(1,0),best,nearest,normal);
+    float2 bc=float2(h.x-r,H-r),bq=classic_arc_point(p,bc,r,float2(1,1));
+    classic_candidate(p,bq,(bq-bc)/max(r,1e-4),best,nearest,normal);
+    classic_candidate(p,float2(clamp(p.x,0.0,h.x-r),H),float2(0,1),best,nearest,normal);
+    float len=sqrt(max(best,0.0));float signD=classic_inside(rel,h,r,e)?-1.0:1.0;
+    float2 n=len>1e-5?(p-nearest)*(signD/max(len,1e-5)):normal;
+    n.x*=sx;return float3(signD*len,n);
+}
+float classic_coverage(float2 rel,float2 h,float r,float e,float d){
+    // The concave ear meets the top edge in a zero-thickness cusp. In this
+    // tiny area a 4x4 membership estimate handles subpixel tangencies.
+    if(abs(abs(rel.x)-(h.x+e))<=2.0&&abs(rel.y+h.y)<=2.0){
+        float covered=0.0;
+        [unroll] for(int y=0;y<4;++y)[unroll] for(int x=0;x<4;++x){
+            float2 q=rel+float2((x+.5)*.25-.5,(y+.5)*.25-.5);
+            covered+=classic_inside(q,h,r,e)?1.0:0.0;
+        }
+        return covered/16.0;
+    }
+    return saturate(.5-d);
+}
+)CLASSICWAC";
+    const auto marker=src.find("// ---------------------------------------------------------------- maths helpers (liquid-rust)");
+    if(marker==std::string::npos)return {};
+    src.insert(marker,classicGeometry);
+    if(!replaceOnce("float3 dg = sdg_rrect(rel, half_sz, r, corner_n, soft);","float3 dg = sdg_classic(rel, half_sz, r, corner_n);")||
+       !replaceOnce("float hole = sdg_rrect(rel - offset, half_sz, r, n, soft).x - grow;","float hole = sdg_classic(rel - offset, half_sz, r, n).x - grow;")||
+       !replaceOnce("float cov = coverage(d);","float cov = classic_coverage(rel, half_sz, r, corner_n, d);")||
+       !replaceOnce("float top_w = pow(max(-n.y, 0.0), 2.4);","float top_w = pow(max(-n.y, 0.0), 2.4) * smoothstep(0.0, 1.25 * pt, rel.y + half_sz.y);"))return {};
+    return src;
+}
 struct GlassStyle {
     bool dark=true;
     float overlay=.15f,specular=.7f,refraction=.8f,magnify=1.12f;
@@ -11473,7 +11541,7 @@ class ShaderRenderer {
     Com<ID3D11Device> device_;
     Com<ID3D11DeviceContext> context_;
     Com<ID3D11VertexShader> vs_;
-    Com<ID3D11PixelShader> ps_;
+    Com<ID3D11PixelShader> ps_,psClassic_;
     Com<ID3D11Buffer> constants_;
     Com<ID3D11RasterizerState> raster_;
     Com<ID3D11BlendState> blend_;
@@ -11491,6 +11559,7 @@ public:
     ShaderRenderer(const ShaderRenderer&)=delete;
     ShaderRenderer& operator=(const ShaderRenderer&)=delete;
     const std::string& error() const{return error_;}
+    bool supportsClassic()const{return bool(psClassic_);}
     void invalidate(){valid_=false;key_={};roi_={};backdropView_.reset();backdrop_.reset();}
     // Caller supplies the already selected explicit discrete GPU device.
     // Runtime shader compiler is loaded only from System32.
@@ -11516,6 +11585,14 @@ public:
         if(SUCCEEDED(hr))hr=compileOne("fs_glass","ps_5_0",pb);
         if(SUCCEEDED(hr))hr=device_->CreateVertexShader(vb->GetBufferPointer(),vb->GetBufferSize(),nullptr,vs_.put());
         if(SUCCEEDED(hr))hr=device_->CreatePixelShader(pb->GetBufferPointer(),pb->GetBufferSize(),nullptr,ps_.put());
+        // Classic variant is optional; failure must not change the existing
+        // exact Floating PS or fall back on its otherwise healthy path.
+        if(SUCCEEDED(hr)){
+            auto source=MakeClassicWacShaderSource();Com<ID3DBlob> classicBlob,classicErrors;
+            if(!source.empty()&&SUCCEEDED(compile(source.data(),source.size(),"JunkiNotch Classic Wac SDF",nullptr,nullptr,
+                "fs_glass","ps_5_0",D3DCOMPILE_ENABLE_STRICTNESS|D3DCOMPILE_OPTIMIZATION_LEVEL3,0,classicBlob.put(),classicErrors.put())))
+                device_->CreatePixelShader(classicBlob->GetBufferPointer(),classicBlob->GetBufferSize(),nullptr,psClassic_.put());
+        }
         vb.reset();pb.reset();errors.reset();FreeLibrary(m);
         if(FAILED(hr))return hr;
         D3D11_BUFFER_DESC cb{};cb.ByteWidth=sizeof(GlassConstants);cb.Usage=D3D11_USAGE_DEFAULT;cb.BindFlags=D3D11_BIND_CONSTANT_BUFFER;
@@ -11562,24 +11639,28 @@ public:
         if(!rtv||!valid_||!SameKey(key_,current)||!backdropView_||!vs_||!ps_||!constants_||!sampler_||
            requiredROI.right<=requiredROI.left||requiredROI.bottom<=requiredROI.top||
            requiredROI.left<roi_.left||requiredROI.top<roi_.top||requiredROI.right>roi_.right||requiredROI.bottom>roi_.bottom)return false;
-        if(!finite(p.left)||!finite(p.top)||!finite(p.width)||!finite(p.height)||!finite(p.radius)||!finite(p.scale)||
+        if(!finite(p.left)||!finite(p.top)||!finite(p.width)||!finite(p.height)||!finite(p.radius)||!finite(p.scale)||!finite(p.ear)||p.ear<0||
            p.width<2||p.height<2||p.scale<=0||!finite(style.overlay)||!finite(style.specular)||!finite(style.refraction)||!finite(style.magnify))return false;
         const float cw=float(current.canvasW),ch=float(current.canvasH);
-        if(p.left<0||p.top<0||p.left+p.width>cw||p.top+p.height>ch||
-           p.left<requiredROI.left||p.top<requiredROI.top||
-           p.left+p.width>requiredROI.right||p.top+p.height>requiredROI.bottom)return false;
+        const bool classic=p.ear>0.f;
+        if(classic&&!psClassic_)return false;
+        const float left=p.left-p.ear,right=p.left+p.width+p.ear;
+        if(left<0||p.top<0||right>cw||p.top+p.height>ch||
+           left<requiredROI.left||p.top<requiredROI.top||
+           right>requiredROI.right||p.top+p.height>requiredROI.bottom)return false;
         const float hw=p.width*.5f,hh=p.height*.5f,pt=std::max(1.f,p.scale);
         const float radius=std::clamp(p.radius,0.f,std::min(hw,hh));
+        if(classic&&(radius<=0.f||p.ear>p.height-radius-.25f))return false;
         const float depth=std::clamp(26.f*pt,1.f,std::min(hw,hh));
         const float ref=std::clamp(style.refraction,0.f,1.f),spec=std::clamp(style.specular,0.f,1.f);
         const float alpha=std::clamp(style.overlay,0.f,1.f),mag=std::clamp(style.magnify,1.f,1.5f);
         const float bw=float(roi_.right-roi_.left),bh=float(roi_.bottom-roi_.top);
-        GlassConstants c{{cw,ch,1.f/cw,1.f/ch},{p.left+hw,p.top+hh,hw,hh},{radius,depth,pt,2.f},
+        GlassConstants c{{cw,ch,1.f/cw,1.f/ch},{p.left+hw,p.top+hh,hw,hh},{radius,depth,pt,classic?p.ear:2.f},
             {ref*1.45f,ref*.28f,1.f,style.dark?1.f:0.f},{alpha,spec,spec*.20f,spec*.22f},
             {mag,0.f,-float(roi_.left),-float(roi_.top)},{1.f/bw,1.f/bh,bw,bh}};
-        const LONG iLeft=std::max(0L,LONG(std::floor(p.left))-2);
+        const LONG iLeft=std::max(0L,LONG(std::floor(left))-2);
         const LONG iTop=std::max(0L,LONG(std::floor(p.top))-2);
-        const LONG iRight=std::min(LONG(current.canvasW),LONG(std::ceil(p.left+p.width))+2);
+        const LONG iRight=std::min(LONG(current.canvasW),LONG(std::ceil(right))+2);
         const LONG iBottom=std::min(LONG(current.canvasH),LONG(std::ceil(p.top+p.height))+2);
         const RECT sc{iLeft,iTop,iRight,iBottom};
         if(!cbValid_||std::memcmp(&c,&last_,sizeof(c))){context_->UpdateSubresource(constants_.get(),0,nullptr,&c,0,0);last_=c;cbValid_=true;}
@@ -11590,7 +11671,7 @@ public:
         context_->RSSetViewports(1,&vp);context_->RSSetScissorRects(1,&sc);
         context_->IASetInputLayout(nullptr);context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         context_->GSSetShader(nullptr,nullptr,0);context_->HSSetShader(nullptr,nullptr,0);context_->DSSetShader(nullptr,nullptr,0);
-        context_->VSSetShader(vs_.get(),nullptr,0);context_->PSSetShader(ps_.get(),nullptr,0);
+        context_->VSSetShader(vs_.get(),nullptr,0);context_->PSSetShader(classic?psClassic_.get():ps_.get(),nullptr,0);
         ID3D11Buffer* cb=constants_.get();context_->PSSetConstantBuffers(0,1,&cb);
         auto* srv=backdropView_.get();context_->PSSetShaderResources(0,1,&srv);
         auto* sampler=sampler_.get();context_->PSSetSamplers(0,1,&sampler);
@@ -14321,6 +14402,10 @@ static float WacSoftenUndershoot(float value,float rest,float room){
     const float distance=std::max(rest-value,0.f);
     return distance==0.f?value:rest-distance/(1.f+distance/room);
 }
+static bool IsWacClearClassic(const ModSettings& cfg){
+    return cfg.islandStyle==JunkiNotchStyle::Notch&&cfg.clearGlassRealOptics&&cfg.clearGlassRenderer==ClearGlassRenderer::DiscreteGpu&&
+        cfg.appearanceGlass&&cfg.alternatePreset==AlternateMaterialPreset::ClearGlass&&cfg.liveBackdrop;
+}
 static MaterialGeometry ComputeMaterialGeometry(const JunkiNotchUiController& ui, const ModSettings& cfg) {
     MaterialGeometry g;
     g.cx = ui.canvasDipW * 0.5f;
@@ -14331,12 +14416,12 @@ static MaterialGeometry ComputeMaterialGeometry(const JunkiNotchUiController& ui
     g.isFlushNotch = (g.isNotch && g.topY < 2.0f);
     g.w = std::max(60.0f, ui.spW.x);
     g.h = std::max(4.0f, ui.spH.x);
-    if(ui.wacPillMotionActive&&!g.isNotch&&cfg.alternatePreset==AlternateMaterialPreset::ClearGlass&&cfg.appearanceGlass&&!ui.hasQuickTheme){
+    if(ui.wacPillMotionActive&&(!g.isNotch||IsWacClearClassic(cfg))&&cfg.alternatePreset==AlternateMaterialPreset::ClearGlass&&cfg.appearanceGlass&&!ui.hasQuickTheme){
         if(ui.wacWidthApproachingFromAbove)g.w=WacSoftenUndershoot(g.w,ui.spW.t,5.f);
         if(ui.spH.t>=cfg.compactHeight&&(ui.framePrimary==ActivityId::Media||ui.expandedActivity==ActivityId::Media))
             g.h=WacSoftenUndershoot(g.h,float(cfg.compactHeight),3.f);
         // Wac reserves a canvas margin; do not allow overshoot to clip at the fixed Junki canvas.
-        g.w=ClampVal(g.w,60.f,std::max(60.f,float(ui.canvasDipW)-8.f));
+        g.w=ClampVal(g.w,60.f,std::max(60.f,float(ui.canvasDipW)-(g.isNotch?36.f:8.f)));
         g.h=ClampVal(g.h,4.f,std::max(4.f,float(ui.canvasDipH)-g.topY-18.f));
     }
     if (cfg.companionEnabled && cfg.companionLivingMaterial && !IsReducedMotionActive(cfg) &&
@@ -18796,7 +18881,7 @@ static bool WantsWacClearShaderPath(const JunkiNotchUiController& ui,const ModSe
        cfg.clearGlassRealOptics&&cfg.clearGlassRenderer==ClearGlassRenderer::DiscreteGpu&&
        cfg.appearanceGlass&&cfg.liveBackdrop&&!cfg.diagnosticBackdrop&&!ui.studioSample&&!ui.hasQuickTheme&&
        !ui.workstationLocked&&!ui.hiddenByFullscreen&&!ui.screenshotHiding&&!ui.highContrastActive&&
-       mp.clearGlass()&&mp.transparencyEnabled&&mp.materialOpacity>=.999f&&g.h>=12.f&&!(g.isFlushNotch&&g.earR>.5f)&&
+       mp.clearGlass()&&mp.transparencyEnabled&&mp.materialOpacity>=.999f&&g.h>=12.f&&(!(g.isFlushNotch&&g.earR>.5f)||gpu.wacShader->supportsClassic())&&
        ui.activeBackdropKind==BackdropProviderKind::DesktopDuplication;
 }
 static bool RenderWacClearShader(JunkiNotchUiController& ui,const ModSettings& cfg,const MaterialGeometry& g,
@@ -18812,7 +18897,8 @@ static bool RenderWacClearShader(JunkiNotchUiController& ui,const ModSettings& c
     if(!source||source!=bp.snapBmp.Get()||sourceGen!=bp.snapGen)return reject(WacShaderReject::Identity);
     const auto worker=bp.worker;
     const junki_wac::PacketKey key{worker->generation,bp.workerEpoch,ui.lastWinX,ui.lastWinY,ui.canvasPxW,ui.canvasPxH,bp.snapGen};
-    const junki_wac::RoundedPillPx pill{g.left*g.dpiScale,g.topY*g.dpiScale,g.w*g.dpiScale,g.h*g.dpiScale,g.botR*g.dpiScale,g.dpiScale};
+    const junki_wac::RoundedPillPx pill{g.left*g.dpiScale,g.topY*g.dpiScale,g.w*g.dpiScale,g.h*g.dpiScale,g.botR*g.dpiScale,g.dpiScale,
+        g.isFlushNotch&&g.earR>.5f?g.earR*g.dpiScale:0.f};
     const junki_wac::GlassStyle style{!mp.isLight,mp.tintOpacity,mp.specularStrength,mp.refractionStrength,mp.glassMagnification};
     if(!gpu.wacShader->render(gpu.wacRtv.Get(),key,required,pill,style))return reject(WacShaderReject::Backend);
     gpu.wacLastReject=WacShaderReject::None;return true;
@@ -31441,7 +31527,7 @@ static WacPanelAlphas ResolveWacPanelAlphas(bool wacContent,bool media,const Wac
     return media?WacPanelAlphas{1.f,pose.panel}:WacPanelAlphas{pose.panel,1.f};
 }
 static bool WantsWacContentMorph(const JunkiNotchUiController& ui,const ModSettings& cfg){
-    return ui.wacPillMotionActive&&cfg.islandStyle==JunkiNotchStyle::Pill&&cfg.appearanceGlass&&
+    return ui.wacPillMotionActive&&(cfg.islandStyle==JunkiNotchStyle::Pill||IsWacClearClassic(cfg))&&cfg.appearanceGlass&&
         cfg.alternatePreset==AlternateMaterialPreset::ClearGlass&&!ui.hasQuickTheme&&!ui.studioSample&&!ui.highContrastActive&&
         !IsReducedMotionActive(cfg)&&!ui.mediaShowLyrics&&!ui.InlineLyricsNeedsFrame()&&!ui.PageNeedsFrame()&&
         !ui.flow.transitioning&&!ui.flow.quickOpen&&(ui.mode==JunkiNotchVisualMode::Compact||ui.mode==JunkiNotchVisualMode::Expanded);
@@ -39247,6 +39333,10 @@ static bool UsesWacPillShapeMotion(const JunkiNotchUiController& ui,const ModSet
         !ui.hasQuickTheme&&!ui.studioSample&&!ui.InlineLyricsNeedsFrame()&&!ui.noticeClosing&&
         (ui.mode==JunkiNotchVisualMode::Expanded||ui.mode==JunkiNotchVisualMode::Compact);
 }
+static bool UsesWacClearShapeMotion(const JunkiNotchUiController& ui,const ModSettings& cfg){
+    return UsesWacPillShapeMotion(ui,cfg)||(IsWacClearClassic(cfg)&&!ui.hasQuickTheme&&!ui.studioSample&&!ui.InlineLyricsNeedsFrame()&&!ui.noticeClosing&&
+        (ui.mode==JunkiNotchVisualMode::Expanded||ui.mode==JunkiNotchVisualMode::Compact));
+}
 static void AdvanceJunkiNotchShape(JunkiNotchUiController& ui,const ModSettings& cfg,float dt,
                                bool playerActive,bool menuAvailable){
     // Natural angular frequency (rad/s), damping ratio. Retarget in place.
@@ -39266,7 +39356,7 @@ static void AdvanceJunkiNotchShape(JunkiNotchUiController& ui,const ModSettings&
     if(!resizeLine)ui.phraseRate=ui.phraseAccel=0;
     const bool notice=ui.mode==JunkiNotchVisualMode::OsdToast&&ui.activeOsd.card();
     if(ui.mode!=JunkiNotchVisualMode::Compact||ui.spH.IsSettled(.12f))ui.noticeClosing=ui.reminderClosing=false;
-    const bool wacShape=UsesWacPillShapeMotion(ui,cfg)&&!resizeLine&&!notice;
+    const bool wacShape=UsesWacClearShapeMotion(ui,cfg)&&!resizeLine&&!notice;
     ui.wacPillMotionActive=wacShape;
     if(wacShape){
         ui.phraseRate=ui.phraseAccel=0;
@@ -39543,7 +39633,7 @@ static void StepAllAnimations(JunkiNotchUiController& ui, bool forceRender = fal
                                 static_cast<double>(ui.qpcFreq.QuadPart));
     }
     ui.lastFrameQpc = nowQpc;
-    const bool wacMotion=UsesWacPillShapeMotion(ui,cfg);
+    const bool wacMotion=UsesWacClearShapeMotion(ui,cfg);
     dt = ClampVal(dt,wacMotion?.0005f:.001f,(ui.clearGpu.active||wacMotion)?0.05f:0.033f);
     // Time spent asleep precedes the new target. Do not integrate it as
     // though the new request had arrived at the previous idle tick.

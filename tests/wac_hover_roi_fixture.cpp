@@ -126,7 +126,7 @@ static int WacHoverRoiFixture(){
     auto canRender=[&](const MaterialGeometry& g){return RenderWacClearShader(u,c,g,material,u.backdrop.snapBmp.Get(),u.backdrop.snapGen);};
     c.clearGlassRealOptics=false;check(!canRender(expanded2),"capture-visible default prevents shader sampling");c.clearGlassRealOptics=true;
     c.clearGlassRenderer=ClearGlassRenderer::CpuGdi;check(!canRender(expanded2),"CPU guard prevents shader sampling");c.clearGlassRenderer=ClearGlassRenderer::DiscreteGpu;
-    auto ears=expanded2;ears.isFlushNotch=true;ears.earR=10;check(!canRender(ears),"concave flush ears preserve legacy render path");
+    auto ears=expanded2;ears.isNotch=true;ears.isFlushNotch=true;ears.earR=10;c.islandStyle=JunkiNotchStyle::Notch;check(canRender(ears),"Classic concave flush ears select separate shader path");c.islandStyle=JunkiNotchStyle::Pill;
     material.materialOpacity=.8f;check(!canRender(expanded2),"non-default overall opacity remains legacy path");material.materialOpacity=1.f;
     ++u.backdrop.snapGen;check(!canRender(expanded2),"publication mismatch rejects old shader texture");--u.backdrop.snapGen;
     auto worker=u.backdrop.worker;worker->mailbox.advanceMask(true);

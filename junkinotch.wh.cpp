@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.236
+// @version         3.9.0-rc.3-pro.237
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -12329,7 +12329,8 @@ struct JunkiNotchUiController {
     std::array<Spring,4> segmentLenses{};
     NativeMorphEngine::Clock living;
     Spring spW, spH, spBotR, spAlpha, spContentFade, spOsdVal;
-    bool wacPillMotionActive=false,wacWidthApproachingFromAbove=false;
+    bool wacPillMotionActive=false,wacWidthApproachingFromAbove=false,wacHeightApproachingFromAbove=false;
+    float wacCompactRestHeight=0.f;
     ULONGLONG lastPanelBarsMs=0;
     float visHeights[5] = {0.22f, 0.45f, 0.65f, 0.38f, 0.25f};
     ULONGLONG lastFrameMs = 0;
@@ -14482,6 +14483,27 @@ static bool IsWacClearClassic(const ModSettings& cfg){
     return cfg.islandStyle==JunkiNotchStyle::Notch&&cfg.clearGlassRealOptics&&cfg.clearGlassRenderer==ClearGlassRenderer::DiscreteGpu&&
         cfg.appearanceGlass&&cfg.alternatePreset==AlternateMaterialPreset::ClearGlass&&cfg.liveBackdrop;
 }
+static bool IsWacExactCompactStyle(const ModSettings& cfg){
+    return (cfg.islandStyle==JunkiNotchStyle::Pill||cfg.islandStyle==JunkiNotchStyle::Notch)&&
+        cfg.clearGlassRealOptics&&cfg.clearGlassRenderer==ClearGlassRenderer::DiscreteGpu&&cfg.appearanceGlass&&
+        cfg.alternatePreset==AlternateMaterialPreset::ClearGlass&&cfg.liveBackdrop&&!cfg.diagnosticBackdrop;
+}
+static bool WacCompactPolishEligible(const JunkiNotchUiController& ui,const ModSettings& cfg){
+    return IsWacExactCompactStyle(cfg)&&!ui.hasQuickTheme&&!ui.studioSample&&!ui.highContrastActive;
+}
+// Wac's displayed undershoot compression, anchored to the actual compact
+// rest pose instead of the configured generic height (which can differ).
+// The spring position/velocity remain untouched and upward retargets need
+// no floor, so resizing a small compact activity into a taller one is smooth.
+static float WacCompactDisplayHeight(const JunkiNotchUiController& ui,const ModSettings& cfg,float height){
+    if(!WacCompactPolishEligible(ui,cfg))return height;
+    if(ui.mode==JunkiNotchVisualMode::Compact&&ui.spH.t>=12.f&&ui.wacHeightApproachingFromAbove)
+        return WacSoftenUndershoot(height,ui.spH.t,3.f);
+    if(ui.mode==JunkiNotchVisualMode::Expanded&&ui.wacCompactRestHeight>=12.f&&
+       (ui.framePrimary==ActivityId::Media||ui.expandedActivity==ActivityId::Media))
+        return WacSoftenUndershoot(height,ui.wacCompactRestHeight,3.f);
+    return height;
+}
 static MaterialGeometry ComputeMaterialGeometry(const JunkiNotchUiController& ui, const ModSettings& cfg) {
     MaterialGeometry g;
     g.cx = ui.canvasDipW * 0.5f;
@@ -14494,7 +14516,8 @@ static MaterialGeometry ComputeMaterialGeometry(const JunkiNotchUiController& ui
     g.h = std::max(4.0f, ui.spH.x);
     if(ui.wacPillMotionActive&&(!g.isNotch||IsWacClearClassic(cfg))&&cfg.alternatePreset==AlternateMaterialPreset::ClearGlass&&cfg.appearanceGlass&&!ui.hasQuickTheme){
         if(ui.wacWidthApproachingFromAbove)g.w=WacSoftenUndershoot(g.w,ui.spW.t,5.f);
-        if(ui.spH.t>=cfg.compactHeight&&(ui.framePrimary==ActivityId::Media||ui.expandedActivity==ActivityId::Media))
+        if(WacCompactPolishEligible(ui,cfg))g.h=WacCompactDisplayHeight(ui,cfg,g.h);
+        else if(ui.spH.t>=cfg.compactHeight&&(ui.framePrimary==ActivityId::Media||ui.expandedActivity==ActivityId::Media))
             g.h=WacSoftenUndershoot(g.h,float(cfg.compactHeight),3.f);
         // Wac reserves a canvas margin; do not allow overshoot to clip at the fixed Junki canvas.
         g.w=ClampVal(g.w,60.f,std::max(60.f,float(ui.canvasDipW)-(g.isNotch?36.f:8.f)));
@@ -17527,6 +17550,15 @@ static void ComputeTargetGeometry(
     if((PomodoroClock(ui,cfg)||UseCompactMusicClock(ui,cfg,media)) && !plan.detached){
         baseW=cfg.compactWidth==204?150.f:std::max(150.f,float(cfg.compactWidth));
         if(cfg.compactHeight==34)baseH=30.f;
+    }
+    // WacIsland COMPACT_PILL_H=28 and idle_pill_dimensions=26. Retain
+    // Junki's existing width/content allocation, and only refine stock
+    // compact height. Other activity layouts and explicit sizes are unchanged.
+    if(WacCompactPolishEligible(ui,cfg)&&cfg.compactHeight==34&&!peek&&!plan.detached&&!hasSec&&!hasCapsBadge&&!hasFocusBadge&&
+       !PomodoroClock(ui,cfg)){
+        if(!hasPri)baseH=cfg.eyesEnabled?28.f:26.f;
+        else if(ui.compactPrimary==ActivityId::Media&&ui.compactLyricsWidthCur<=0.f&&
+                (!cfg.lyricsCompactEnabled||!CompactLyricsRequested(ui,media)))baseH=28.f;
     }
     outW = baseW;
     outH = baseH;
@@ -32796,7 +32828,8 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
             if(musicSurface){
                 // Use the visible height in both directions, including a reversal mid-flight.
                 const bool clockBridge=UseCompactMusicClock(ui,cfg,media);
-                const float compactH=clockBridge&&cfg.compactHeight==34?30.f:float(cfg.compactHeight);
+                const bool compactEndpoint=wacContent&&WacCompactPolishEligible(ui,cfg)&&ui.wacCompactRestHeight>=12.f;
+                const float compactH=compactEndpoint?ui.wacCompactRestHeight:(clockBridge&&cfg.compactHeight==34?30.f:float(cfg.compactHeight));
                 const float travel=ClampVal((h-compactH)/std::max(1.f,musicH-compactH),0.f,1.f);
                 playerTravel=travel;
                 playerOpacity=ResolveWacPanelAlphas(wacContent,wacMedia,wacPose,contentAlpha,ui.DockReveal((travel-.18f)/.64f)).transport;
@@ -32821,24 +32854,26 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
                     const int idx=ui.compactDisplayLine;
                     const bool synced=cfg.lyricsCompactEnabled&&CompactLyricsRequested(ui,media)&&ui.tfCompactLyric&&
                         ui.lyricsData.status==LyricsStatus::Synced&&idx>=0&&idx<int(ui.lyricsData.lines.size());
-                    const float pad=synced?6.f:12.f;
-                    const float small=synced?ClampVal(float(cfg.compactHeight)-12.f,16.f,22.f):24.f;
+                    const bool cleanEndpoint=compactEndpoint&&(synced||ui.compactSecondary==ActivityId::None);
+                    const float pad=(synced||cleanEndpoint)?6.f:12.f;
+                    const float small=compactEndpoint?(cleanEndpoint?ClampVal(compactH-12.f,16.f,22.f):ClampVal(compactH-10.f,14.f,24.f)):
+                        (synced?ClampVal(float(cfg.compactHeight)-12.f,16.f,22.f):24.f);
                     const float edge=left+pad+(32.f-5.f*pane-pad)*travel;
                     const float side=small+(62.f-small)*travel;
-                    const float y=topY+(cfg.compactHeight-small)*.5f*(1.f-travel)+(24.f+3.f*pane)*travel;
+                    const float y=topY+((compactEndpoint?compactH:float(cfg.compactHeight))-small)*.5f*(1.f-travel)+(24.f+3.f*pane)*travel;
                     beginBody(topY,bottom,0,1.f);
                     const float coverMix=clockBridge?ui.DockReveal((travel-.24f)/.36f):(synced&&ui.highContrastActive)?ui.DockReveal((travel-.08f)/.38f):1.f;
                     if(synced&&coverMix<1.f){
                         auto note=fgPal.textPrimary;
                         note.a*=(1.f-coverMix)*(ui.highContrastActive?1.f:.72f);
                         mc.brScratch->SetColor(note);
-                        DrawMusicGlyph(ui.rt.Get(),mc.brScratch.Get(),edge+side*.5f+2.f,topY+cfg.compactHeight*.5f,15.f);
+                        DrawMusicGlyph(ui.rt.Get(),mc.brScratch.Get(),edge+side*.5f+2.f,topY+(compactEndpoint?compactH:float(cfg.compactHeight))*.5f,15.f);
                     }
                     if(coverMix>0.f)DrawRoundedAlbumArt(ui,D2D1::RectF(edge,y,edge+side,y+side),6.f+6.f*travel,brSub,brAcc,coverMix);
                     auto* face=synced?ui.tfCompactLyric.Get():ui.tfSmall.Get();
                     if(!clockBridge&&travel<.85f&&face){
                         const auto& label=synced?ui.lyricsData.lines[idx].text:media.title;
-                        const float mid=topY+cfg.compactHeight*.5f;
+                        const float mid=topY+(compactEndpoint?compactH:float(cfg.compactHeight))*.5f;
                         auto ink=BuildMaterialPalette(mp,cfg,media,1.f,ui.highContrastActive).textPrimary;
                         ink.a*=1.f-ui.DockReveal((travel-.08f)/.34f);
                         mc.brScratch->SetColor(ink);
@@ -39683,6 +39718,8 @@ static void StepAllAnimations(JunkiNotchUiController& ui, bool forceRender = fal
         (!menuAvailable||reducedMenu)?menuTarget:ClampVal(menuTarget,menuPrev-menuStep,menuPrev+menuStep);
     ui.renderDirty|=menuPrev!=ui.panelMenuProgress;
     ComputeTargetGeometry(ui, cfg, media, targetW, targetH, targetBotR, targetAlpha);
+    if(!WacCompactPolishEligible(ui,cfg))ui.wacCompactRestHeight=0.f;
+    else if(ui.mode==JunkiNotchVisualMode::Compact)ui.wacCompactRestHeight=targetH>=12.f?targetH:0.f;
     if(ui.mode==JunkiNotchVisualMode::DropTarget&&ui.dragHovering&&!reducedMenu){
         const float age=float(nowTick-ui.shelfEnterMs);
         const float reveal=ui.DockReveal(age/(ui.shelfWasExpanded?135.f:256.f));
@@ -39701,6 +39738,7 @@ static void StepAllAnimations(JunkiNotchUiController& ui, bool forceRender = fal
     const bool retargeted=targetW!=ui.spW.t || targetH!=ui.spH.t ||
         targetBotR!=ui.spBotR.t || targetAlpha!=ui.spAlpha.t;
     if(std::abs(ui.spW.t-targetW)>.25f)ui.wacWidthApproachingFromAbove=ui.spW.x>targetW;
+    if(std::abs(ui.spH.t-targetH)>.25f)ui.wacHeightApproachingFromAbove=ui.spH.x>targetH;
     ui.spW.t = targetW;
     ui.spH.t = targetH;
     ui.spBotR.t = targetBotR;

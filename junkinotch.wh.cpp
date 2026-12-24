@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.238
+// @version         3.9.0-rc.3-pro.240
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -11589,7 +11589,7 @@ class ShaderRenderer {
     Com<ID3D11PixelShader> ps_,psClassic_,psNeutral_;
     Com<ID3D11Buffer> constants_;
     Com<ID3D11RasterizerState> raster_;
-    Com<ID3D11BlendState> blend_;
+    Com<ID3D11BlendState> blend_,recoveryBlend_;
     Com<ID3D11SamplerState> sampler_;
     Com<ID3D11Texture2D> backdrop_;
     Com<ID3D11ShaderResourceView> backdropView_;
@@ -11606,6 +11606,7 @@ public:
     const std::string& error() const{return error_;}
     bool supportsClassic()const{return bool(psClassic_);}
     bool supportsNeutral()const{return bool(psNeutral_);}
+    bool supportsRecovery()const{return bool(psNeutral_)&&bool(recoveryBlend_);}
     void invalidate(){valid_=false;key_={};roi_={};backdropView_.reset();backdrop_.reset();}
     // Caller supplies the already selected explicit discrete GPU device.
     // Runtime shader compiler is loaded only from System32.
@@ -11654,6 +11655,12 @@ public:
         D3D11_BLEND_DESC b{};b.RenderTarget[0].RenderTargetWriteMask=D3D11_COLOR_WRITE_ENABLE_ALL;
         // Exact shader already returns premultiplied RGBA. Blend disabled: replace pass.
         if(FAILED(hr=device_->CreateBlendState(&b,blend_.put())))return hr;
+        // Optional premultiplied interpolation of the current neutral pass
+        // and a freshly verified exact optical frame. Never a previous frame.
+        auto& target=b.RenderTarget[0];target.BlendEnable=TRUE;
+        target.SrcBlend=D3D11_BLEND_BLEND_FACTOR;target.DestBlend=D3D11_BLEND_INV_BLEND_FACTOR;target.BlendOp=D3D11_BLEND_OP_ADD;
+        target.SrcBlendAlpha=D3D11_BLEND_BLEND_FACTOR;target.DestBlendAlpha=D3D11_BLEND_INV_BLEND_FACTOR;target.BlendOpAlpha=D3D11_BLEND_OP_ADD;
+        device_->CreateBlendState(&b,recoveryBlend_.put());
         D3D11_SAMPLER_DESC s{};s.Filter=D3D11_FILTER_MIN_MAG_MIP_LINEAR;
         s.AddressU=s.AddressV=s.AddressW=D3D11_TEXTURE_ADDRESS_CLAMP;
         s.ComparisonFunc=D3D11_COMPARISON_NEVER;s.MinLOD=0;s.MaxLOD=D3D11_FLOAT32_MAX;s.MaxAnisotropy=1;
@@ -11687,7 +11694,8 @@ public:
     // current panel. No source is sampled if generation/epoch/origin differ.
     // Call outside a Direct2D BeginDraw/EndDraw interval.
     bool render(ID3D11RenderTargetView* rtv,const PacketKey& current,const RECT& requiredROI,
-                RoundedPillPx p,GlassStyle style){
+                RoundedPillPx p,GlassStyle style,float freshMix=1.f){
+        if(!finite(freshMix)||freshMix<0.f||freshMix>1.f||(freshMix<1.f&&!supportsRecovery()))return false;
         if(!rtv||!valid_||!SameKey(key_,current)||!backdropView_||!vs_||!ps_||!constants_||!sampler_||
            requiredROI.right<=requiredROI.left||requiredROI.bottom<=requiredROI.top||
            requiredROI.left<roi_.left||requiredROI.top<roi_.top||requiredROI.right>roi_.right||requiredROI.bottom>roi_.bottom)return false;
@@ -11715,7 +11723,13 @@ public:
         const LONG iRight=std::min(LONG(current.canvasW),LONG(std::ceil(right))+2);
         const LONG iBottom=std::min(LONG(current.canvasH),LONG(std::ceil(p.top+p.height))+2);
         const RECT sc{iLeft,iTop,iRight,iBottom};
-        return draw(rtv,c,sc,cw,ch,classic?psClassic_.get():ps_.get(),backdropView_.get());
+        if(freshMix<1.f){
+            // All current key/ROI and geometry checks above have passed. The
+            // hold draws only neutral; interpolation samples only this fresh SRV.
+            if(!renderNeutral(rtv,current.canvasW,current.canvasH,p,style))return false;
+            if(freshMix<=0.f)return true;
+        }
+        return draw(rtv,c,sc,cw,ch,classic?psClassic_.get():ps_.get(),backdropView_.get(),freshMix);
     }
     // No packet identity or capture is needed: this PS has no texture declaration.
     // It also explicitly unbinds slot zero through the shared draw routine.
@@ -11738,12 +11752,14 @@ public:
         return draw(rtv,c,sc,cw,ch,psNeutral_.get(),nullptr);
     }
 private:
-    bool draw(ID3D11RenderTargetView* rtv,const GlassConstants& c,const RECT& sc,float cw,float ch,ID3D11PixelShader* pixelShader,ID3D11ShaderResourceView* source){
+    bool draw(ID3D11RenderTargetView* rtv,const GlassConstants& c,const RECT& sc,float cw,float ch,ID3D11PixelShader* pixelShader,ID3D11ShaderResourceView* source,float freshMix=1.f){
         if(!cbValid_||std::memcmp(&c,&last_,sizeof(c))){context_->UpdateSubresource(constants_.get(),0,nullptr,&c,0,0);last_=c;cbValid_=true;}
         const float transparent[4]={};
-        context_->ClearRenderTargetView(rtv,transparent);
+        const bool mixed=freshMix<1.f;
+        if(!mixed)context_->ClearRenderTargetView(rtv,transparent);
         D3D11_VIEWPORT vp{0,0,cw,ch,0,1};context_->OMSetRenderTargets(1,&rtv,nullptr);
-        context_->OMSetBlendState(blend_.get(),nullptr,UINT_MAX);context_->RSSetState(raster_.get());
+        const float mix[4]={freshMix,freshMix,freshMix,freshMix};
+        context_->OMSetBlendState(mixed?recoveryBlend_.get():blend_.get(),mixed?mix:nullptr,UINT_MAX);context_->RSSetState(raster_.get());
         context_->RSSetViewports(1,&vp);context_->RSSetScissorRects(1,&sc);
         context_->IASetInputLayout(nullptr);context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         context_->GSSetShader(nullptr,nullptr,0);context_->HSSetShader(nullptr,nullptr,0);context_->DSSetShader(nullptr,nullptr,0);
@@ -11761,6 +11777,24 @@ private:
 
 
 enum class WacShaderReject : uint32_t { None, Ineligible, NoFrame, Identity, BodyGap, Affinity, Backend, Count };
+// A missing verified source must immediately become neutral. Only when a
+// fresh packet is accepted do we begin a bounded hold/fade; this state stores
+// time, never an old frame, texture, or captured pixel.
+struct WacOpticsRecoveryState {
+    bool pending=false,ready=false;ULONGLONG readySince=0;
+    void gap(){pending=true;ready=false;readySince=0;}
+    void reset(){pending=false;ready=false;readySince=0;}
+    bool moving()const{return pending&&ready;}
+    void presentedExact(){reset();}
+    float freshMix(ULONGLONG now){
+        if(!pending)return 1.f;
+        if(!ready){ready=true;readySince=now;}
+        const auto age=now>=readySince?now-readySince:0;
+        if(age<=70)return 0.f;
+        if(age>=170)return 1.f; // complete only after successful exact Present
+        const float t=float(age-70)/100.f;return t*t*(3.f-2.f*t);
+    }
+};
 struct ClearGpuPresenter {
     bool active=false,styleApplied=false,detached=false;HMONITOR monitor=nullptr;uint64_t regionSerial=0;
     HWND visualHwnd=nullptr;int visualX=0,visualY=0;
@@ -11774,6 +11808,7 @@ struct ClearGpuPresenter {
     std::unique_ptr<junki_wac::ShaderRenderer> wacShader;
     ComPtr<ID3D11RenderTargetView> wacRtv;
     bool wacShaderPresented=false;uint64_t wacShaderFramesPresented=0,wacFallbackFramesPresented=0;ULONGLONG wacQaNextTick=0;
+    WacOpticsRecoveryState wacOpticsRecovery;uint64_t wacRecoveryHoldFrames=0,wacRecoveryMixedFrames=0;
     WacShaderReject wacLastReject=WacShaderReject::Ineligible;
     std::array<uint64_t,size_t(WacShaderReject::Count)> wacRejectCounts{};
     uint64_t wacMaskTransitions=0;
@@ -12858,6 +12893,8 @@ static bool NoteClearDxgiMaskState(JunkiNotchUiController& ui,bool masked){
     // A fresh epoch is recovery work even if the island was idle.
     bp.activeUntilMs=std::max(bp.activeUntilMs,GetTickCount64()+450);
     if(ui.clearGpu.wacShader)ui.clearGpu.wacShader->invalidate();
+    if(ui.clearGpu.wacShaderFramesPresented)ui.clearGpu.wacOpticsRecovery.gap();
+    else ui.clearGpu.wacOpticsRecovery.reset();
     ui.clearGpu.wacShaderPresented=false;
     bp.hasFrame=false;bp.validCanvasPxRc=RECT{};
     if(!bp.rawSnapPixels.empty())SecureZeroMemory(bp.rawSnapPixels.data(),bp.rawSnapPixels.size());
@@ -12873,6 +12910,8 @@ static bool NoteClearDxgiMaskState(JunkiNotchUiController& ui,bool masked){
 
 static void PurgeClearDxgiBackdrop(JunkiNotchUiController& ui){
     if(ui.clearGpu.wacShader)ui.clearGpu.wacShader->invalidate();
+    if(ui.clearGpu.wacShaderFramesPresented)ui.clearGpu.wacOpticsRecovery.gap();
+    else ui.clearGpu.wacOpticsRecovery.reset();
     ui.clearGpu.wacShaderPresented=false;
     ReleaseDxgiCapture(ui.backdrop);
     InvalidateMaterialCaches(ui,true);
@@ -12967,6 +13006,8 @@ static void DestroyNativeClearLens(JunkiNotchUiController& ui,bool resetFailure=
 static void DestroyBackdropResources(JunkiNotchUiController& ui) {
     DestroyNativeClearLens(ui);
     if(ui.clearGpu.wacShader)ui.clearGpu.wacShader->invalidate();
+    if(ui.clearGpu.wacShaderFramesPresented)ui.clearGpu.wacOpticsRecovery.gap();
+    else ui.clearGpu.wacOpticsRecovery.reset();
     ui.clearGpu.wacShaderPresented=false;
     MaterialResourceCache& mc = ui.matCache;
     ResetMaterialEffects(mc);
@@ -13135,6 +13176,7 @@ static void DestroyClearGpuPresenter(JunkiNotchUiController& ui){
     if(gpu.target)gpu.target->SetRoot(nullptr);
     if(gpu.composition){gpu.composition->Commit();DwmFlush();}
     gpu.wacShader.reset();gpu.wacRtv.Reset();gpu.wacShaderPresented=false;gpu.wacShaderFramesPresented=0;gpu.wacFallbackFramesPresented=0;gpu.wacQaNextTick=0;
+    gpu.wacOpticsRecovery.reset();gpu.wacRecoveryHoldFrames=gpu.wacRecoveryMixedFrames=0;
     gpu.wacLastReject=WacShaderReject::Ineligible;gpu.wacRejectCounts={};gpu.wacMaskTransitions=0;
     gpu.bitmap.Reset();gpu.context.Reset();gpu.d2dDevice.Reset();gpu.visual.Reset();gpu.target.Reset();gpu.composition.Reset();gpu.swap.Reset();gpu.device.Reset();
     if(gpu.visualHwnd&&IsWindow(gpu.visualHwnd))DestroyWindow(gpu.visualHwnd);
@@ -13231,9 +13273,13 @@ struct WacShaderQaRecordV2 {
 static_assert(sizeof(WacShaderQaRecordV2)==120);
 struct WacShaderQaRecordV3 {WacShaderQaRecordV2 v2;DWORD gpuFailed,stage,error,attempts;uint64_t retryAt;};
 static_assert(sizeof(WacShaderQaRecordV3)==144);
-static void NoteWacShaderPresented(JunkiNotchUiController& ui,bool shader,bool neutral=false){
+struct WacShaderQaRecordV4 {WacShaderQaRecordV3 v3;uint64_t recoveryHoldFrames,recoveryMixedFrames;DWORD mixPermille,reserved;};
+static_assert(sizeof(WacShaderQaRecordV4)==168);
+static void NoteWacShaderPresented(JunkiNotchUiController& ui,bool shader,bool neutral=false,bool mixed=false,bool recoveryHold=false,float freshMix=1.f){
     auto& gpu=ui.clearGpu;gpu.wacShaderPresented=shader;
-    if(shader)++gpu.wacShaderFramesPresented;
+    if(shader){++gpu.wacShaderFramesPresented;gpu.wacOpticsRecovery.presentedExact();}
+    else if(mixed)++gpu.wacRecoveryMixedFrames;
+    else if(recoveryHold)++gpu.wacRecoveryHoldFrames;
     else if(gpu.active){++gpu.wacFallbackFramesPresented;++gpu.wacRejectCounts[size_t(gpu.wacLastReject)];}
     const ULONGLONG now=GetTickCount64();
     if(gpu.active)ui.clearGpuRecovery.presented(now);
@@ -13242,7 +13288,8 @@ static void NoteWacShaderPresented(JunkiNotchUiController& ui,bool shader,bool n
     auto fill=[&](WacShaderQaRecord& record,DWORD version){
         record.version=version;record.shaderFrames=gpu.wacShaderFramesPresented;
         record.fallbackFrames=gpu.wacFallbackFramesPresented;record.lastTick=now;
-        record.path=shader?1u:neutral?4u:gpu.active?2u:ui.nativeClearLens.visible?3u:0u;record.reserved=shader?0u:static_cast<DWORD>(gpu.wacLastReject);
+        record.path=shader?1u:mixed?5u:neutral?4u:gpu.active?2u:ui.nativeClearLens.visible?3u:0u;
+        record.reserved=(shader||mixed||recoveryHold)?0u:static_cast<DWORD>(gpu.wacLastReject);
     };
     if(HANDLE mapping=OpenFileMappingW(FILE_MAP_WRITE,FALSE,L"Local\\JunkiNotch_WacShaderQA_v1")){
         if(auto* r=static_cast<WacShaderQaRecord*>(MapViewOfFile(mapping,FILE_MAP_WRITE,0,0,sizeof(WacShaderQaRecord)))){
@@ -13269,6 +13316,20 @@ static void NoteWacShaderPresented(JunkiNotchUiController& ui,bool shader,bool n
             r->gpuFailed=ui.clearGpuFailed;r->stage=DWORD(ui.clearGpuRecovery.lastStage);r->error=DWORD(ui.clearGpuRecovery.lastError);
             r->attempts=ui.clearGpuRecovery.attempts;r->retryAt=ui.clearGpuRecovery.retryAt;
             MemoryBarrier();InterlockedIncrement(&r->v2.v1.sequence);UnmapViewOfFile(r);
+        }
+        CloseHandle(mapping);
+    }
+    if(HANDLE mapping=OpenFileMappingW(FILE_MAP_WRITE,FALSE,L"Local\\JunkiNotch_WacShaderQA_v4")){
+        if(auto* r=static_cast<WacShaderQaRecordV4*>(MapViewOfFile(mapping,FILE_MAP_WRITE,0,0,sizeof(WacShaderQaRecordV4)))){
+            auto& v=r->v3;InterlockedIncrement(&v.v2.v1.sequence);fill(v.v2.v1,4);
+            std::copy(gpu.wacRejectCounts.begin(),gpu.wacRejectCounts.end(),v.v2.reasons);
+            v.v2.maskTransitions=gpu.wacMaskTransitions;const auto& e=ui.backdrop.wacEnvelope.roi;const auto& roi=ui.backdrop.validCanvasPxRc;
+            v.v2.requestW=e.right-e.left;v.v2.requestH=e.bottom-e.top;v.v2.validW=roi.right-roi.left;v.v2.validH=roi.bottom-roi.top;
+            v.gpuFailed=ui.clearGpuFailed;v.stage=DWORD(ui.clearGpuRecovery.lastStage);v.error=DWORD(ui.clearGpuRecovery.lastError);
+            v.attempts=ui.clearGpuRecovery.attempts;v.retryAt=ui.clearGpuRecovery.retryAt;
+            r->recoveryHoldFrames=gpu.wacRecoveryHoldFrames;r->recoveryMixedFrames=gpu.wacRecoveryMixedFrames;
+            r->mixPermille=shader?1000u:mixed?DWORD(std::lround(1000.f*ClampVal(freshMix,0.f,1.f))):0u;r->reserved=0;
+            MemoryBarrier();InterlockedIncrement(&v.v2.v1.sequence);UnmapViewOfFile(r);
         }
         CloseHandle(mapping);
     }
@@ -19003,9 +19064,16 @@ static bool WantsWacClearShaderPath(const JunkiNotchUiController& ui,const ModSe
        ui.activeBackdropKind==BackdropProviderKind::DesktopDuplication;
 }
 static bool RenderWacClearShader(JunkiNotchUiController& ui,const ModSettings& cfg,const MaterialGeometry& g,
-                                 const MaterialParameters& mp,ID2D1Bitmap* source,uint64_t sourceGen){
+                                 const MaterialParameters& mp,ID2D1Bitmap* source,uint64_t sourceGen,float* presentedMix=nullptr){
     auto& gpu=ui.clearGpu;auto& bp=ui.backdrop;
-    auto reject=[&](WacShaderReject reason){gpu.wacLastReject=reason;return false;};
+    if(presentedMix)*presentedMix=0.f;
+    auto reject=[&](WacShaderReject reason){
+        gpu.wacLastReject=reason;
+        if(gpu.wacShaderFramesPresented&&(reason==WacShaderReject::NoFrame||reason==WacShaderReject::BodyGap||reason==WacShaderReject::Identity))
+            gpu.wacOpticsRecovery.gap();
+        else gpu.wacOpticsRecovery.reset();
+        return false;
+    };
     if(!WantsWacClearShaderPath(ui,cfg,g,mp))return reject(WacShaderReject::Ineligible);
     if(!ui.displayAffinityExcluded||!VerifyClearDxgiExclusion(ui))return reject(WacShaderReject::Affinity);
     if(!bp.worker||!bp.hasFrame||!bp.snapBmp)return reject(WacShaderReject::NoFrame);
@@ -19018,7 +19086,17 @@ static bool RenderWacClearShader(JunkiNotchUiController& ui,const ModSettings& c
     const junki_wac::RoundedPillPx pill{g.left*g.dpiScale,g.topY*g.dpiScale,g.w*g.dpiScale,g.h*g.dpiScale,g.botR*g.dpiScale,g.dpiScale,
         g.isFlushNotch&&g.earR>.5f?g.earR*g.dpiScale:0.f};
     const junki_wac::GlassStyle style{!mp.isLight,mp.tintOpacity,mp.specularStrength,mp.refractionStrength,mp.glassMagnification};
-    if(!gpu.wacShader->render(gpu.wacRtv.Get(),key,required,pill,style))return reject(WacShaderReject::Backend);
+    // Advance only after all controller-side current capture guards passed.
+    // The renderer independently verifies the exact uploaded PacketKey/ROI.
+    float freshMix=1.f;
+    if(presentedMix&&gpu.wacShader->supportsRecovery()&&!IsReducedMotionActive(cfg))freshMix=gpu.wacOpticsRecovery.freshMix(GetTickCount64());
+    else gpu.wacOpticsRecovery.reset();
+    if(!gpu.wacShader->render(gpu.wacRtv.Get(),key,required,pill,style,freshMix)){
+        // An optional recovery pass failure must never sample a stale packet;
+        // ordinary exact validation remains authoritative.
+        return reject(WacShaderReject::Backend);
+    }
+    if(presentedMix)*presentedMix=freshMix;
     gpu.wacLastReject=WacShaderReject::None;return true;
 }
 static bool RenderWacClearNeutral(JunkiNotchUiController& ui,const ModSettings& cfg,const MaterialGeometry& g,const MaterialParameters& mp){
@@ -31996,19 +32074,25 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
     // D2D continues to draw the original foreground after D3D unbinds the RTV.
     ui.clearGpu.wacLastReject=WacShaderReject::Ineligible;
     const bool wacPreferred=!usingHostComposition&&activeTheme==JunkiNotchTheme::LiquidGlass&&WantsWacClearShaderPath(ui,cfg,geom,mp);
-    const bool wacShaderFrame=wacPreferred&&RenderWacClearShader(ui,cfg,geom,mp,liveSourceBmp,liveSourceGen);
-    // On short capture gaps use the identical analytic contour on GPU with
-    // no SRV bound, leaving actual source refraction and telemetry distinct.
-    const bool wacNeutralFrame=wacPreferred&&!wacShaderFrame&&
+    float wacFreshMix=0.f;
+    if(!wacPreferred)ui.clearGpu.wacOpticsRecovery.reset();
+    const bool wacMaterialFrame=wacPreferred&&RenderWacClearShader(ui,cfg,geom,mp,liveSourceBmp,liveSourceGen,&wacFreshMix);
+    const bool wacShaderFrame=wacMaterialFrame&&wacFreshMix>=1.f;
+    const bool wacMixedFrame=wacMaterialFrame&&wacFreshMix>0.f&&wacFreshMix<1.f;
+    const bool wacRecoveryHold=wacMaterialFrame&&wacFreshMix<=0.f;
+    // Capture gaps draw geometry only; recovery holds/mixes never count as
+    // an exact source frame or as a false NoFrame rejection.
+    const bool wacNeutralFrame=wacRecoveryHold||(wacPreferred&&!wacMaterialFrame&&
         (ui.clearGpu.wacLastReject==WacShaderReject::NoFrame||ui.clearGpu.wacLastReject==WacShaderReject::BodyGap)&&
-        RenderWacClearNeutral(ui,cfg,geom,mp);
+        RenderWacClearNeutral(ui,cfg,geom,mp));
     if(wacShaderFrame)ui.perfCounters.backdropSource=L"DXGI worker + Wac SM5";
+    else if(wacMixedFrame)ui.perfCounters.backdropSource=L"Wac GPU fresh optics recovery";
     else if(wacNeutralFrame)ui.perfCounters.backdropSource=L"Wac GPU neutral (no capture)";
     else if(wacPreferred)ui.perfCounters.backdropSource=L"DXGI worker + Wac safe veil";
     // Begin frame drawing
     ui.rt->BeginDraw();
     ui.rt->SetTransform(canvasTransform);
-    if(!wacShaderFrame&&!wacNeutralFrame)ui.rt->Clear(D2D1::ColorF(0, 0, 0, 0));
+    if(!wacShaderFrame&&!wacNeutralFrame&&!wacMixedFrame)ui.rt->Clear(D2D1::ColorF(0, 0, 0, 0));
 
     if (cfg.idleBehavior == IdleBehavior::Autohide && ui.mode == JunkiNotchVisualMode::Compact && geom.h < 12.0f) {
         mc.brScratch->SetColor(mp.isLight ? D2D1::ColorF(0.90f, 0.91f, 0.94f, 0.42f) : D2D1::ColorF(0.06f, 0.06f, 0.07f, 0.45f));
@@ -32048,7 +32132,7 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
             }
             break;
         case JunkiNotchTheme::LiquidGlass: {
-            if(wacShaderFrame||wacNeutralFrame)break;
+            if(wacShaderFrame||wacNeutralFrame||wacMixedFrame)break;
             // A missing/insufficient verified packet has the same capture-free
             // tint and directional rim as Stream/cooldown, not a second lens.
             if(wacPreferred){RenderCaptureFreeClearSurface(ui,geom,mp,fullCanvasRc);break;}
@@ -35209,7 +35293,7 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
     SyncInteractiveWindowRegion(ui, geom);
     if(SyncNativeClearLens(ui,cfg,geom,capDec))
         ui.perfCounters.backdropSource=L"Clear native live lens";
-    NoteWacShaderPresented(ui,wacShaderFrame,wacNeutralFrame); // only after successful foreground Present
+    NoteWacShaderPresented(ui,wacShaderFrame,wacNeutralFrame,wacMixedFrame,wacRecoveryHold,wacFreshMix); // only after successful foreground Present
     if(ui.clearGpu.active){
         if(!PositionClearGpuVisualWindow(ui))NoteClearGpuFailure(ui,ClearGpuFailureStage::Position,E_FAIL);
         else if(!visualMoving)SettleClearGpuVisualClip(ui);
@@ -40235,12 +40319,13 @@ static void StepAllAnimations(JunkiNotchUiController& ui, bool forceRender = fal
     if(ringMotion && nowTick-ui.pomoLastDraw>=30){
         ui.pomoLastDraw=nowTick;ui.renderDirty=true;
     }
-    bool needDraw = ui.rollingTitle || forceRender || stillMoving || paintBars || eyesAnimating || compAnimating || lyricsAnimating || assistantAnimating || ui.renderDirty || dxgiGotUpdate;
+    const bool freshOpticsMoving=ui.clearGpu.active&&ui.clearGpu.wacOpticsRecovery.moving();
+    bool needDraw = ui.rollingTitle || forceRender || stillMoving || paintBars || eyesAnimating || compAnimating || lyricsAnimating || assistantAnimating || ui.renderDirty || dxgiGotUpdate || freshOpticsMoving;
     // Let the one-shot deadline run while D2D works. An over-budget frame
     // leaves one signal pending, never a queue of catch-up frames. The UI
     // loop still drains input before consuming it.
     const bool animationArmed = needDraw && (stillMoving || ui.PageNeedsFrame() ||
-        ui.flow.transitioning || ui.flow.quickOpen || lyricsAnimating) && ArmFrameTimer(ui, 2);
+        ui.flow.transitioning || ui.flow.quickOpen || lyricsAnimating || freshOpticsMoving) && ArmFrameTimer(ui, 2);
     if (needDraw) {
         RenderJunkiNotch(ui, false);
     }
@@ -40303,7 +40388,7 @@ static void StepAllAnimations(JunkiNotchUiController& ui, bool forceRender = fal
     else if(waitingForEyes)cadence=1;
     else if(restingMotion&&rest&&!greeting&&cfg.eyesIdleSleepSec>0&&restMs>sleepDelay+2450)cadence=0;
     else if (ui.caption.switched || visUpdating || eyesAnimating || compAnimating || (needsLiveDxgi && nowTick < ui.backdrop.activeUntilMs)) cadence = 1;
-    if(ui.musicControlMotion.moving)cadence=2;
+    if(ui.musicControlMotion.moving||(ui.clearGpu.active&&ui.clearGpu.wacOpticsRecovery.moving()))cadence=2;
     if((shelfMotion||ringMotion||ui.musicVolumeRail.changed||ui.musicSeekRail.changed||ui.musicVolumeHover.changed) && cadence==0)cadence=1;
     if(ui.pageTiming.buffer){
         if(ui.pageTiming.row.q[9])ui.pageTiming.Commit();

@@ -153,3 +153,13 @@ The outgoing clock and resting eyes use the cached compact height instead of the
 Custom sizes, enlarged text, compact lyrics, secondary activities, other widgets, Pomodoro, reduced motion, high contrast, and legacy material paths retain their prior layout.
 
 The combined suite passed 681 checks, including 62 focused checks for measured DirectWrite clock runs, centered spacing, rest-height continuity, and eligibility. Run `tests/Test-LyricsProviders.ps1 -CompactLayout`.
+
+## Pro.240: fresh-only optical recovery
+
+During a 65-second live test, the user reported the intermittent zoom again. The numeric probe recorded 1,492 inside-content samples, all hitting the input window. While Classic and Floating held their settled 416×172 and 396×172 pixel shapes, respectively, 10 changes in the NoFrame fallback counter added 26 presentations. The mask epoch changed during each event. Those source interruptions are separate from the intended Nusa dock expansion. Pro.239's fixed dock was reverted.
+
+After a previously successful exact presentation, loss of a verified source still immediately clears all captured pixels and derived resources, and renders the neutral source-free contour. As soon as a current sanitized packet passes all identity and ROI checks, the shader holds neutral for 70 ms, then interpolates toward the fresh exact Wac result for 100 ms. Each mixed frame clears to neutral first and blends only the currently verified SRV, with premultiplied color and alpha. A new mask transition resets the phase. No previous captured texture is sampled or retained. Full weight uses the original shader and replacement draw without an extra neutral pass; the transition completes only on successful exact presentation. Cold initialization and reduced motion remain immediate. The geometry, Nusa dock animation, original Wac HLSL, WDA, and all capture guards are unchanged.
+
+The numeric QA v4 mapping extends v3 without changing its prior layout. It tracks hold and mixed presentations separately from exact and failed-source presentations. Path 5 reports a mixed recovery; path 4 with reason 0 reports a fresh neutral hold. Recovery can soften the return of live optics but cannot eliminate the immediate neutral frame when Windows invalidates a source.
+
+The combined suite passed 752 checks, including 71 focused recovery checks. Actual discrete-GPU synthetic fixtures for both shapes compared five intermediate weights with independently rendered neutral and exact endpoints. Maximum channel error was one byte, with zero premultiplication errors. Weight zero matched neutral byte-for-byte and weight one matched exact Wac byte-for-byte. Old-epoch and invalid ROI/publication keys were rejected. Run `tests/Test-LyricsProviders.ps1 -OpticsRecovery`.

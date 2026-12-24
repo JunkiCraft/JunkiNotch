@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.235
+// @version         3.9.0-rc.3-pro.236
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -11537,11 +11537,56 @@ struct GlassStyle {
     bool dark=true;
     float overlay=.15f,specular=.7f,refraction=.8f,magnify=1.12f;
 };
+// Separate non-sampling PS. Reuse analytic shape and Wac rim math, but
+// remove the capture texture declaration and all sample/refraction code.
+// No source binding is possible in this entry point, even with a retained SRV.
+static std::string MakeNeutralWacShaderSource(){
+    auto src=MakeClassicWacShaderSource();if(src.empty())return {};
+    const auto end=src.find("float3 sample_bg(");if(end==std::string::npos)return {};
+    src.resize(end);
+    constexpr char bind[]= "Texture2D<float4> bg_tex : register(t0);\nSamplerState bg_samp : register(s0);";
+    const auto binding=src.find(bind);if(binding==std::string::npos)return {};
+    src.erase(binding,sizeof(bind)-1);
+    src+=R"NEUTRALWAC(
+float neutral_distance(float2 rel,float2 h,float r,float ear,float soft){
+    return ear>0.0?sdg_classic(rel,h,r,ear).x:sdg_rrect(rel,h,r,2.0,soft).x;
+}
+float4 fs_neutral(float4 pos : SV_Position) : SV_Target {
+    float2 rel=pos.xy-pill_rect.xy, h=pill_rect.zw;
+    float r=shape_params.x,pt=max(shape_params.z,.5),ear=shape_params.w,soft=max(shape_params.y,1.0)*.35;
+    float3 dg=ear>0.0?sdg_classic(rel,h,r,ear):sdg_rrect(rel,h,r,2.0,soft);
+    float glen=max(length(dg.yz),1e-3),d=dg.x/glen;float2 n=dg.yz/glen;
+    float cov=ear>0.0?classic_coverage(rel,h,r,ear,d):coverage(d);
+    if(cov<=.0001)return float4(0,0,0,0);
+    float a=saturate(lighting.x),spec=saturate(lighting.y);
+    float3 tint=optics.w>.5?float3(.035,.038,.048):float3(.985,.990,1.0);
+    float topW=pow(max(-n.y,0.0),2.4),botW=pow(max(n.y,0.0),2.4);
+    if(ear>0.0)topW*=smoothstep(0.0,1.25*pt,rel.y+h.y);
+    float dir=topW+botW*.42;
+    float rimA=exp(min(d,0.0)/(1.15*pt))*dir*spec*.72;
+    if(spec>0.0001&&dir>0.0005&&-d<45.0*pt){
+        float o=min(KIT_OFFSET*pt,min(h.x,h.y)*1.6);float2 away=float2(0,o),hair=float2(0,1.25*pt);
+        float rimTop=phi(neutral_distance(rel-away,h,r,ear,soft)-o,4.2*pt)*topW;
+        float rimBot=phi(neutral_distance(rel+away,h,r,ear,soft)-o,4.2*pt)*botW*.40;
+        float lineTop=phi(neutral_distance(rel-hair,h,r,ear,soft),.24*pt)*topW;
+        float lineBot=phi(neutral_distance(rel+hair,h,r,ear,soft),.24*pt)*botW*.40;
+        rimA+=lighting.z*(rimTop+rimBot)+lighting.w*(lineTop+lineBot);
+    }
+    rimA=clamp(rimA,0.0,.88);
+    // Premultiplied white reflection over the user's sheer neutral tint.
+    // No opacity floor and no sampled, inferred, or retained desktop color.
+    float outA=rimA+a*(1.0-rimA);
+    float3 outRGB=float3(rimA,rimA,rimA)+tint*a*(1.0-rimA);
+    return float4(outRGB,outA)*cov;
+}
+)NEUTRALWAC";
+    return src;
+}
 class ShaderRenderer {
     Com<ID3D11Device> device_;
     Com<ID3D11DeviceContext> context_;
     Com<ID3D11VertexShader> vs_;
-    Com<ID3D11PixelShader> ps_,psClassic_;
+    Com<ID3D11PixelShader> ps_,psClassic_,psNeutral_;
     Com<ID3D11Buffer> constants_;
     Com<ID3D11RasterizerState> raster_;
     Com<ID3D11BlendState> blend_;
@@ -11560,6 +11605,7 @@ public:
     ShaderRenderer& operator=(const ShaderRenderer&)=delete;
     const std::string& error() const{return error_;}
     bool supportsClassic()const{return bool(psClassic_);}
+    bool supportsNeutral()const{return bool(psNeutral_);}
     void invalidate(){valid_=false;key_={};roi_={};backdropView_.reset();backdrop_.reset();}
     // Caller supplies the already selected explicit discrete GPU device.
     // Runtime shader compiler is loaded only from System32.
@@ -11592,6 +11638,12 @@ public:
             if(!source.empty()&&SUCCEEDED(compile(source.data(),source.size(),"JunkiNotch Classic Wac SDF",nullptr,nullptr,
                 "fs_glass","ps_5_0",D3DCOMPILE_ENABLE_STRICTNESS|D3DCOMPILE_OPTIMIZATION_LEVEL3,0,classicBlob.put(),classicErrors.put())))
                 device_->CreatePixelShader(classicBlob->GetBufferPointer(),classicBlob->GetBufferSize(),nullptr,psClassic_.put());
+        }
+        if(SUCCEEDED(hr)){
+            auto source=MakeNeutralWacShaderSource();Com<ID3DBlob> neutralBlob,neutralErrors;
+            if(!source.empty()&&SUCCEEDED(compile(source.data(),source.size(),"JunkiNotch Wac neutral",nullptr,nullptr,
+                "fs_neutral","ps_5_0",D3DCOMPILE_ENABLE_STRICTNESS|D3DCOMPILE_OPTIMIZATION_LEVEL3,0,neutralBlob.put(),neutralErrors.put())))
+                device_->CreatePixelShader(neutralBlob->GetBufferPointer(),neutralBlob->GetBufferSize(),nullptr,psNeutral_.put());
         }
         vb.reset();pb.reset();errors.reset();FreeLibrary(m);
         if(FAILED(hr))return hr;
@@ -11663,6 +11715,30 @@ public:
         const LONG iRight=std::min(LONG(current.canvasW),LONG(std::ceil(right))+2);
         const LONG iBottom=std::min(LONG(current.canvasH),LONG(std::ceil(p.top+p.height))+2);
         const RECT sc{iLeft,iTop,iRight,iBottom};
+        return draw(rtv,c,sc,cw,ch,classic?psClassic_.get():ps_.get(),backdropView_.get());
+    }
+    // No packet identity or capture is needed: this PS has no texture declaration.
+    // It also explicitly unbinds slot zero through the shared draw routine.
+    bool renderNeutral(ID3D11RenderTargetView* rtv,int canvasW,int canvasH,RoundedPillPx p,GlassStyle style){
+        if(!rtv||!psNeutral_||!vs_||!constants_||!sampler_||canvasW<=0||canvasH<=0||
+           !finite(p.left)||!finite(p.top)||!finite(p.width)||!finite(p.height)||!finite(p.radius)||!finite(p.scale)||!finite(p.ear)||p.ear<0||
+           p.width<2||p.height<2||p.scale<=0||!finite(style.overlay)||!finite(style.specular))return false;
+        const float cw=float(canvasW),ch=float(canvasH),left=p.left-p.ear,right=p.left+p.width+p.ear;
+        if(left<0||p.top<0||right>cw||p.top+p.height>ch)return false;
+        const float hw=p.width*.5f,hh=p.height*.5f,pt=std::max(1.f,p.scale);
+        const float radius=std::clamp(p.radius,0.f,std::min(hw,hh));
+        if(p.ear>0.f&&(radius<=0.f||p.ear>p.height-radius-.25f))return false;
+        const float depth=std::clamp(26.f*pt,1.f,std::min(hw,hh));
+        const float spec=std::clamp(style.specular,0.f,1.f),alpha=std::clamp(style.overlay,0.f,1.f);
+        GlassConstants c{{cw,ch,1.f/cw,1.f/ch},{p.left+hw,p.top+hh,hw,hh},{radius,depth,pt,p.ear},
+            {0.f,0.f,0.f,style.dark?1.f:0.f},{alpha,spec,spec*.20f,spec*.22f},
+            {1.f,0.f,0.f,0.f},{0.f,0.f,0.f,0.f}};
+        const RECT sc{std::max(0L,LONG(std::floor(left))-2),std::max(0L,LONG(std::floor(p.top))-2),
+            std::min(LONG(canvasW),LONG(std::ceil(right))+2),std::min(LONG(canvasH),LONG(std::ceil(p.top+p.height))+2)};
+        return draw(rtv,c,sc,cw,ch,psNeutral_.get(),nullptr);
+    }
+private:
+    bool draw(ID3D11RenderTargetView* rtv,const GlassConstants& c,const RECT& sc,float cw,float ch,ID3D11PixelShader* pixelShader,ID3D11ShaderResourceView* source){
         if(!cbValid_||std::memcmp(&c,&last_,sizeof(c))){context_->UpdateSubresource(constants_.get(),0,nullptr,&c,0,0);last_=c;cbValid_=true;}
         const float transparent[4]={};
         context_->ClearRenderTargetView(rtv,transparent);
@@ -11671,9 +11747,9 @@ public:
         context_->RSSetViewports(1,&vp);context_->RSSetScissorRects(1,&sc);
         context_->IASetInputLayout(nullptr);context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         context_->GSSetShader(nullptr,nullptr,0);context_->HSSetShader(nullptr,nullptr,0);context_->DSSetShader(nullptr,nullptr,0);
-        context_->VSSetShader(vs_.get(),nullptr,0);context_->PSSetShader(classic?psClassic_.get():ps_.get(),nullptr,0);
+        context_->VSSetShader(vs_.get(),nullptr,0);context_->PSSetShader(pixelShader,nullptr,0);
         ID3D11Buffer* cb=constants_.get();context_->PSSetConstantBuffers(0,1,&cb);
-        auto* srv=backdropView_.get();context_->PSSetShaderResources(0,1,&srv);
+        auto* srv=source;context_->PSSetShaderResources(0,1,&srv);
         auto* sampler=sampler_.get();context_->PSSetSamplers(0,1,&sampler);
         context_->Draw(3,0);
         srv=nullptr;context_->PSSetShaderResources(0,1,&srv);
@@ -13154,7 +13230,7 @@ struct WacShaderQaRecordV2 {
 static_assert(sizeof(WacShaderQaRecordV2)==120);
 struct WacShaderQaRecordV3 {WacShaderQaRecordV2 v2;DWORD gpuFailed,stage,error,attempts;uint64_t retryAt;};
 static_assert(sizeof(WacShaderQaRecordV3)==144);
-static void NoteWacShaderPresented(JunkiNotchUiController& ui,bool shader){
+static void NoteWacShaderPresented(JunkiNotchUiController& ui,bool shader,bool neutral=false){
     auto& gpu=ui.clearGpu;gpu.wacShaderPresented=shader;
     if(shader)++gpu.wacShaderFramesPresented;
     else if(gpu.active){++gpu.wacFallbackFramesPresented;++gpu.wacRejectCounts[size_t(gpu.wacLastReject)];}
@@ -13165,7 +13241,7 @@ static void NoteWacShaderPresented(JunkiNotchUiController& ui,bool shader){
     auto fill=[&](WacShaderQaRecord& record,DWORD version){
         record.version=version;record.shaderFrames=gpu.wacShaderFramesPresented;
         record.fallbackFrames=gpu.wacFallbackFramesPresented;record.lastTick=now;
-        record.path=shader?1u:gpu.active?2u:ui.nativeClearLens.visible?3u:0u;record.reserved=shader?0u:static_cast<DWORD>(gpu.wacLastReject);
+        record.path=shader?1u:neutral?4u:gpu.active?2u:ui.nativeClearLens.visible?3u:0u;record.reserved=shader?0u:static_cast<DWORD>(gpu.wacLastReject);
     };
     if(HANDLE mapping=OpenFileMappingW(FILE_MAP_WRITE,FALSE,L"Local\\JunkiNotch_WacShaderQA_v1")){
         if(auto* r=static_cast<WacShaderQaRecord*>(MapViewOfFile(mapping,FILE_MAP_WRITE,0,0,sizeof(WacShaderQaRecord)))){
@@ -18902,6 +18978,14 @@ static bool RenderWacClearShader(JunkiNotchUiController& ui,const ModSettings& c
     const junki_wac::GlassStyle style{!mp.isLight,mp.tintOpacity,mp.specularStrength,mp.refractionStrength,mp.glassMagnification};
     if(!gpu.wacShader->render(gpu.wacRtv.Get(),key,required,pill,style))return reject(WacShaderReject::Backend);
     gpu.wacLastReject=WacShaderReject::None;return true;
+}
+static bool RenderWacClearNeutral(JunkiNotchUiController& ui,const ModSettings& cfg,const MaterialGeometry& g,const MaterialParameters& mp){
+    auto& gpu=ui.clearGpu;
+    if(!WantsWacClearShaderPath(ui,cfg,g,mp)||!ui.displayAffinityExcluded||!VerifyClearDxgiExclusion(ui)||!gpu.wacShader->supportsNeutral())return false;
+    const junki_wac::RoundedPillPx pill{g.left*g.dpiScale,g.topY*g.dpiScale,g.w*g.dpiScale,g.h*g.dpiScale,g.botR*g.dpiScale,g.dpiScale,
+        g.isFlushNotch&&g.earR>.5f?g.earR*g.dpiScale:0.f};
+    const junki_wac::GlassStyle style{!mp.isLight,mp.tintOpacity,mp.specularStrength,0.f,1.f};
+    return gpu.wacShader->renderNeutral(gpu.wacRtv.Get(),ui.canvasPxW,ui.canvasPxH,pill,style);
 }
 static bool UpdateDxgiBackdrop(JunkiNotchUiController& ui,const ModSettings& cfg,const MaterialGeometry& g,const MaterialParameters& mp,bool pollAllowed,bool& outGotUpdate){
     outGotUpdate=false;auto& bp=ui.backdrop;
@@ -31849,12 +31933,18 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
     ui.clearGpu.wacLastReject=WacShaderReject::Ineligible;
     const bool wacPreferred=!usingHostComposition&&activeTheme==JunkiNotchTheme::LiquidGlass&&WantsWacClearShaderPath(ui,cfg,geom,mp);
     const bool wacShaderFrame=wacPreferred&&RenderWacClearShader(ui,cfg,geom,mp,liveSourceBmp,liveSourceGen);
+    // On short capture gaps use the identical analytic contour on GPU with
+    // no SRV bound, leaving actual source refraction and telemetry distinct.
+    const bool wacNeutralFrame=wacPreferred&&!wacShaderFrame&&
+        (ui.clearGpu.wacLastReject==WacShaderReject::NoFrame||ui.clearGpu.wacLastReject==WacShaderReject::BodyGap)&&
+        RenderWacClearNeutral(ui,cfg,geom,mp);
     if(wacShaderFrame)ui.perfCounters.backdropSource=L"DXGI worker + Wac SM5";
+    else if(wacNeutralFrame)ui.perfCounters.backdropSource=L"Wac GPU neutral (no capture)";
     else if(wacPreferred)ui.perfCounters.backdropSource=L"DXGI worker + Wac safe veil";
     // Begin frame drawing
     ui.rt->BeginDraw();
     ui.rt->SetTransform(canvasTransform);
-    if(!wacShaderFrame)ui.rt->Clear(D2D1::ColorF(0, 0, 0, 0));
+    if(!wacShaderFrame&&!wacNeutralFrame)ui.rt->Clear(D2D1::ColorF(0, 0, 0, 0));
 
     if (cfg.idleBehavior == IdleBehavior::Autohide && ui.mode == JunkiNotchVisualMode::Compact && geom.h < 12.0f) {
         mc.brScratch->SetColor(mp.isLight ? D2D1::ColorF(0.90f, 0.91f, 0.94f, 0.42f) : D2D1::ColorF(0.06f, 0.06f, 0.07f, 0.45f));
@@ -31894,7 +31984,7 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
             }
             break;
         case JunkiNotchTheme::LiquidGlass: {
-            if(wacShaderFrame)break;
+            if(wacShaderFrame||wacNeutralFrame)break;
             // A missing/insufficient verified packet has the same capture-free
             // tint and directional rim as Stream/cooldown, not a second lens.
             if(wacPreferred){RenderCaptureFreeClearSurface(ui,geom,mp,fullCanvasRc);break;}
@@ -35035,7 +35125,7 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
     SyncInteractiveWindowRegion(ui, geom);
     if(SyncNativeClearLens(ui,cfg,geom,capDec))
         ui.perfCounters.backdropSource=L"Clear native live lens";
-    NoteWacShaderPresented(ui,wacShaderFrame); // only after successful foreground Present
+    NoteWacShaderPresented(ui,wacShaderFrame,wacNeutralFrame); // only after successful foreground Present
     if(ui.clearGpu.active){
         if(!PositionClearGpuVisualWindow(ui))NoteClearGpuFailure(ui,ClearGpuFailureStage::Position,E_FAIL);
         else if(!visualMoving)SettleClearGpuVisualClip(ui);

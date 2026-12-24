@@ -52,8 +52,8 @@ int main(){
         check(adapterName.empty(),"absence of eligible discrete adapter reports no silent iGPU fallback");
     }
 
-    check(ModSettings{}.clearGlassRenderer==ClearGlassRenderer::DiscreteGpu,
-          "new Clear renderer defaults to discrete GPU");
+    check(ModSettings{}.clearGlassRenderer==ClearGlassRenderer::Auto,
+          "new Clear renderer defaults to automatic");
     check(!ModSettings{}.clearGlassRealOptics,"advanced capture-excluded refraction is opt-in");
     // Exercise the real settings overlay decoder without writing registry/files or reading user keys.
     const auto oldLoading=StudioData::loading;auto oldDiff=StudioData::diff;
@@ -73,16 +73,16 @@ int main(){
     check(!SettingsStore::ReadClearCaptureExcludedOptIn(nullptr),
           "malformed new opt-in setting uses safe visible default");
     auto loadRenderer=[](){
-        return static_cast<ClearGlassRenderer>(ClampVal(SettingsStore::ReadIntMig(nullptr,L"materials.clearGlassRenderer",nullptr,0),0,1));
+        return ParseClearGlassRenderer(SettingsStore::ReadIntMig(nullptr,L"materials.clearGlassRenderer",nullptr,2));
     };
     StudioData::diff[L"materials.clearGlassRenderer"]={L"0",L"1"};
     check(loadRenderer()==ClearGlassRenderer::CpuGdi,"saved CPU renderer setting decoded");
     StudioData::diff[L"materials.clearGlassRenderer"]={L"1",L"0"};
     check(loadRenderer()==ClearGlassRenderer::DiscreteGpu,"saved discrete renderer setting decoded");
     StudioData::diff[L"materials.clearGlassRenderer"]={L"0",L"invalid"};
-    check(loadRenderer()==ClearGlassRenderer::DiscreteGpu,"malformed renderer text uses default");
+    check(loadRenderer()==ClearGlassRenderer::Auto,"malformed renderer text uses Auto default");
     StudioData::diff[L"materials.clearGlassRenderer"]={L"0",L"99"};
-    check(loadRenderer()==ClearGlassRenderer::CpuGdi,"out-of-range renderer setting is bounded");
+    check(loadRenderer()==ClearGlassRenderer::Auto,"out-of-range renderer setting uses Auto instead of changing explicit preferences");
     StudioData::loading=oldLoading;StudioData::diff=std::move(oldDiff);
     StudioData::base=std::move(oldBase);StudioData::current=std::move(oldCurrent);
 

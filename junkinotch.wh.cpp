@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.241
+// @version         3.9.0-rc.3-pro.243
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -761,7 +761,14 @@ enum class JunkiNotchStyle { Notch = 0, Pill = 1 };
 enum class IdleBehavior { Notch = 0, Minimal = 1, Autohide = 2 };
 enum class JunkiNotchTheme { Solid = 0, Acrylic = 1, LiquidGlass = 2, Mica = 3 };
 enum class AlternateMaterialPreset { Original, Matte, Frosted, ClearGlass };
-enum class ClearGlassRenderer { DiscreteGpu=0, CpuGdi=1 };
+// Preserve explicit saved 0/1 choices; missing or unknown selects Auto.
+enum class ClearGlassRenderer { DiscreteGpu=0, CpuGdi=1, Auto=2 };
+static ClearGlassRenderer ParseClearGlassRenderer(int v){
+    return v==0?ClearGlassRenderer::DiscreteGpu:v==1?ClearGlassRenderer::CpuGdi:ClearGlassRenderer::Auto;
+}
+static bool UsesClearGpuRenderer(ClearGlassRenderer r){
+    return r==ClearGlassRenderer::Auto||r==ClearGlassRenderer::DiscreteGpu;
+}
 static AlternateMaterialPreset ParseAlternateMaterialPreset(std::wstring_view name) {
     if(name==L"wac_matte")return AlternateMaterialPreset::Matte;
     if(name==L"wac_frosted")return AlternateMaterialPreset::Frosted;
@@ -812,7 +819,7 @@ struct ModSettings {
     JunkiNotchTheme theme = JunkiNotchTheme::LiquidGlass;
     AlternateMaterialPreset alternatePreset = AlternateMaterialPreset::Original;
     bool clearGlassRealOptics=false; // Explicit opt-in; all existing materials remain capturable.
-    ClearGlassRenderer clearGlassRenderer=ClearGlassRenderer::DiscreteGpu;
+    ClearGlassRenderer clearGlassRenderer=ClearGlassRenderer::Auto;
     int clearGlassTint=15,clearGlassSpecular=70,clearGlassRefraction=80,clearGlassMagnify=112;
     int appearanceTint = -1;
     bool appearanceGlass = true, appearancePageIcons = true, appearanceMotionBlur = true;
@@ -3552,7 +3559,7 @@ StudioData::begin();
         s.blurStrength = ClampVal(ReadIntMig(hKey, L"materials.blurStrength", L"blurStrength", 100), 40, 200);
         s.alternatePreset = ParseAlternateMaterialPreset(ReadStrMig(hKey,L"materials.alternatePreset",nullptr,L"original"));
         s.clearGlassRealOptics=ReadClearCaptureExcludedOptIn(hKey);
-        s.clearGlassRenderer=static_cast<ClearGlassRenderer>(ClampVal(ReadIntMig(hKey,L"materials.clearGlassRenderer",nullptr,0),0,1));
+        s.clearGlassRenderer=ParseClearGlassRenderer(ReadIntMig(hKey,L"materials.clearGlassRenderer",nullptr,2));
         s.clearGlassTint=ClampVal(ReadIntMig(hKey,L"materials.clearGlassTint",nullptr,15),0,80);
         s.clearGlassSpecular=ClampVal(ReadIntMig(hKey,L"materials.clearGlassSpecular",nullptr,70),0,100);
         s.clearGlassRefraction=ClampVal(ReadIntMig(hKey,L"materials.clearGlassRefraction",nullptr,80),0,100);
@@ -9878,6 +9885,10 @@ struct WacRoiEnvelope {
 };
 struct BackdropProvider {
     WacRoiEnvelope wacEnvelope{};
+    ComPtr<IDXGIOutputDuplication> directDupl;
+    ComPtr<ID3D11RenderTargetView> directCanvasRtv;
+    ClearDxgiRequest directPrevious{};
+    ULONGLONG directLastPoll=0;
     HMONITOR boundMon=nullptr;
     RECT outRect{};
     int stageW=0,stageH=0;
@@ -11710,6 +11721,34 @@ public:
         }else context_->UpdateSubresource(backdrop_.get(),0,nullptr,pixels,w*4,0);
         key_=key;roi_=roi;valid_=true;return S_OK;
     }
+    // Same-device GPU crop only. It is never an unrestricted frame SRV;
+    // private backing texture contains precisely the verified sanitized ROI.
+    HRESULT uploadGpu(const PacketKey& key,const RECT& roi,ID3D11Texture2D* desktop,const D3D11_BOX& src){
+        valid_=false;
+        auto invalid=[&](){invalidate();return E_INVALIDARG;};
+        if(!device_||!context_||!desktop||!key.generation||!key.maskEpoch||
+           key.canvasW<=0||key.canvasH<=0||roi.left<0||roi.top<0||roi.right>key.canvasW||roi.bottom>key.canvasH||
+           roi.right<=roi.left||roi.bottom<=roi.top)return invalid();
+        const UINT w=UINT(roi.right-roi.left),h=UINT(roi.bottom-roi.top);
+        D3D11_TEXTURE2D_DESC srcDesc{};desktop->GetDesc(&srcDesc);
+        Com<ID3D11Device> sourceDevice;desktop->GetDevice(sourceDevice.put());
+        if(sourceDevice.get()!=device_.get()||srcDesc.Format!=DXGI_FORMAT_B8G8R8A8_UNORM||
+           srcDesc.SampleDesc.Count!=1||srcDesc.ArraySize!=1||src.left>=src.right||src.top>=src.bottom||
+           src.right>srcDesc.Width||src.bottom>srcDesc.Height||src.front!=0||src.back!=1||
+           src.right-src.left!=w||src.bottom-src.top!=h||w>D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION||
+           h>D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION)return invalid();
+        D3D11_TEXTURE2D_DESC d{};if(backdrop_)backdrop_->GetDesc(&d);
+        HRESULT hr=S_OK;
+        if(!backdrop_||d.Width!=w||d.Height!=h){
+            backdropView_.reset();backdrop_.reset();d={};d.Width=w;d.Height=h;d.MipLevels=1;d.ArraySize=1;
+            d.Format=DXGI_FORMAT_B8G8R8A8_UNORM;d.SampleDesc.Count=1;d.Usage=D3D11_USAGE_DEFAULT;d.BindFlags=D3D11_BIND_SHADER_RESOURCE;
+            if(FAILED(hr=device_->CreateTexture2D(&d,nullptr,backdrop_.put()))||
+               FAILED(hr=device_->CreateShaderResourceView(backdrop_.get(),nullptr,backdropView_.put()))){invalidate();return hr;}
+        }
+        context_->CopySubresourceRegion(backdrop_.get(),0,0,0,0,desktop,0,&src);
+        key_=key;roi_=roi;valid_=true;return S_OK;
+    }
+    ID3D11Texture2D* gpuCrop()const{return valid_?backdrop_.get():nullptr;}
     // Prototyped surface is exactly WacIsland's symmetric rounded rectangle.
     // requiredROI is the caller's safe current capture requirement (48 DIP
     // maximum Wac reach, clipped to actual monitor); it MUST contain the
@@ -11821,7 +11860,7 @@ struct WacOpticsRecoveryState {
     }
 };
 struct ClearGpuPresenter {
-    bool active=false,styleApplied=false,detached=false;HMONITOR monitor=nullptr;uint64_t regionSerial=0;
+    bool active=false,styleApplied=false,detached=false,directOutput=false;HMONITOR monitor=nullptr;uint64_t regionSerial=0;
     HWND visualHwnd=nullptr;int visualX=0,visualY=0;
     std::wstring adapterName;
     RECT visualClip{};bool clipValid=false,clipExpanded=false;
@@ -11921,7 +11960,8 @@ struct JunkiNotchUiController {
     ComPtr<ID2D1RenderTarget> rt;
     ComPtr<ID2D1DCRenderTarget> gdiRt;
     ComPtr<ID2D1DeviceContext> dc;
-    ClearGpuPresenter clearGpu;ClearGpuRecoveryState clearGpuRecovery;bool clearGpuFailed=false,clearGpuRestoreVisible=false,clearCpuSurface=false,clearCaptureAffinityVerified=false;HRESULT clearGpuError=S_OK;
+    ClearGpuPresenter clearGpu;ClearGpuRecoveryState clearGpuRecovery;
+    ClearGlassRenderer clearRendererRequest=ClearGlassRenderer::Auto;bool clearRendererRequestKnown=false;bool clearGpuFailed=false,clearGpuRestoreVisible=false,clearCpuSurface=false,clearCaptureAffinityVerified=false;HRESULT clearGpuError=S_OK;
     ComPtr<IDWriteFactory> dwriteFactory;
     ComPtr<IWICImagingFactory> wicFactory;
 
@@ -12851,6 +12891,7 @@ static std::vector<ActivityId> ResolveControlCenterFavorites(const ModSettings& 
 // ============================================================================
 
 static void ReleaseDxgiCapture(BackdropProvider& bp) {
+    bp.directDupl.Reset();bp.directCanvasRtv.Reset();bp.directPrevious={};bp.directLastPoll=0;
     // Stop and join before any caller can clear WDA or destroy the window. Worker never waits on UI.
     if(auto worker=std::move(bp.worker)){
         worker->cancelled.store(true,std::memory_order_release);worker->mailbox.stop();
@@ -12924,7 +12965,7 @@ static bool NoteClearDxgiMaskState(JunkiNotchUiController& ui,bool masked){
     bp.hasFrame=false;bp.validCanvasPxRc=RECT{};
     if(!bp.rawSnapPixels.empty())SecureZeroMemory(bp.rawSnapPixels.data(),bp.rawSnapPixels.size());
     if(!bp.snapPixels.empty())SecureZeroMemory(bp.snapPixels.data(),bp.snapPixels.size());
-    bp.snapBmp.Reset();
+    bp.snapBmp.Reset();bp.directCanvasRtv.Reset();
     bp.snapGen=g_backdropSnapGen.fetch_add(1,std::memory_order_acq_rel);
     InvalidateMaterialCaches(ui,true);
     ResetMaterialEffects(ui.matCache);
@@ -13204,7 +13245,7 @@ static void DestroyClearGpuPresenter(JunkiNotchUiController& ui){
     gpu.bitmap.Reset();gpu.context.Reset();gpu.d2dDevice.Reset();gpu.visual.Reset();gpu.target.Reset();gpu.composition.Reset();gpu.swap.Reset();gpu.device.Reset();
     if(gpu.visualHwnd&&IsWindow(gpu.visualHwnd))DestroyWindow(gpu.visualHwnd);
     gpu.visualHwnd=nullptr;UnregisterClassW(kClearGpuVisualClass,GetModuleHandleW(nullptr));
-    gpu.active=false;gpu.styleApplied=false;gpu.detached=false;gpu.regionSerial=0;gpu.monitor=nullptr;gpu.adapterName.clear();gpu.clipValid=false;gpu.clipExpanded=false;gpu.clipSettleDeferrals=0;gpu.clipSettleRetryAt=0;ui.clearDxgiFramePresented=false;
+    gpu.active=false;gpu.styleApplied=false;gpu.detached=false;gpu.directOutput=false;gpu.regionSerial=0;gpu.monitor=nullptr;gpu.adapterName.clear();gpu.clipValid=false;gpu.clipExpanded=false;gpu.clipSettleDeferrals=0;gpu.clipSettleRetryAt=0;ui.clearDxgiFramePresented=false;
 }
 static bool IsClearDiscreteAdapterDescription(const DXGI_ADAPTER_DESC1& desc,bool architectureKnown,bool uma){
     return architectureKnown&&!uma&&desc.DedicatedVideoMemory>0&&!(desc.Flags&(DXGI_ADAPTER_FLAG_SOFTWARE|DXGI_ADAPTER_FLAG_REMOTE));
@@ -13234,9 +13275,24 @@ static ComPtr<IDXGIAdapter1> SelectClearDiscreteAdapter(std::wstring& name){
     }
     FreeLibrary(d3d12);return result;
 }
-static HRESULT InitClearGpuPresenter(JunkiNotchUiController& ui){
+static ComPtr<IDXGIAdapter1> SelectClearOutputAdapter(HMONITOR monitor,std::wstring& name){
+    name.clear();if(!monitor)return {};
+    ComPtr<IDXGIFactory1> factory;if(FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1),factory.PutVoid())))return {};
+    for(UINT i=0;;++i){
+        ComPtr<IDXGIAdapter1> adapter;if(FAILED(factory->EnumAdapters1(i,adapter.Put())))break;
+        DXGI_ADAPTER_DESC1 ad{};if(FAILED(adapter->GetDesc1(&ad))||(ad.Flags&(DXGI_ADAPTER_FLAG_SOFTWARE|DXGI_ADAPTER_FLAG_REMOTE)))continue;
+        for(UINT j=0;;++j){ComPtr<IDXGIOutput> output;if(FAILED(adapter->EnumOutputs(j,output.Put())))break;
+            DXGI_OUTPUT_DESC d{};if(SUCCEEDED(output->GetDesc(&d))&&d.AttachedToDesktop&&d.Monitor==monitor&&d.Rotation==DXGI_MODE_ROTATION_IDENTITY){
+                name=ad.Description;return adapter;}
+        }
+    }
+    return {};
+}
+static HRESULT InitClearGpuPresenter(JunkiNotchUiController& ui,ClearGlassRenderer renderer=ClearGlassRenderer::DiscreteGpu){
     auto& gpu=ui.clearGpu;if(!ui.hwnd||!ui.d2dFactory||ui.canvasPxW<=0||ui.canvasPxH<=0)return E_INVALIDARG;
-    auto discrete=SelectClearDiscreteAdapter(gpu.adapterName);if(!discrete)return DXGI_ERROR_NOT_FOUND;
+    if(!UsesClearGpuRenderer(renderer))return E_INVALIDARG;
+    const bool direct=renderer==ClearGlassRenderer::Auto;
+    auto discrete=direct?SelectClearOutputAdapter(ui.hMon,gpu.adapterName):SelectClearDiscreteAdapter(gpu.adapterName);if(!discrete)return DXGI_ERROR_NOT_FOUND;
     HideForClearGpuSwitch(ui);
     if(!BlankClearGpuCoordinator(ui)||!CreateClearGpuVisualWindow(ui))return E_FAIL;
     // Both native HWNDs must be excluded before any desktop frame is acquired.
@@ -13278,7 +13334,11 @@ static HRESULT InitClearGpuPresenter(JunkiNotchUiController& ui){
         if(SUCCEEDED(shaderHr))gpu.wacShader=std::move(shader);
         else{gpu.wacRtv.Reset();if(g_whModContextActive.load(std::memory_order_acquire))Wh_Log(L"Wac SM5 unavailable: 0x%08X",static_cast<unsigned>(shaderHr));}
     }
-    ui.dc=gpu.context;gpu.active=true;gpu.detached=false;gpu.monitor=ui.hMon;gpu.regionSerial=0;return S_OK;
+    // Auto must be able to bind a private GPU crop into the exact material.
+    // If the shader is unavailable, report CPU fallback instead of silently
+    // running a cross-adapter CPU readback behind an Auto GPU status label.
+    if(direct&&(!gpu.wacShader||!gpu.wacRtv))return E_NOTIMPL;
+    ui.dc=gpu.context;gpu.active=true;gpu.detached=false;gpu.directOutput=direct;gpu.monitor=ui.hMon;gpu.regionSerial=0;return S_OK;
 }
 // Optional QA-only numeric marker: the reader creates this small local mapping.
 // No background logging, screen samples, titles or content. Once per 250 ms at
@@ -13377,7 +13437,7 @@ static void NoteWacShaderPresented(JunkiNotchUiController& ui,bool shader,bool n
             v.gpuFailed=ui.clearGpuFailed;v.stage=DWORD(ui.clearGpuRecovery.lastStage);v.error=DWORD(ui.clearGpuRecovery.lastError);
             v.attempts=ui.clearGpuRecovery.attempts;v.retryAt=ui.clearGpuRecovery.retryAt;
             r->v4.recoveryHoldFrames=gpu.wacRecoveryHoldFrames;r->v4.recoveryMixedFrames=gpu.wacRecoveryMixedFrames;
-            r->v4.mixPermille=shader?1000u:mixed?DWORD(std::lround(1000.f*ClampVal(freshMix,0.f,1.f))):0u;r->v4.reserved=0;
+            r->v4.mixPermille=shader?1000u:mixed?DWORD(std::lround(1000.f*ClampVal(freshMix,0.f,1.f))):0u;r->v4.reserved=(gpu.directOutput&&ui.backdrop.directDupl)?1u:0u;
             auto worker=ui.backdrop.worker;
             r->workerGeneration=worker?worker->generation:0;
             r->maskInitial=worker?worker->qaMaskInitial.load(std::memory_order_relaxed):0;
@@ -13404,10 +13464,14 @@ static HRESULT PresentClearGpu(JunkiNotchUiController& ui){return ui.clearGpu.ac
 static bool RequestedClearGpuPresenter(const JunkiNotchUiController& ui,const ModSettings& cfg){
     return !ui.studioSample&&ui.hwnd&&ui.inputHwnd&&IsWindow(ui.inputHwnd)&&
         cfg.alternatePreset==AlternateMaterialPreset::ClearGlass&&cfg.appearanceGlass&&cfg.clearGlassRealOptics&&cfg.liveBackdrop&&
-        cfg.clearGlassRenderer==ClearGlassRenderer::DiscreteGpu&&
+        UsesClearGpuRenderer(cfg.clearGlassRenderer)&&
         !cfg.diagnosticBackdrop&&!ui.hasQuickTheme&&ui.systemTransparencyEnabled&&!ui.highContrastActive;
 }
 
+static bool ClearGpuRendererMatches(const JunkiNotchUiController& ui,const ModSettings& cfg){
+    return !ui.clearGpu.active||(UsesClearGpuRenderer(cfg.clearGlassRenderer)&&
+        ui.clearGpu.directOutput==(cfg.clearGlassRenderer==ClearGlassRenderer::Auto));
+}
 static bool WantsClearGpuPresenter(const JunkiNotchUiController& ui,const ModSettings& cfg){
     return !ui.clearGpuFailed&&RequestedClearGpuPresenter(ui,cfg);
 }
@@ -13565,9 +13629,20 @@ static bool EnsureMaterialBrushes(JunkiNotchUiController& ui) {
 }
 
 static bool EnsureRenderSurface(JunkiNotchUiController& ui, const ModSettings& cfg) {
+    const bool changedRenderer=ui.clearRendererRequestKnown&&ui.clearRendererRequest!=cfg.clearGlassRenderer;
+    ui.clearRendererRequest=cfg.clearGlassRenderer;ui.clearRendererRequestKnown=true;
+    if(changedRenderer){
+        // Switching renderer invalidates the prior source before any HWND or
+        // device reconfiguration. Never publish a previously captured texture.
+        if(ui.clearGpu.active)HideForClearGpuSwitch(ui);
+        PurgeClearDxgiBackdrop(ui);
+        ui.clearGpuFailed=false;ui.clearGpuError=S_OK;ui.clearGpuRecovery={};
+        ui.clearDxgiRetryAt=0;ui.clearDxgiRestarts=0;ui.clearDxgiFailure=nullptr;ui.clearDxgiError=S_OK;
+        ui.surfaceDirty=true;ui.renderDirty=true;
+    }
     TryClearGpuRecovery(ui,cfg);
     const bool wantGpu=WantsClearGpuPresenter(ui,cfg),wantCpu=WantsClearCpuRenderer(ui,cfg);
-    if (ui.rt && !ui.surfaceDirty&&ui.clearGpu.active==wantGpu&&ui.clearCpuSurface==wantCpu) {
+    if (ui.rt && !ui.surfaceDirty&&ui.clearGpu.active==wantGpu&&ui.clearCpuSurface==wantCpu&&ClearGpuRendererMatches(ui,cfg)&&(!wantGpu||ui.clearGpu.monitor==ui.hMon)) {
         return true;
     }
     ui.surfaceDirty = false;
@@ -13621,7 +13696,7 @@ static bool EnsureRenderSurface(JunkiNotchUiController& ui, const ModSettings& c
     int wantPxW = static_cast<int>(std::ceil(wantDipW * ui.dpiScale));
     int wantPxH = static_cast<int>(std::ceil(wantDipH * ui.dpiScale));
 
-    if (ui.rt && ui.canvasPxW == wantPxW && ui.canvasPxH == wantPxH&&ui.clearGpu.active==wantGpu&&ui.clearCpuSurface==wantCpu&&(!wantGpu||ui.clearGpu.monitor==ui.hMon)) {
+    if (ui.rt && ui.canvasPxW == wantPxW && ui.canvasPxH == wantPxH&&ui.clearGpu.active==wantGpu&&ui.clearCpuSurface==wantCpu&&(!wantGpu||ui.clearGpu.monitor==ui.hMon)&&ClearGpuRendererMatches(ui,cfg)&&!changedRenderer) {
         EnsureMaterialBrushes(ui);
         return true;
     }
@@ -13634,7 +13709,7 @@ static bool EnsureRenderSurface(JunkiNotchUiController& ui, const ModSettings& c
     ui.canvasPxH = wantPxH;
 
     if(wantGpu){
-        const HRESULT hr=InitClearGpuPresenter(ui);
+        const HRESULT hr=InitClearGpuPresenter(ui,cfg.clearGlassRenderer);
         if(FAILED(hr)){
             NoteClearGpuFailure(ui,ClearGpuFailureStage::Initialize,hr);
             DestroyRenderSurface(ui);
@@ -14604,12 +14679,12 @@ static float WacSoftenUndershoot(float value,float rest,float room){
     return distance==0.f?value:rest-distance/(1.f+distance/room);
 }
 static bool IsWacClearClassic(const ModSettings& cfg){
-    return cfg.islandStyle==JunkiNotchStyle::Notch&&cfg.clearGlassRealOptics&&cfg.clearGlassRenderer==ClearGlassRenderer::DiscreteGpu&&
+    return cfg.islandStyle==JunkiNotchStyle::Notch&&cfg.clearGlassRealOptics&&UsesClearGpuRenderer(cfg.clearGlassRenderer)&&
         cfg.appearanceGlass&&cfg.alternatePreset==AlternateMaterialPreset::ClearGlass&&cfg.liveBackdrop;
 }
 static bool IsWacExactCompactStyle(const ModSettings& cfg){
     return (cfg.islandStyle==JunkiNotchStyle::Pill||cfg.islandStyle==JunkiNotchStyle::Notch)&&
-        cfg.clearGlassRealOptics&&cfg.clearGlassRenderer==ClearGlassRenderer::DiscreteGpu&&cfg.appearanceGlass&&
+        cfg.clearGlassRealOptics&&UsesClearGpuRenderer(cfg.clearGlassRenderer)&&cfg.appearanceGlass&&
         cfg.alternatePreset==AlternateMaterialPreset::ClearGlass&&cfg.liveBackdrop&&!cfg.diagnosticBackdrop;
 }
 static bool WacCompactPolishEligible(const JunkiNotchUiController& ui,const ModSettings& cfg){
@@ -19082,6 +19157,46 @@ static int ClearDxgiPollInterval(int profileInterval,bool active){
     if(active)return profileInterval<=32?14:profileInterval<=45?24:profileInterval;
     return profileInterval<=70?30:profileInterval<=100?48:profileInterval;
 }
+// Output-GPU direct path can afford a short nonblocking poll deadline;
+// explicit low-power profiles retain their longer intervals.
+static int DirectOutputGpuPollInterval(int profileInterval,bool active,int monitorHz){
+    if(active&&profileInterval>45)return profileInterval;
+    if(!active&&profileInterval>100)return profileInterval;
+    if(!active)return profileInterval<=70?20:33;
+    const int frame=std::clamp(1000/std::clamp(monitorHz,1,1000),8,20);
+    return profileInterval<=32?frame:20;
+}
+// DDA metadata coordinates are physical output pixels, not canvas/desktop
+// coordinates. Conservative on malformed rectangles or arithmetic overflow.
+static bool DirectOutputGpuMetadataAffectsRoi(const RECT& roi,const RECT* dirty,size_t dirtyCount,
+                                               const DXGI_OUTDUPL_MOVE_RECT* moves,size_t moveCount){
+    if(IsRectEmpty(&roi)||(!dirty&&dirtyCount)||(!moves&&moveCount))return true;
+    auto overlaps=[&](const RECT& r){RECT hit{};return IsRectEmpty(&r)||IntersectRect(&hit,&r,&roi);};
+    for(size_t i=0;i<dirtyCount;++i)if(overlaps(dirty[i]))return true;
+    for(size_t i=0;i<moveCount;++i){
+        const auto& m=moves[i];if(overlaps(m.DestinationRect))return true;
+        const int64_t right=int64_t(m.SourcePoint.x)+int64_t(m.DestinationRect.right)-m.DestinationRect.left;
+        const int64_t bottom=int64_t(m.SourcePoint.y)+int64_t(m.DestinationRect.bottom)-m.DestinationRect.top;
+        if(right>LONG_MAX||right<LONG_MIN||bottom>LONG_MAX||bottom<LONG_MIN)return true;
+        const RECT source{m.SourcePoint.x,m.SourcePoint.y,LONG(right),LONG(bottom)};
+        if(overlaps(source))return true;
+    }
+    return false;
+}
+static bool DirectOutputGpuFrameAffectsRoi(IDXGIOutputDuplication* dup,const DXGI_OUTDUPL_FRAME_INFO& info,const RECT& roi){
+    // A bounded stack buffer avoids a heap allocation per poll. If metadata
+    // doesn't fit or cannot be read, refresh the ROI rather than guess.
+    std::array<RECT,256> dirty;std::array<DXGI_OUTDUPL_MOVE_RECT,128> moves;
+    if(!dup||!info.TotalMetadataBufferSize||info.TotalMetadataBufferSize>sizeof(dirty)+sizeof(moves))return true;
+    UINT dirtyBytes=0,moveBytes=0;
+    if(FAILED(dup->GetFrameMoveRects(UINT(sizeof(moves)),moves.data(),&moveBytes))||
+       FAILED(dup->GetFrameDirtyRects(UINT(sizeof(dirty)),dirty.data(),&dirtyBytes))||
+       moveBytes>sizeof(moves)||dirtyBytes>sizeof(dirty)||moveBytes%sizeof(moves[0])||dirtyBytes%sizeof(dirty[0]))return true;
+    // No rectangles for a desktop presentation is an ambiguous report:
+    // fall back to normal refresh. Pointer-only frames are handled earlier.
+    if(!dirtyBytes&&!moveBytes)return true;
+    return DirectOutputGpuMetadataAffectsRoi(roi,dirty.data(),dirtyBytes/sizeof(dirty[0]),moves.data(),moveBytes/sizeof(moves[0]));
+}
 [[maybe_unused]] static bool ClearDxgiRequiresFreshRoi(bool expanding,bool maskChanged,bool masked,const DXGI_OUTDUPL_FRAME_INFO& fi){
     // Never reuse pre-mask pixels; when Windows reports masked content, refresh on
     // each actual desktop presentation. Pointer-only frames carry no new pixels.
@@ -19146,7 +19261,7 @@ static bool WantsWacClearShaderPath(const JunkiNotchUiController& ui,const ModSe
                                     const MaterialParameters& mp){
     const auto& gpu=ui.clearGpu;
     return gpu.active&&!gpu.detached&&!ui.clearGpuFailed&&gpu.wacShader&&gpu.wacRtv&&
-       cfg.clearGlassRealOptics&&cfg.clearGlassRenderer==ClearGlassRenderer::DiscreteGpu&&
+       cfg.clearGlassRealOptics&&UsesClearGpuRenderer(cfg.clearGlassRenderer)&&
        cfg.appearanceGlass&&cfg.liveBackdrop&&!cfg.diagnosticBackdrop&&!ui.studioSample&&!ui.hasQuickTheme&&
        !ui.workstationLocked&&!ui.hiddenByFullscreen&&!ui.screenshotHiding&&!ui.highContrastActive&&
        mp.clearGlass()&&mp.transparencyEnabled&&mp.materialOpacity>=.999f&&g.h>=12.f&&(!(g.isFlushNotch&&g.earR>.5f)||gpu.wacShader->supportsClassic())&&
@@ -19196,10 +19311,139 @@ static bool RenderWacClearNeutral(JunkiNotchUiController& ui,const ModSettings& 
     const junki_wac::GlassStyle style{!mp.isLight,mp.tintOpacity,mp.specularStrength,0.f,1.f};
     return gpu.wacShader->renderNeutral(gpu.wacRtv.Get(),ui.canvasPxW,ui.canvasPxH,pill,style);
 }
+// Same immediate device as Wac renderer. No staging textures, CPU pixel
+// reads, cross-adapter texture handles, or alternate capture provider.
+static bool UpdateDirectOutputGpuBackdrop(JunkiNotchUiController& ui,const MaterialGeometry& g,bool& got){
+    auto& bp=ui.backdrop;auto& gpu=ui.clearGpu;got=false;
+    if(!gpu.active||!gpu.device||!gpu.wacShader||!gpu.context||!VerifyClearDxgiExclusion(ui)){
+        BackOffClearDxgi(ui,L"Auto output GPU unavailable",E_ACCESSDENIED);return false;
+    }
+    if(bp.worker&&(bp.boundMon!=ui.hMon||bp.stageW!=ui.canvasPxW||bp.stageH!=ui.canvasPxH||
+       bp.worker->visualHwnd!=gpu.visualHwnd||!bp.directDupl))PurgeClearDxgiBackdrop(ui);
+    if(!bp.directDupl){
+        const auto now=GetTickCount64();if(bp.lastRetryMs&&now-bp.lastRetryMs<500)return false;
+        bp.lastRetryMs=now;
+        ComPtr<IDXGIDevice> dx;ComPtr<IDXGIAdapter> adapter;HRESULT hr=gpu.device->QueryInterface(__uuidof(IDXGIDevice),dx.PutVoid());
+        if(SUCCEEDED(hr))hr=dx->GetAdapter(adapter.Put());
+        if(FAILED(hr)){RetryClearDxgi(ui,L"Output GPU device adapter",hr);return false;}
+        for(UINT i=0;;++i){ComPtr<IDXGIOutput> out;if(FAILED(adapter->EnumOutputs(i,out.Put())))break;
+            DXGI_OUTPUT_DESC d{};if(FAILED(out->GetDesc(&d))||!d.AttachedToDesktop||d.Monitor!=ui.hMon||d.Rotation!=DXGI_MODE_ROTATION_IDENTITY)continue;
+            ComPtr<IDXGIOutput1> out1;hr=out->QueryInterface(__uuidof(IDXGIOutput1),out1.PutVoid());
+            if(SUCCEEDED(hr)&&VerifyClearDxgiExclusion(ui))hr=out1->DuplicateOutput(gpu.device.Get(),bp.directDupl.Put());else if(SUCCEEDED(hr))hr=E_ACCESSDENIED;
+            if(FAILED(hr)){RetryClearDxgi(ui,L"Output GPU duplication",hr);return false;}
+            bp.outRect=d.DesktopCoordinates;break;
+        }
+        if(!bp.directDupl){RetryClearDxgi(ui,L"Output GPU monitor unavailable",DXGI_ERROR_NOT_FOUND);return false;}
+        bp.worker=std::make_shared<ClearDxgiWorker>(ui.hwnd,ui.hMon,bp.workerNextGeneration++,gpu.visualHwnd);
+        bp.boundMon=ui.hMon;bp.stageW=ui.canvasPxW;bp.stageH=ui.canvasPxH;
+        bp.directPrevious={};bp.directLastPoll=0;
+    }
+    auto worker=bp.worker;const auto now=GetTickCount64();
+    const bool compact=ui.mode==JunkiNotchVisualMode::Compact&&ui.spW.IsSettled(.12f)&&ui.spH.IsSettled(.12f);
+    auto choose=[&](){return bp.wacEnvelope.choose(RequiredClearDxgiRegion(ui,g,true,42.f,12.f),worker->generation,
+        worker->mailbox.maskEpoch(),ui.lastWinX,ui.lastWinY,ui.canvasPxW,ui.canvasPxH,compact,now);};
+    RECT need=choose();if(IsRectEmpty(&need))return false;
+    const bool active=ClearDxgiCaptureActive(ui,now);
+    const auto reqInterval=DirectOutputGpuPollInterval(active?bp.dxgiActiveMinMs:bp.dxgiIdleMinMs,active,ui.monitorHz);
+    if(bp.directLastPoll&&now-bp.directLastPoll<static_cast<ULONGLONG>(reqInterval))return bp.hasFrame&&bp.snapBmp;
+    bp.directLastPoll=now;++ui.perfCounters.dxgiPolls;
+    if(!VerifyClearDxgiExclusion(ui)){BackOffClearDxgi(ui,L"Output GPU exclusion lost before acquire",E_ACCESSDENIED);return false;}
+    DXGI_OUTDUPL_FRAME_INFO info{};ComPtr<IDXGIResource> resource;
+    HRESULT hr=bp.directDupl->AcquireNextFrame(0,&info,resource.Put());
+    if(hr==DXGI_ERROR_WAIT_TIMEOUT)return bp.hasFrame&&bp.snapBmp;
+    if(FAILED(hr)){RetryClearDxgi(ui,L"Output GPU acquire",hr);return false;}
+    // Retain duplication ref until ReleaseFrame, including early returns
+    // that purge the owner's reference. No call to Map/Flush is needed.
+    struct FrameGuard{ComPtr<IDXGIOutputDuplication> dup;void release(){if(dup){dup->ReleaseFrame();dup.Reset();}}~FrameGuard(){release();}} frame{bp.directDupl};
+    const bool masked=info.ProtectedContentMaskedOut!=FALSE;
+    const bool changed=!bp.maskStateKnown||bp.lastProtectedMaskedOut!=masked;
+    LARGE_INTEGER stamp{};
+    if(changed){
+        if(!bp.maskStateKnown)++worker->qaMaskInitial;
+        else if(!info.LastPresentTime.QuadPart&&!info.AccumulatedFrames&&!info.TotalMetadataBufferSize&&info.LastMouseUpdateTime.QuadPart)++worker->qaMaskPointer;
+        else if(info.LastPresentTime.QuadPart||info.AccumulatedFrames||info.TotalMetadataBufferSize)++worker->qaMaskDesktop;
+        else ++worker->qaMaskOther;
+        QueryPerformanceCounter(&stamp);
+        NoteClearDxgiWorkerEpoch(ui,worker->mailbox.advanceMask(masked),masked);bp.directPrevious={};got=true;
+        need=choose();
+    }
+    ClearDxgiRequest req{need,ui.lastWinX,ui.lastWinY,ui.canvasPxW,ui.canvasPxH,reqInterval,!IsRectEmpty(&need)};
+    if(!req.valid)return false;
+    if(SameClearDxgiRequest(req,bp.directPrevious)&&!changed&&!info.LastPresentTime.QuadPart&&!info.TotalMetadataBufferSize)
+        return bp.hasFrame&&bp.snapBmp;
+    RECT screen{req.originX+need.left,req.originY+need.top,req.originX+need.right,req.originY+need.bottom},box{};
+    if(!IntersectRect(&box,&screen,&bp.outRect))return false;
+    RECT roi{box.left-req.originX,box.top-req.originY,box.right-req.originX,box.bottom-req.originY};
+    const RECT outputRoi{box.left-bp.outRect.left,box.top-bp.outRect.top,box.right-bp.outRect.left,box.bottom-bp.outRect.top};
+    const D3D11_BOX src{UINT(outputRoi.left),UINT(outputRoi.top),0,UINT(outputRoi.right),UINT(outputRoi.bottom),1};
+    // New identity, newly masked source or masked desktop changes always
+    // refresh. Only an unchanged, unmasked, fully valid ROI may use the
+    // compositor's dirty/move metadata to skip needless GPU work.
+    if(!changed&&!masked&&SameClearDxgiRequest(req,bp.directPrevious)&&ClearDxgiFrameIdentityValid(ui)&&
+       EqualRect(&roi,&bp.validCanvasPxRc)&&!DirectOutputGpuFrameAffectsRoi(bp.directDupl.Get(),info,outputRoi))
+        return true;
+    ComPtr<ID3D11Texture2D> desktop;
+    if(!resource||FAILED(hr=resource->QueryInterface(__uuidof(ID3D11Texture2D),desktop.PutVoid()))||!desktop){
+        frame.release();RetryClearDxgi(ui,L"Output GPU desktop resource",E_FAIL);return false;}
+    if(!VerifyClearDxgiExclusion(ui)){frame.release();BackOffClearDxgi(ui,L"Output GPU exclusion lost before copy",E_ACCESSDENIED);return false;}
+    const auto gen=g_backdropSnapGen.fetch_add(1,std::memory_order_acq_rel);
+    const junki_wac::PacketKey key{worker->generation,bp.workerEpoch,req.originX,req.originY,req.canvasW,req.canvasH,gen};
+    if(FAILED(hr=gpu.wacShader->uploadGpu(key,roi,desktop.Get(),src))){
+        frame.release();RetryClearDxgi(ui,L"Output GPU ROI copy",hr);return false;}
+    frame.release();desktop.Reset();resource.Reset();
+    // D2D compatibility surface is GPU-only. Ignore DDA's unspecified alpha,
+    // retain exact RGB, no CPU-backed snapshot is constructed.
+    ComPtr<IDXGISurface> surface;ComPtr<ID2D1Bitmap1> crop;
+    const auto props=D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE,D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_IGNORE),96.f,96.f);
+    if(FAILED(hr=gpu.wacShader->gpuCrop()->QueryInterface(__uuidof(IDXGISurface),surface.PutVoid()))||
+       FAILED(hr=gpu.context->CreateBitmapFromDxgiSurface(surface.Get(),&props,crop.Put()))){
+        frame.release();RetryClearDxgi(ui,L"Output GPU D2D crop",hr);return false;}
+    bool clearCanvas=!SameClearDxgiRequest(req,bp.directPrevious)||!EqualRect(&roi,&bp.validCanvasPxRc);
+    if(!bp.snapBmp||!bp.directCanvasRtv||bp.snapW!=ui.canvasPxW||bp.snapH!=ui.canvasPxH){
+        bp.snapBmp.Reset();bp.directCanvasRtv.Reset();ComPtr<ID2D1Bitmap1> canvas;
+        ComPtr<ID3D11Texture2D> canvasTexture;ComPtr<IDXGISurface> canvasSurface;
+        D3D11_TEXTURE2D_DESC d{};d.Width=UINT(ui.canvasPxW);d.Height=UINT(ui.canvasPxH);d.MipLevels=1;d.ArraySize=1;
+        d.Format=DXGI_FORMAT_B8G8R8A8_UNORM;d.SampleDesc.Count=1;d.Usage=D3D11_USAGE_DEFAULT;
+        d.BindFlags=D3D11_BIND_RENDER_TARGET|D3D11_BIND_SHADER_RESOURCE;
+        if(FAILED(hr=gpu.device->CreateTexture2D(&d,nullptr,canvasTexture.Put()))||
+           FAILED(hr=gpu.device->CreateRenderTargetView(canvasTexture.Get(),nullptr,bp.directCanvasRtv.Put()))||
+           FAILED(hr=canvasTexture->QueryInterface(__uuidof(IDXGISurface),canvasSurface.PutVoid()))||
+           FAILED(hr=gpu.context->CreateBitmapFromDxgiSurface(canvasSurface.Get(),&props,canvas.Put()))||
+           FAILED(hr=canvas->QueryInterface(__uuidof(ID2D1Bitmap),bp.snapBmp.PutVoid()))){
+            RetryClearDxgi(ui,L"Output GPU canvas bitmap",hr);return false;}
+        bp.snapW=ui.canvasPxW;bp.snapH=ui.canvasPxH;clearCanvas=true;
+    }
+    // Never sample uninitialized or stale pixels outside the current ROI
+    // even when a non-exact opacity selects the D2D effects path.
+    if(clearCanvas){ComPtr<ID3D11DeviceContext> context;gpu.device->GetImmediateContext(context.Put());
+        const float blank[4]{0.f,0.f,0.f,1.f};context->ClearRenderTargetView(bp.directCanvasRtv.Get(),blank);
+    }
+    const D2D1_POINT_2U dest{UINT(roi.left),UINT(roi.top)};
+    const D2D1_RECT_U cropRect{0,0,UINT(roi.right-roi.left),UINT(roi.bottom-roi.top)};
+    if(FAILED(hr=bp.snapBmp->CopyFromBitmap(&dest,crop.Get(),&cropRect))){
+        frame.release();RetryClearDxgi(ui,L"Output GPU canvas copy",hr);return false;}
+    if(!VerifyClearDxgiExclusion(ui)){frame.release();BackOffClearDxgi(ui,L"Output GPU exclusion lost after copy",E_ACCESSDENIED);return false;}
+    bp.hasFrame=true;bp.workerSnapX=req.originX;bp.workerSnapY=req.originY;bp.validCanvasPxRc=roi;bp.snapGen=gen;
+    bp.directPrevious=req;bp.activeUntilMs=now+450;bp.dxgiConsecutiveFailures=0;ui.clearDxgiRestarts=0;ui.clearDxgiFailure=nullptr;ui.clearDxgiError=S_OK;
+    ++bp.workerAdopted;++worker->captured;++ui.perfCounters.dxgiPixelChanges;ui.renderDirty=true;got=true;
+    if(changed&&stamp.QuadPart){LARGE_INTEGER end{};if(QueryPerformanceCounter(&end)){
+        const auto elapsed=ClearDxgiQaElapsedUs(stamp.QuadPart,end.QuadPart,worker->qaFrequency);
+        ++worker->qaPublishSamples;ClearDxgiQaAccumulate(worker->qaPublishUsSum,worker->qaPublishUsMax,elapsed);
+        ++worker->qaAdoptSamples;ClearDxgiQaAccumulate(worker->qaAdoptUsSum,worker->qaAdoptUsMax,elapsed);
+    }}
+    return true;
+}
 static bool UpdateDxgiBackdrop(JunkiNotchUiController& ui,const ModSettings& cfg,const MaterialGeometry& g,const MaterialParameters& mp,bool pollAllowed,bool& outGotUpdate){
     outGotUpdate=false;auto& bp=ui.backdrop;
     if(ui.studioSample||ui.workstationLocked||ui.hiddenByFullscreen||ui.screenshotHiding||ui.activeBackdropKind!=BackdropProviderKind::DesktopDuplication||!IsWindowVisible(ui.hwnd))return false;
     if(!ui.displayAffinityExcluded||!VerifyClearDxgiExclusion(ui)){BackOffClearDxgi(ui,L"Window exclusion lost before capture");return false;}
+    if(ui.clearGpu.active&&ui.clearGpu.directOutput){
+        // Exact Wac and non-exact Clear opacity/geometry can consume only
+        // the same verified, monitor-clipped private GPU ROI. No CPU readback.
+        return UpdateDirectOutputGpuBackdrop(ui,g,outGotUpdate);
+    }
+    // CPU and explicit dGPU retain the existing readback worker.
+    if(bp.directDupl)PurgeClearDxgiBackdrop(ui);
     if(bp.worker&&(bp.boundMon!=ui.hMon||bp.stageW!=ui.canvasPxW||bp.stageH!=ui.canvasPxH||bp.worker->visualHwnd!=ui.clearGpu.visualHwnd)){PurgeClearDxgiBackdrop(ui);}
     if(!bp.worker){
         const auto now=GetTickCount64();if(bp.lastRetryMs&&now-bp.lastRetryMs<500)return false;
@@ -32046,7 +32290,8 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
                (WantsWacClearShaderPath(ui,cfg,geom,mp)&&ClearDxgiWacBodyCovers(ui,geom)))) {
             liveSourceBmp = ui.backdrop.snapBmp.Get();
             liveSourceGen = ui.backdrop.snapGen;
-            ui.perfCounters.backdropSource = ui.clearGpu.active?L"DXGI worker + GPU composition":L"DXGI worker (GDI fallback)";
+            ui.perfCounters.backdropSource = ui.clearGpu.active?
+                (ui.clearGpu.directOutput?L"Output GPU direct DDA + GPU composition":L"DXGI worker + GPU composition"):L"DXGI worker (GDI fallback)";
             mp = ResolveMaterialParameters(
                 activeTheme, cfg, effectiveTrans, ui.systemLightTheme, ui.backdrop.bgLuminance, geom.h, &ui);
         }
@@ -32174,10 +32419,10 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
     const bool wacNeutralFrame=wacRecoveryHold||(wacPreferred&&!wacMaterialFrame&&
         (ui.clearGpu.wacLastReject==WacShaderReject::NoFrame||ui.clearGpu.wacLastReject==WacShaderReject::BodyGap)&&
         RenderWacClearNeutral(ui,cfg,geom,mp));
-    if(wacShaderFrame)ui.perfCounters.backdropSource=L"DXGI worker + Wac SM5";
+    if(wacShaderFrame)ui.perfCounters.backdropSource=ui.clearGpu.directOutput?L"Output GPU direct DDA + Wac SM5":L"DXGI worker + Wac SM5";
     else if(wacMixedFrame)ui.perfCounters.backdropSource=L"Wac GPU fresh optics recovery";
     else if(wacNeutralFrame)ui.perfCounters.backdropSource=L"Wac GPU neutral (no capture)";
-    else if(wacPreferred)ui.perfCounters.backdropSource=L"DXGI worker + Wac safe veil";
+    else if(wacPreferred)ui.perfCounters.backdropSource=ui.clearGpu.directOutput?L"Output GPU + Wac safe veil":L"DXGI worker + Wac safe veil";
     // Begin frame drawing
     ui.rt->BeginDraw();
     ui.rt->SetTransform(canvasTransform);
@@ -36829,18 +37074,23 @@ struct View : SettingsUI::SettingsBase {
      }else if(!u.clearCaptureAffinityVerified||u.clearDxgiReleaseAffinityPending){
       status=tr(L"Capture-visible Clear · releasing exclusion",L"Kính trong · đang bỏ loại trừ ghi hình");
      }
-     if(u.clearGpu.active)status=S(u.clearGpu.adapterName)+(u.clearGpu.wacShaderPresented?L" · Wac SM5 · ":L" · ")+status;
-     else if(u.clearCpuSurface)status=S(L"CPU / software D2D · ")+status;
+     if(u.clearGpu.active)status=(u.clearGpu.directOutput?tr(L"Auto · ",L"Tự động · "):S(L"dGPU · "))+
+       S(u.clearGpu.adapterName)+(u.clearGpu.wacShaderPresented?L" · Wac SM5 · ":L" · ")+status;
+     else if(u.clearCpuSurface)status=(u.clearGpuFailed&&cfg.clearGlassRenderer!=ClearGlassRenderer::CpuGdi?
+       tr(L"GPU unavailable → CPU · ",L"GPU không khả dụng → CPU · "):S(L"CPU / software D2D · "))+status;
      row(L"Clear Liquid Glass",status,388);
      // Renderer preference applies to the advanced, capture-excluded optics.
      // Capture-visible Clear always uses the explicit software CPU path.
      {
-      const int cy=y+20;groupRow(y,40,card);txt(228,y,170,40,tr(L"Advanced renderer",L"Dựng hình nâng cao"));
-      fill(476,cy-11,136,22,RGB(59,59,62),7);
+      const int cy=y+20;groupRow(y,40,card);
+      txt(228,y+2,185,18,tr(L"Advanced renderer",L"Dựng hình nâng cao"));
+      txt(228,y+20,200,17,tr(L"Auto: monitor GPU (recommended)",L"Tự động: GPU màn hình (nên dùng)"),10,gray,400);
+      fill(438,cy-11,174,22,RGB(59,59,62),7);
       const S key=L"materials.clearGlassRenderer";
-      for(int i=0;i<2;++i){const int x=477+67*i;const S value=std::to_wstring(i);const int id=hit(rc(x,y,67,40),key,value);const bool selected=vals[key]==value;
-       if(selected||hover(id)>0)fill(x+1,cy-9,65,18,selected?RGB(100,100,104):blend(RGB(59,59,62),RGB(73,73,76),hover(id)),5);
-       txt(x,cy-11,67,22,i==0?tr(L"dGPU",L"GPU rời"):L"CPU",11,selected?white:RGB(206,206,210),400,DT_CENTER);}
+      constexpr ClearGlassRenderer modes[]={ClearGlassRenderer::Auto,ClearGlassRenderer::DiscreteGpu,ClearGlassRenderer::CpuGdi};
+      for(int i=0;i<3;++i){const int x=439+57*i;const S value=std::to_wstring(int(modes[i]));const int id=hit(rc(x,y,57,40),key,value);const bool selected=cfg.clearGlassRenderer==modes[i];
+       if(selected||hover(id)>0)fill(x+1,cy-9,55,18,selected?RGB(100,100,104):blend(RGB(59,59,62),RGB(73,73,76),hover(id)),5);
+       txt(x,cy-11,57,22,i==0?L"Auto":i==1?tr(L"dGPU",L"GPU rời"):L"CPU",11,selected?white:RGB(206,206,210),400,DT_CENTER);}
       y+=40;
      }
      step(L"materials.clearGlassTint",tr(L"Background tint",L"Sắc độ nền"),cfg.clearGlassTint,0,80,5,L"%");
@@ -39626,7 +39876,8 @@ static bool ArmFrameTimer(JunkiNotchUiController& ui, int cadenceMode) {
         int interval=cadenceMode==1?33:200;
         if(ui.activeBackdropKind==BackdropProviderKind::DesktopDuplication){
             const bool active=ClearDxgiCaptureActive(ui,GetTickCount64());
-            const int capture=ClearDxgiPollInterval(active?ui.backdrop.dxgiActiveMinMs:ui.backdrop.dxgiIdleMinMs,active);
+            const int profile=active?ui.backdrop.dxgiActiveMinMs:ui.backdrop.dxgiIdleMinMs;
+            const int capture=ui.clearGpu.active&&ui.clearGpu.directOutput?DirectOutputGpuPollInterval(profile,active,ui.monitorHz):ClearDxgiPollInterval(profile,active);
             interval=std::min(interval,capture);
         }
         due.QuadPart = -static_cast<LONGLONG>(interval)*10000LL;

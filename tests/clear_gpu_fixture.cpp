@@ -96,7 +96,7 @@ int main(){
     };
     auto owner=std::make_unique<JunkiNotchUiController>();
     auto& u=*owner;
-    ModSettings c;
+    ModSettings c;c.clearGlassRenderer=ClearGlassRenderer::DiscreteGpu;
     c.theme=JunkiNotchTheme::LiquidGlass;c.themeAppearance=ThemeAppearance::Dark;
     c.alternatePreset=AlternateMaterialPreset::ClearGlass;c.appearanceGlass=true;
     c.liveBackdrop=true;c.clearGlassRealOptics=true;

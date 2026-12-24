@@ -215,6 +215,18 @@ int main(){
             auto t=std::find_if(v.targets.begin(),v.targets.end(),[&](const auto& target){return target.key==key;});
             valid&=t!=v.targets.end()&&t->r.bottom<=v.px(584)&&t->r.top>=0;
         }
+        // Auto, discrete GPU and CPU must each expose a distinct actionable
+        // persisted value with a non-overlapping, visible hit rectangle.
+        std::array<RECT,3> rendererRects{};bool rendererHits=true;
+        for(int option=0;option<3;++option){
+            auto t=findTarget(L"materials.clearGlassRenderer",std::to_wstring(option).c_str());
+            if(t==v.targets.end()){rendererHits=false;continue;}
+            const RECT rr=t->r;rendererRects[option]=rr;
+            const auto hit=v.find({(rr.left+rr.right)/2,(rr.top+rr.bottom)/2});
+            rendererHits&=rr.right>rr.left&&rr.bottom>rr.top&&rr.left>=0&&rr.right<=v.px(654)&&rr.top>=0&&rr.bottom<=v.px(584)&&hit>=0&&v.targets[hit].key==L"materials.clearGlassRenderer"&&v.targets[hit].value==std::to_wstring(option);
+        }
+        for(int i=0;i<3;++i)for(int j=i+1;j<3;++j){RECT overlap{};rendererHits&=!IntersectRect(&overlap,&rendererRects[i],&rendererRects[j]);}
+        valid&=rendererHits;
         auto realControl=std::find_if(v.targets.begin(),v.targets.end(),[](const auto& t){return t.key==L"materials.clearGlassCaptureExcludedOptIn";});
         valid&=std::none_of(v.targets.begin(),v.targets.end(),[](const auto& t){return t.key==L"materials.clearGlassStreamCompatibility"||t.key==L"materials.clearGlassRealOptics";});
         valid&=realControl!=v.targets.end()&&realControl->r.bottom<=v.px(584)&&realControl->r.top>=0;

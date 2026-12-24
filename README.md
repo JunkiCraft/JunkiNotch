@@ -98,3 +98,11 @@ Keep the directory in place after registration. Open **JunkiNotch Notifications*
 - **Shortcut unavailable:** review **General > Keyboard shortcuts**. Smart OCR defaults to **Ctrl + Alt + T** when available; check the actual binding in Shelf.
 
 The mod declares the MIT license in its source metadata. Clear Liquid Glass includes the original [WacIsland Liquid Glass shader](docs/wac-shader-port.md) for Floating Pill and an adapted Classic contour on supported GPUs. Its WacIsland and liquid-rust MIT notices are in [docs/licenses](docs/licenses) and the standalone mod source. Provider content and external services have their own terms. Weather data: [Open-Meteo](https://open-meteo.com/) (CC BY 4.0) and GeoNames.
+
+### Resources (System Stats)
+
+Open **Resources** from the control center or the existing System Monitor navigation entry. In the compact view select it using the activity navigation. Settings → Widgets → Resources lets you choose Rings, Stacked, Bars, Compact, Core Matrix or CPU Pulse, and one of three expanded views (Tri Rings, Core Wave or Metric Bars). The expanded page always shows CPU, GPU and RAM when available. Legacy retains the previous power, disk and network view.
+
+CPU and RAM are live Windows counters. The core matrix groups logical processors into up to ten bars; it is not a separate graph for every physical core. GPU usage is the busiest engine of the automatically selected hardware adapter (highest dedicated capacity), with concurrent process utilization on that engine summed and bounded at 100%. VRAM shows dedicated usage and dedicated adapter capacity, where Windows exposes both. Unknown values use a dash instead of zero. Metrics are sampled locally; no monitoring data is transmitted. The renderer preference remains separate from the monitored GPU.
+
+Resource layout and visual styling adapted from WacIsland (MIT, Ryenryen), pinned reference commit 1cd5c82.

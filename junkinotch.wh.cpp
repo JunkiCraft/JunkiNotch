@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.243
+// @version         3.9.0-rc.3-pro.244
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -705,7 +705,7 @@ static const UiStrings& GetStrings(UiLang lang) {
     static const UiStrings kVi{
         L"vi", L"Điều khiển", L"Quay lại", L"Thêm", L"Thu gọn", L"Yêu thích",
         L"Nhạc", L"Hẹn giờ", L"Pomodoro", L"Tập trung", L"Nghỉ ngắn", L"Nghỉ dài",
-        L"Khay tệp", L"Bảng nhớ", L"Micro", L"Âm thanh", L"Hiệu năng", L"Máy ảnh",
+        L"Khay tệp", L"Bảng nhớ", L"Micro", L"Âm thanh", L"Tài nguyên", L"Máy ảnh",
         L"Lịch", L"Tải xuống", L"Chụp", L"Khóa", L"Xác nhận?",
         L"Không có nhạc đang phát", L"TRỰC TIẾP", L"Tắt tiếng", L"Đã tắt", L"Đang bật",
         L"Đã tắt Mic", L"Đã bật Mic", L"Không có Micro",
@@ -761,6 +761,11 @@ enum class JunkiNotchStyle { Notch = 0, Pill = 1 };
 enum class IdleBehavior { Notch = 0, Minimal = 1, Autohide = 2 };
 enum class JunkiNotchTheme { Solid = 0, Acrylic = 1, LiquidGlass = 2, Mica = 3 };
 enum class AlternateMaterialPreset { Original, Matte, Frosted, ClearGlass };
+// WacIsland resource styles, plus the original Junki expanded monitor.
+enum class ResourceCompactStyle { Rings=0, Stacked=1, Bars=2, Compact=3, CoreMatrix=4, CpuPulse=5 };
+enum class ResourceExpandedStyle { TriRings=0, CoreWave=1, MetricBars=2, Legacy=3 };
+static ResourceCompactStyle ParseResourceCompactStyle(int v){return v>=0&&v<=5?static_cast<ResourceCompactStyle>(v):ResourceCompactStyle::Rings;}
+static ResourceExpandedStyle ParseResourceExpandedStyle(int v){return v>=0&&v<=3?static_cast<ResourceExpandedStyle>(v):ResourceExpandedStyle::TriRings;}
 // Preserve explicit saved 0/1 choices; missing or unknown selects Auto.
 enum class ClearGlassRenderer { DiscreteGpu=0, CpuGdi=1, Auto=2 };
 static ClearGlassRenderer ParseClearGlassRenderer(int v){
@@ -940,7 +945,10 @@ struct ModSettings {
     int sysMonPollIntervalMs = 1000;
     bool sysMonShowNetwork = true;
     bool sysMonShowDisk = true;
-    bool sysMonShowGpu = false;
+    bool sysMonShowGpu = true;
+    bool sysMonShowCpu = true,sysMonShowRam=true;
+    ResourceCompactStyle sysMonCompactStyle=ResourceCompactStyle::Rings;
+    ResourceExpandedStyle sysMonExpandedStyle=ResourceExpandedStyle::TriRings;
     // webcam
     bool enableCameraMirror = true;
     bool cameraMirrorHorizontal = true;
@@ -3792,7 +3800,11 @@ StudioData::begin();
         s.sysMonPollIntervalMs = ClampVal(ReadIntMig(hKey, L"systemMonitor.pollIntervalMs", nullptr, 1000), 500, 5000);
         s.sysMonShowNetwork = ReadBoolMig(hKey, L"systemMonitor.showNetwork", nullptr, true);
         s.sysMonShowDisk = ReadBoolMig(hKey, L"systemMonitor.showDisk", nullptr, true);
-        s.sysMonShowGpu = ReadBoolMig(hKey, L"systemMonitor.showGpu", nullptr, false);
+        s.sysMonShowGpu = ReadBoolMig(hKey, L"systemMonitor.showGpu", nullptr, true);
+        s.sysMonShowCpu=ReadBoolMig(hKey,L"systemMonitor.showCpu",nullptr,true);
+        s.sysMonShowRam=ReadBoolMig(hKey,L"systemMonitor.showRam",nullptr,true);
+        s.sysMonCompactStyle=ParseResourceCompactStyle(ReadIntMig(hKey,L"systemMonitor.compactStyle",nullptr,0));
+        s.sysMonExpandedStyle=ParseResourceExpandedStyle(ReadIntMig(hKey,L"systemMonitor.expandedStyle",nullptr,0));
 
         s.enableCameraMirror = ReadBoolMig(hKey, L"webcam.enabled", L"enableCameraMirror", true);
         s.cameraMirrorHorizontal = ReadBoolMig(hKey, L"webcam.mirrorHorizontal", nullptr, true);
@@ -11902,6 +11914,15 @@ struct ClearGpuRecoveryState {
         if(now-healthySince>=30000)attempts=0;
     }
 };
+struct ResourceTelemetryPdh {
+    PDH_HQUERY query=nullptr;PDH_HCOUNTER core=nullptr,gpu=nullptr,vram=nullptr;
+    bool wantGpu=false,ready=false;ULONGLONG retryAt=0,probeAt=0;
+    LUID luid{};bool adapterValid=false;uint64_t dedicatedBytes=0;
+    ResourceTelemetryPdh()=default;ResourceTelemetryPdh(const ResourceTelemetryPdh&)=delete;ResourceTelemetryPdh& operator=(const ResourceTelemetryPdh&)=delete;
+    ~ResourceTelemetryPdh(){close();}
+    void close(){if(query)PdhCloseQuery(query);query=nullptr;core=gpu=vram=nullptr;ready=false;}
+};
+
 struct JunkiNotchUiController {
     IslandMorph morph;
     PageLayers pageLayers;
@@ -11968,6 +11989,7 @@ struct JunkiNotchUiController {
     ComPtr<IDWriteTextFormat> tfDisplay;
     ComPtr<IDWriteTextFormat> tfTimerSetup;
     ComPtr<IDWriteTextFormat> tfMetric;
+    ComPtr<IDWriteTextFormat> tfResourceMicro,tfResourceSmall,tfResourceBig;
     ComPtr<IDWriteTextFormat> tfTitle;
     ComPtr<IDWriteTextFormat> tfBody;
     ComPtr<IDWriteTextFormat> tfLabel;
@@ -12262,7 +12284,6 @@ struct JunkiNotchUiController {
     ULONGLONG prevNetTickMs = 0;
     PDH_HQUERY pdhQuery = nullptr;
     PDH_HCOUNTER pdhDiskCounter = nullptr;
-    PDH_HCOUNTER pdhGpuCounter = nullptr;
     bool pdhInitTried = false;
     int diskActivePct = -1;
     int gpuPercent = -1;
@@ -12270,6 +12291,18 @@ struct JunkiNotchUiController {
     float ramHistory[24]{};
     int histCount = 0;
     ULONGLONG lastSysStatPollMs = 0;
+
+    // Resources telemetry: percent peaks; normalized history/core samples (−1 unavailable).
+    ResourceTelemetryPdh resourceTelemetry;
+    bool cpuSampleValid=false,ramSampleValid=false,resourcePollPrimed=false;
+    std::wstring resourceGpuName;
+    float resourceVramUsedGb=-1.f,resourceVramTotalGb=-1.f;
+    int resourceLogicalCores=0,resourceCoreBarCount=0,resourceHistoryCount=0;
+    std::array<float,10> resourceCoreLoads{-1,-1,-1,-1,-1,-1,-1,-1,-1,-1};
+    float resourceCpuPeak=-1.f,resourceGpuPeak=-1.f,resourceRamPeak=-1.f;
+    std::array<float,16> resourceCpuHistory{-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1};
+    std::array<float,16> resourceGpuHistory{-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1};
+    std::array<float,16> resourceRamHistory{-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1};
 
     // Media V2 local UI state
     int lastMediaPosInt = -1;
@@ -13546,7 +13579,6 @@ static void DestroyRenderSurface(JunkiNotchUiController& ui) {
         PdhCloseQuery(ui.pdhQuery);
         ui.pdhQuery = nullptr;
         ui.pdhDiskCounter = nullptr;
-        ui.pdhGpuCounter = nullptr;
         ui.pdhInitTried = false;
     }
     if (ui.memDC) {
@@ -13813,6 +13845,9 @@ static bool RebuildTextFormats(JunkiNotchUiController& ui, float textScale) {
     ui.dwriteFactory->CreateTextFormat(uiFont, nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, 11.5f * s, L"", ui.tfTiny.Put());
     ui.dwriteFactory->CreateTextFormat(monoFont, nullptr, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, 28.0f, L"", ui.tfMonoLarge.Put());
     ui.dwriteFactory->CreateTextFormat(monoFont, nullptr, DWRITE_FONT_WEIGHT_MEDIUM, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, 12.0f * s, L"", ui.tfMonoSmall.Put());
+    ui.dwriteFactory->CreateTextFormat(uiFont,nullptr,DWRITE_FONT_WEIGHT_MEDIUM,DWRITE_FONT_STYLE_NORMAL,DWRITE_FONT_STRETCH_NORMAL,9.5f*s,L"",ui.tfResourceMicro.Put());
+    ui.dwriteFactory->CreateTextFormat(uiFont,nullptr,DWRITE_FONT_WEIGHT_MEDIUM,DWRITE_FONT_STYLE_NORMAL,DWRITE_FONT_STRETCH_NORMAL,12.f*s,L"",ui.tfResourceSmall.Put());
+    ui.dwriteFactory->CreateTextFormat(dispFont,nullptr,DWRITE_FONT_WEIGHT_SEMI_BOLD,DWRITE_FONT_STYLE_NORMAL,DWRITE_FONT_STRETCH_NORMAL,24.f*s,L"",ui.tfResourceBig.Put());
 
     auto musicFormat=[&](ComPtr<IDWriteTextFormat>& format,float size,DWRITE_FONT_WEIGHT weight){
         ui.dwriteFactory->CreateTextFormat(weight==DWRITE_FONT_WEIGHT_BOLD?L"Segoe UI":L"Arial",nullptr,weight,DWRITE_FONT_STYLE_NORMAL,
@@ -15847,11 +15882,129 @@ static bool CheckMonitorFullscreen(HMONITOR targetMon, const RECT& monRect, HWND
     return borderless;
 }
 
+// WDDM GPU Engine/Adapter Memory counter instance names encode the real adapter
+// LUID, physical node and engine. Sum process contributions per engine, then
+// choose the busiest engine, never max one process or sum unrelated engines.
+struct ResourceGpuInstance {DWORD high=0,low=0,phys=0,engine=0;};
+static bool ResourceReadNumber(std::wstring_view s,size_t& at,DWORD& out,unsigned base){
+    uint64_t v=0;size_t start=at;
+    while(at<s.size()){
+        wchar_t c=s[at];unsigned d=c>=L'0'&&c<=L'9'?unsigned(c-L'0'):c>=L'a'&&c<=L'f'?unsigned(c-L'a'+10):c>=L'A'&&c<=L'F'?unsigned(c-L'A'+10):99u;
+        if(d>=base)break;
+        if(v>(UINT32_MAX-d)/base)return false;v=v*base+d;++at;
+    }
+    if(at==start)return false;out=DWORD(v);return true;
+}
+static bool ResourceReadToken(std::wstring_view s,size_t& at,std::wstring_view token){if(s.substr(at,token.size())!=token)return false;at+=token.size();return true;}
+static bool ParseResourceGpuInstance(std::wstring_view s,bool engine,ResourceGpuInstance& k){
+    size_t at=0;
+    if(engine){DWORD pid=0;if(!ResourceReadToken(s,at,L"pid_")||!ResourceReadNumber(s,at,pid,10)||!ResourceReadToken(s,at,L"_"))return false;}
+    if(!ResourceReadToken(s,at,L"luid_0x")||!ResourceReadNumber(s,at,k.high,16)||!ResourceReadToken(s,at,L"_0x")||!ResourceReadNumber(s,at,k.low,16)||!ResourceReadToken(s,at,L"_phys_")||!ResourceReadNumber(s,at,k.phys,10))return false;
+    if(engine)return ResourceReadToken(s,at,L"_eng_")&&ResourceReadNumber(s,at,k.engine,10)&&ResourceReadToken(s,at,L"_engtype_");
+    return at==s.size()||s[at]==L'#';
+}
+static bool ResourceLuidMatches(const ResourceGpuInstance& key,LUID luid){return key.high==DWORD(luid.HighPart)&&key.low==luid.LowPart;}
+struct ResourceCounterValue {std::wstring name;double value=-1.;};
+static std::vector<ResourceCounterValue> ReadResourceCounterArray(PDH_HCOUNTER counter){
+    std::vector<ResourceCounterValue> result;if(!counter)return result;
+    DWORD bytes=0,count=0;const auto rc=PdhGetFormattedCounterArrayW(counter,PDH_FMT_DOUBLE,&bytes,&count,nullptr);
+    constexpr DWORD maxBytes=16u*1024u*1024u;
+    if(rc!=static_cast<PDH_STATUS>(PDH_MORE_DATA)||!bytes||bytes>maxBytes)return result;
+    std::vector<uint8_t> storage(bytes);auto* items=reinterpret_cast<PDH_FMT_COUNTERVALUE_ITEM_W*>(storage.data());
+    if(PdhGetFormattedCounterArrayW(counter,PDH_FMT_DOUBLE,&bytes,&count,items)!=ERROR_SUCCESS||count>storage.size()/sizeof(*items))return result;
+    result.reserve(count);
+    for(DWORD i=0;i<count;++i){
+        const auto& x=items[i];if(!x.szName)continue;
+        const bool valid=(x.FmtValue.CStatus==PDH_CSTATUS_VALID_DATA||x.FmtValue.CStatus==PDH_CSTATUS_NEW_DATA)&&std::isfinite(x.FmtValue.doubleValue)&&x.FmtValue.doubleValue>=0.;
+        std::wstring name=x.szName;for(wchar_t& c:name)if(c>=L'A'&&c<=L'Z')c=wchar_t(c-L'A'+L'a');
+        result.push_back({std::move(name),valid?x.FmtValue.doubleValue:-1.});
+    }
+    return result;
+}
+static float ResourceGpuUtilization(LUID adapter,const std::vector<ResourceCounterValue>& samples){
+    std::map<std::pair<DWORD,DWORD>,double> engines;
+    for(const auto& sample:samples){ResourceGpuInstance k{};if(!std::isfinite(sample.value)||sample.value<0||!ParseResourceGpuInstance(sample.name,true,k)||!ResourceLuidMatches(k,adapter))continue;
+        auto& total=engines[{k.phys,k.engine}];total=std::min(100.,total+sample.value);}
+    if(engines.empty())return -1.f;double busiest=0.;for(const auto& e:engines)busiest=std::max(busiest,e.second);return float(busiest);
+}
+static std::optional<uint64_t> ResourceDedicatedUsage(LUID adapter,const std::vector<ResourceCounterValue>& samples){
+    std::map<DWORD,uint64_t> nodes;
+    for(const auto& sample:samples){ResourceGpuInstance k{};if(!std::isfinite(sample.value)||sample.value<0||sample.value>=double(UINT64_MAX)||!ParseResourceGpuInstance(sample.name,false,k)||!ResourceLuidMatches(k,adapter))continue;
+        auto& used=nodes[k.phys];used=std::max(used,uint64_t(sample.value));}
+    if(nodes.empty())return std::nullopt;uint64_t sum=0;for(const auto& node:nodes){if(UINT64_MAX-sum<node.second)return std::nullopt;sum+=node.second;}return sum;
+}
+static std::optional<DXGI_ADAPTER_DESC1> ResourceSelectGpu(){
+    ComPtr<IDXGIFactory1> factory;if(FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1),factory.PutVoid())))return std::nullopt;
+    ComPtr<IDXGIFactory6> preferred;factory->QueryInterface(__uuidof(IDXGIFactory6),preferred.PutVoid());
+    std::optional<DXGI_ADAPTER_DESC1> best;
+    for(UINT i=0;;++i){ComPtr<IDXGIAdapter1> adapter;const HRESULT hr=preferred?preferred->EnumAdapterByGpuPreference(i,DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE,__uuidof(IDXGIAdapter1),adapter.PutVoid()):factory->EnumAdapters1(i,adapter.Put());if(FAILED(hr))break;
+        DXGI_ADAPTER_DESC1 desc{};if(!adapter||FAILED(adapter->GetDesc1(&desc))||(desc.Flags&(DXGI_ADAPTER_FLAG_SOFTWARE|DXGI_ADAPTER_FLAG_REMOTE)))continue;
+        if(!best||desc.DedicatedVideoMemory>best->DedicatedVideoMemory)best=desc;}
+    return best;
+}
+static int BucketResourceCoreLoads(const std::vector<float>& values,std::array<float,10>& out){
+    out.fill(-1.f);if(values.empty())return 0;const size_t bars=std::min<size_t>(10,values.size());std::array<float,10> totals{};std::array<unsigned,10> counts{};
+    for(size_t i=0;i<values.size();++i){if(!std::isfinite(values[i])||values[i]<0)continue;const size_t b=i*bars/values.size();totals[b]+=std::clamp(values[i],0.f,1.f);++counts[b];}
+    for(size_t i=0;i<bars;++i)if(counts[i])out[i]=totals[i]/counts[i];return int(bars);
+}
+static void ReadResourceCoreMatrix(JunkiNotchUiController& ui,const std::vector<ResourceCounterValue>& samples){
+    std::map<std::pair<DWORD,DWORD>,float> perCore;
+    for(const auto& v:samples){size_t at=0;DWORD group=0,index=0;if(!ResourceReadNumber(v.name,at,group,10)||!ResourceReadToken(v.name,at,L",")||!ResourceReadNumber(v.name,at,index,10)||at!=v.name.size())continue;perCore[{group,index}]=v.value>=0?float(std::clamp(v.value/100.,0.,1.)):-1.f;}
+    std::vector<float> values;const WORD groups=GetActiveProcessorGroupCount();for(WORD group=0;group<groups;++group){const DWORD n=GetActiveProcessorCount(group);if(n>4096||values.size()+n>4096)break;for(DWORD i=0;i<n;++i){auto found=perCore.find({group,i});values.push_back(found==perCore.end()?-1.f:found->second);}}
+    ui.resourceLogicalCores=int(values.size());ui.resourceCoreBarCount=BucketResourceCoreLoads(values,ui.resourceCoreLoads);
+}
+static bool ResourceTelemetryPollDue(const JunkiNotchUiController& ui,const ModSettings& cfg,ULONGLONG now){
+    const ULONGLONG step=ui.resourcePollPrimed?ULONGLONG(std::max(500,cfg.sysMonPollIntervalMs)):250;
+    return !ui.lastSysStatPollMs||now<ui.lastSysStatPollMs||now-ui.lastSysStatPollMs>=step;
+}
+static void CloseResourceTelemetry(JunkiNotchUiController& ui){
+    ui.resourceTelemetry.close();ui.resourceTelemetry.retryAt=0;ui.resourcePollPrimed=false;ui.lastSysStatPollMs=0;ui.prevIdleTime=ui.prevKernelTime=ui.prevUserTime=0;ui.prevNetTickMs=0;
+    if(ui.pdhQuery)PdhCloseQuery(ui.pdhQuery);ui.pdhQuery=nullptr;ui.pdhDiskCounter=nullptr;ui.pdhInitTried=false;
+    ui.cpuSampleValid=ui.ramSampleValid=false;ui.gpuPercent=-1;ui.resourceVramUsedGb=-1.f;ui.resourceCoreLoads.fill(-1.f);ui.resourceCoreBarCount=0;
+}
+static void PollResourceTelemetryPdh(JunkiNotchUiController& ui,bool wantGpu,ULONGLONG now){
+    auto& state=ui.resourceTelemetry;
+    if(state.wantGpu!=wantGpu){state.close();state.wantGpu=wantGpu;state.retryAt=0;state.probeAt=0;}
+    if(wantGpu&&(!state.probeAt||now>=state.probeAt)){
+        const auto selected=ResourceSelectGpu();state.probeAt=now+30000;
+        if(!selected){state.adapterValid=false;ui.resourceGpuName.clear();ui.resourceVramTotalGb=-1.f;}
+        else{
+            const bool changed=!state.adapterValid||state.luid.HighPart!=selected->AdapterLuid.HighPart||state.luid.LowPart!=selected->AdapterLuid.LowPart;
+            state.adapterValid=true;state.luid=selected->AdapterLuid;state.dedicatedBytes=selected->DedicatedVideoMemory;ui.resourceGpuName=selected->Description;
+            ui.resourceVramTotalGb=state.dedicatedBytes?float(double(state.dedicatedBytes)/(1024.*1024.*1024.)):-1.f;
+            if(changed){ui.resourceGpuPeak=-1.f;ui.resourceGpuHistory.fill(-1.f);}
+        }
+    }
+    ui.gpuPercent=-1;ui.resourceVramUsedGb=-1.f;ui.resourceCoreLoads.fill(-1.f);ui.resourceCoreBarCount=0;
+    if(!state.query){
+        if(now<state.retryAt)return;state.retryAt=now+5000;
+        if(PdhOpenQueryW(nullptr,0,&state.query)!=ERROR_SUCCESS||!state.query){state.close();return;}
+        auto add=[&](const wchar_t* path,PDH_HCOUNTER& handle){if(PdhAddEnglishCounterW(state.query,path,0,&handle)!=ERROR_SUCCESS)handle=nullptr;};
+        add(L"\\Processor Information(*)\\% Processor Time",state.core);
+        if(wantGpu){add(L"\\GPU Engine(*)\\Utilization Percentage",state.gpu);add(L"\\GPU Adapter Memory(*)\\Dedicated Usage",state.vram);}
+        if(!state.core&&!state.gpu&&!state.vram){state.close();return;}
+        state.ready=PdhCollectQueryData(state.query)==ERROR_SUCCESS;return;
+    }
+    if(PdhCollectQueryData(state.query)!=ERROR_SUCCESS){state.close();state.retryAt=now+5000;return;}
+    if(!state.ready){state.ready=true;return;}
+    ReadResourceCoreMatrix(ui,ReadResourceCounterArray(state.core));
+    if(wantGpu&&state.adapterValid){const float gpu=ResourceGpuUtilization(state.luid,ReadResourceCounterArray(state.gpu));if(gpu>=0){ui.gpuPercent=int(std::lround(gpu));ui.resourceGpuPeak=std::max(ui.resourceGpuPeak,gpu);}
+        if(const auto used=ResourceDedicatedUsage(state.luid,ReadResourceCounterArray(state.vram));used)ui.resourceVramUsedGb=float(double(*used)/(1024.*1024.*1024.));}
+}
+static void PushResourceHistory(JunkiNotchUiController& ui){
+    if(!ui.cpuSampleValid&&!ui.ramSampleValid&&ui.gpuPercent<0)return;
+    const int idx=std::min(15,ui.resourceHistoryCount);
+    if(ui.resourceHistoryCount>=16){std::move(ui.resourceCpuHistory.begin()+1,ui.resourceCpuHistory.end(),ui.resourceCpuHistory.begin());std::move(ui.resourceGpuHistory.begin()+1,ui.resourceGpuHistory.end(),ui.resourceGpuHistory.begin());std::move(ui.resourceRamHistory.begin()+1,ui.resourceRamHistory.end(),ui.resourceRamHistory.begin());}
+    else ++ui.resourceHistoryCount;
+    ui.resourceCpuHistory[idx]=ui.cpuSampleValid?ui.cpuPercent*.01f:-1.f;ui.resourceGpuHistory[idx]=ui.gpuPercent>=0?ui.gpuPercent*.01f:-1.f;ui.resourceRamHistory[idx]=ui.ramSampleValid?ui.ramPercent*.01f:-1.f;
+}
+
 static void PollSystemStats(JunkiNotchUiController& ui, const ModSettings& cfg) {
     ULONGLONG now = GetTickCount64();
-    ULONGLONG minInterval = static_cast<ULONGLONG>(std::max(300, cfg.sysMonPollIntervalMs));
-    if (now - ui.lastSysStatPollMs < minInterval && ui.lastSysStatPollMs != 0) return;
-    ui.lastSysStatPollMs = now;
+    if(!ResourceTelemetryPollDue(ui,cfg,now))return;
+    ui.resourcePollPrimed=ui.lastSysStatPollMs!=0;
+    ui.lastSysStatPollMs=now;
+    ui.cpuSampleValid=false;ui.ramSampleValid=false;
 
     FILETIME ftIdle{}, ftKernel{}, ftUser{};
     if (GetSystemTimes(&ftIdle, &ftKernel, &ftUser)) {
@@ -15861,12 +16014,13 @@ static void PollSystemStats(JunkiNotchUiController& ui, const ModSettings& cfg) 
         ULONGLONG idle = toU64(ftIdle);
         ULONGLONG kernel = toU64(ftKernel);
         ULONGLONG user = toU64(ftUser);
-        if (ui.prevKernelTime != 0) {
+        if(ui.prevKernelTime&&idle>=ui.prevIdleTime&&kernel>=ui.prevKernelTime&&user>=ui.prevUserTime) {
             ULONGLONG dIdle = idle - ui.prevIdleTime;
             ULONGLONG dTotal = (kernel - ui.prevKernelTime) + (user - ui.prevUserTime);
             if (dTotal > 0) {
                 double busy = static_cast<double>(dTotal - std::min(dTotal, dIdle)) / static_cast<double>(dTotal);
                 ui.cpuPercent = ClampVal(static_cast<int>(std::lround(busy * 100.0)), 0, 100);
+                ui.cpuSampleValid=true;ui.resourceCpuPeak=std::max(ui.resourceCpuPeak,float(busy*100.));
             }
         }
         ui.prevIdleTime = idle;
@@ -15876,8 +16030,10 @@ static void PollSystemStats(JunkiNotchUiController& ui, const ModSettings& cfg) 
 
     MEMORYSTATUSEX ms{};
     ms.dwLength = sizeof(ms);
-    if (GlobalMemoryStatusEx(&ms)) {
-        ui.ramPercent = ClampVal(static_cast<int>(ms.dwMemoryLoad), 0, 100);
+    if(GlobalMemoryStatusEx(&ms)&&ms.ullTotalPhys>0&&ms.ullAvailPhys<=ms.ullTotalPhys) {
+        ui.ramSampleValid=true;
+        ui.ramPercent = ClampVal(static_cast<int>(std::lround(100.*double(ms.ullTotalPhys-ms.ullAvailPhys)/double(ms.ullTotalPhys))),0,100);
+        ui.resourceRamPeak=std::max(ui.resourceRamPeak,float(ui.ramPercent));
         ui.ramTotalGb = static_cast<float>(ms.ullTotalPhys / (1024.0 * 1024.0 * 1024.0));
         ui.ramUsedGb = static_cast<float>((ms.ullTotalPhys - ms.ullAvailPhys) / (1024.0 * 1024.0 * 1024.0));
     }
@@ -15897,7 +16053,7 @@ static void PollSystemStats(JunkiNotchUiController& ui, const ModSettings& cfg) 
     }
 
     // Real Network throughput via GetIfTable (skip software loopback & tunnels)
-    if (cfg.sysMonShowNetwork) {
+    if (cfg.sysMonExpandedStyle==ResourceExpandedStyle::Legacy&&cfg.sysMonShowNetwork) {
         ULONG bufSz = 0;
         if (GetIfTable(nullptr, &bufSz, FALSE) == ERROR_INSUFFICIENT_BUFFER && bufSz > 0) {
             std::vector<uint8_t> buf(bufSz);
@@ -15927,53 +16083,22 @@ static void PollSystemStats(JunkiNotchUiController& ui, const ModSettings& cfg) 
         }
     }
 
-    // Lazy PDH query (Disk + opt-in GPU) ONLY while System Monitor is opened
-    if (cfg.sysMonShowDisk || cfg.sysMonShowGpu) {
-        if (!ui.pdhInitTried) {
-            ui.pdhInitTried = true;
-            if (PdhOpenQueryW(nullptr, 0, &ui.pdhQuery) == ERROR_SUCCESS && ui.pdhQuery) {
-                if (cfg.sysMonShowDisk) {
-                    if (PdhAddEnglishCounterW(ui.pdhQuery, L"\\PhysicalDisk(_Total)\\% Disk Time", 0, &ui.pdhDiskCounter) != ERROR_SUCCESS) {
-                        ui.pdhDiskCounter = nullptr;
-                    }
-                }
-                if (cfg.sysMonShowGpu) {
-                    if (PdhAddEnglishCounterW(ui.pdhQuery, L"\\GPU Engine(*)\\Utilization Percentage", 0, &ui.pdhGpuCounter) != ERROR_SUCCESS) {
-                        ui.pdhGpuCounter = nullptr;
-                    }
-                }
+    // Preserve the existing disk option independently of Resources GPU/core telemetry.
+    if(cfg.sysMonExpandedStyle==ResourceExpandedStyle::Legacy&&cfg.sysMonShowDisk){
+        if(!ui.pdhInitTried){ui.pdhInitTried=true;
+            if(PdhOpenQueryW(nullptr,0,&ui.pdhQuery)==ERROR_SUCCESS&&ui.pdhQuery){
+                if(PdhAddEnglishCounterW(ui.pdhQuery,L"\\PhysicalDisk(_Total)\\% Disk Time",0,&ui.pdhDiskCounter)!=ERROR_SUCCESS)ui.pdhDiskCounter=nullptr;
                 PdhCollectQueryData(ui.pdhQuery);
             }
         }
-        if (ui.pdhQuery && PdhCollectQueryData(ui.pdhQuery) == ERROR_SUCCESS) {
-            if (cfg.sysMonShowDisk && ui.pdhDiskCounter) {
-                PDH_FMT_COUNTERVALUE v{};
-                if (PdhGetFormattedCounterValue(ui.pdhDiskCounter, PDH_FMT_DOUBLE, nullptr, &v) == ERROR_SUCCESS &&
-                    v.CStatus == PDH_CSTATUS_VALID_DATA) {
-                    ui.diskActivePct = ClampVal(static_cast<int>(std::lround(v.doubleValue)), 0, 100);
-                }
-            }
-            if (cfg.sysMonShowGpu && ui.pdhGpuCounter) {
-                DWORD bufSz = 0, itemCnt = 0;
-                PDH_STATUS ps = PdhGetFormattedCounterArrayW(ui.pdhGpuCounter, PDH_FMT_DOUBLE, &bufSz, &itemCnt, nullptr);
-                if (ps == static_cast<PDH_STATUS>(PDH_MORE_DATA) && bufSz > 0) {
-                    std::vector<uint8_t> buf(bufSz);
-                    auto* items = reinterpret_cast<PDH_FMT_COUNTERVALUE_ITEM_W*>(buf.data());
-                    if (PdhGetFormattedCounterArrayW(ui.pdhGpuCounter, PDH_FMT_DOUBLE, &bufSz, &itemCnt, items) == ERROR_SUCCESS) {
-                        double maxEngine = 0.0;
-                        for (DWORD i = 0; i < itemCnt; ++i) {
-                            if (items[i].FmtValue.CStatus == PDH_CSTATUS_VALID_DATA) {
-                                maxEngine = std::max(maxEngine, items[i].FmtValue.doubleValue);
-                            }
-                        }
-                        ui.gpuPercent = ClampVal(static_cast<int>(std::lround(maxEngine)), 0, 100);
-                    }
-                }
-            } else {
-                ui.gpuPercent = -1;
-            }
+        ui.diskActivePct=-1;
+        if(ui.pdhQuery&&ui.pdhDiskCounter&&PdhCollectQueryData(ui.pdhQuery)==ERROR_SUCCESS){PDH_FMT_COUNTERVALUE v{};
+            if(PdhGetFormattedCounterValue(ui.pdhDiskCounter,PDH_FMT_DOUBLE,nullptr,&v)==ERROR_SUCCESS&&(v.CStatus==PDH_CSTATUS_VALID_DATA||v.CStatus==PDH_CSTATUS_NEW_DATA)&&std::isfinite(v.doubleValue)&&v.doubleValue>=0.)ui.diskActivePct=ClampVal(static_cast<int>(std::lround(std::min(v.doubleValue,100.))),0,100);
         }
-    }
+    }else{if(ui.pdhQuery)PdhCloseQuery(ui.pdhQuery);ui.pdhQuery=nullptr;ui.pdhDiskCounter=nullptr;ui.pdhInitTried=false;ui.diskActivePct=-1;}
+    const bool expanded=ui.mode==JunkiNotchVisualMode::Expanded&&ui.expandedActivity==ActivityId::SystemMonitor;
+    PollResourceTelemetryPdh(ui,expanded||cfg.sysMonShowGpu,now);
+    if(ui.resourcePollPrimed||ui.cpuSampleValid||ui.gpuPercent>=0)PushResourceHistory(ui);
 }
 
 static void SaveUiTimerState(const JunkiNotchUiController& ui) {
@@ -16145,7 +16270,7 @@ static const wchar_t* ActivityTitle(ActivityId id, UiLang lang) {
         case ActivityId::Timer:         return L.timer;
         case ActivityId::Microphone:    return L.microphone;
         case ActivityId::Audio:         return L.audio;
-        case ActivityId::SystemMonitor: return L.sysMonitor;
+        case ActivityId::SystemMonitor: return lang==UiLang::Vi?L"Tài nguyên":L"Resources";
         case ActivityId::Webcam:        return L.webcam;
         case ActivityId::Calendar:       return L.calendar;
         case ActivityId::Downloads:      return L.downloads;
@@ -17432,6 +17557,11 @@ static void ComputeAdaptiveActivitySize(
                 break;
             }
             case ActivityId::SystemMonitor: {
+                if(cfg.sysMonExpandedStyle!=ResourceExpandedStyle::Legacy){
+                    // Three Wac bento cards, header metadata and the retained
+                    // Junki navigation/pin/dock need stable physical clearance.
+                    outW=414.f;outH=cfg.dockEnabled?220.f:184.f;break;
+                }
                 bool hasBat = false;
                 {
                     std::lock_guard<std::mutex> lock(g_hwMutex);
@@ -17681,6 +17811,7 @@ static SurfacePlan ResolveSurface(const JunkiNotchUiController& ui,const ModSett
 
 static JunkiNotchTheme ResolveEffectiveTheme(const JunkiNotchUiController& ui, const ModSettings& cfg);
 
+static float ResourceCompactWidth(const ModSettings& cfg);
 static void ComputeTargetGeometry(
     const JunkiNotchUiController& ui, const ModSettings& cfg, const MediaState& media,
     float& outW, float& outH, float& outBotR, float& outAlpha) {
@@ -17768,6 +17899,11 @@ static void ComputeTargetGeometry(
         if(!hasPri)baseH=cfg.eyesEnabled?28.f:26.f;
         else if(ui.compactPrimary==ActivityId::Media&&ui.compactLyricsWidthCur<=0.f&&
                 (!cfg.lyricsCompactEnabled||!CompactLyricsRequested(ui,media)))baseH=28.f;
+    }
+    if(hasPri&&!hasSec&&ui.compactPrimary==ActivityId::SystemMonitor&&!peek&&!plan.detached){
+        const float natural=std::max(120.f,ResourceCompactWidth(cfg)+40.f);
+        baseW=cfg.compactWidth==204?natural:std::max(float(cfg.compactWidth),natural);
+        if(cfg.compactHeight==34)baseH=28.f;
     }
     outW = baseW;
     outH = baseH;
@@ -26215,12 +26351,228 @@ static void RenderCompanionStudioActivity(
 static void FormatCompactWeatherSummary(
     const JunkiNotchUiController& ui, const ModSettings& cfg, ActivityId pri, IconGlyph& ic, std::wstring& detail);
 
+// Resource views use the same physical metrics and color roles as WacIsland.
+struct ResourceVisualMetric {
+    const wchar_t* title;const wchar_t* initial;float pct,peak;bool visible;
+    const std::array<float,16>* history;D2D1_COLOR_F color;std::wstring detail;
+};
+static D2D1_COLOR_F ResourceInk(int i,bool dark,float a=1.f){
+    constexpr float colors[2][3][3]={{{.05f,.58f,.53f},{.49f,.23f,.93f},{.85f,.47f,.02f}},
+        {{.22f,.89f,.78f},{.65f,.55f,.98f},{.98f,.75f,.14f}}};
+    const auto& c=colors[dark?1:0][std::clamp(i,0,2)];return D2D1::ColorF(c[0],c[1],c[2],a);
+}
+static std::wstring ResourcePercent(float pct){return pct>=0&&std::isfinite(pct)?std::to_wstring(int(std::lround(std::clamp(pct,0.f,100.f))))+L"%":L"—";}
+static std::wstring ResourceCapacity(float used,float total){
+    if(used<0||total<=0||!std::isfinite(used)||!std::isfinite(total))return L"—";
+    wchar_t b[40]{};swprintf_s(b,L"%.1f/%.0fG",used,total);return b;
+}
+static std::array<ResourceVisualMetric,3> ResourceMetrics(const JunkiNotchUiController& ui,const ModSettings& cfg,bool dark){
+    const bool vi=cfg.resolvedLang==UiLang::Vi;
+    return {{{L"CPU",L"C",ui.cpuSampleValid?float(ui.cpuPercent):-1.f,ui.resourceCpuPeak,cfg.sysMonShowCpu,&ui.resourceCpuHistory,ResourceInk(0,dark),
+        ui.resourceLogicalCores>0?std::to_wstring(ui.resourceLogicalCores)+(vi?L" luồng":L" Threads"):L"—"},
+        {L"GPU",L"G",float(ui.gpuPercent),ui.resourceGpuPeak,cfg.sysMonShowGpu,&ui.resourceGpuHistory,ResourceInk(1,dark),
+         ui.resourceVramTotalGb>0?ResourceCapacity(ui.resourceVramUsedGb,ui.resourceVramTotalGb):L"WDDM"},
+        {L"RAM",L"R",ui.ramSampleValid?float(ui.ramPercent):-1.f,ui.resourceRamPeak,cfg.sysMonShowRam,&ui.resourceRamHistory,ResourceInk(2,dark),
+         ui.ramSampleValid?ResourceCapacity(ui.ramUsedGb,ui.ramTotalGb):L"—"}}};
+}
+static D2D1_RECT_F ResourceRect(float x,float y,float w,float h){return D2D1::RectF(x,y,x+std::max(w,0.f),y+std::max(h,0.f));}
+static float ResourceCompactWidth(const ModSettings& cfg){
+    if(cfg.sysMonCompactStyle==ResourceCompactStyle::CoreMatrix)return 92.f;
+    if(cfg.sysMonCompactStyle==ResourceCompactStyle::CpuPulse)return 82.f;
+    const int n=int(cfg.sysMonShowCpu)+int(cfg.sysMonShowGpu)+int(cfg.sysMonShowRam);
+    const float unit=cfg.sysMonCompactStyle==ResourceCompactStyle::Rings?47.f:cfg.sysMonCompactStyle==ResourceCompactStyle::Stacked?32.f:
+        cfg.sysMonCompactStyle==ResourceCompactStyle::Bars?53.f:40.5f;
+    return n?unit*n+3.5f*(n-1):0.f;
+}
+static void ResourceText(JunkiNotchUiController& ui,const std::wstring& text,IDWriteTextFormat* f,D2D1_RECT_F rc,D2D1_COLOR_F color,DWRITE_TEXT_ALIGNMENT align=DWRITE_TEXT_ALIGNMENT_LEADING){
+    if(!ui.rt||!ui.matCache.brScratch||!f||text.empty()||rc.right<=rc.left||rc.bottom<=rc.top)return;
+    auto oldA=f->GetTextAlignment();auto oldP=f->GetParagraphAlignment();
+    f->SetTextAlignment(align);f->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+    ui.matCache.brScratch->SetColor(color);
+    ui.rt->DrawTextW(text.c_str(),UINT32(text.size()),f,rc,ui.matCache.brScratch.Get(),D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    f->SetTextAlignment(oldA);f->SetParagraphAlignment(oldP);
+}
+static void ResourceFill(JunkiNotchUiController& ui,D2D1_RECT_F rc,float r,D2D1_COLOR_F c){
+    if(rc.right<=rc.left||rc.bottom<=rc.top)return;
+    r=std::min(r,.5f*std::min(rc.right-rc.left,rc.bottom-rc.top));auto* b=ui.matCache.brScratch.Get();b->SetColor(c);
+    ui.rt->FillRoundedRectangle(D2D1::RoundedRect(rc,r,r),b);
+}
+static void ResourceGradient(JunkiNotchUiController& ui,D2D1_RECT_F rc,float r,D2D1_COLOR_F top,D2D1_COLOR_F bot){
+    if(rc.right<=rc.left||rc.bottom<=rc.top)return;
+    D2D1_GRADIENT_STOP stops[2]{{0.f,top},{1.f,bot}};
+    ComPtr<ID2D1GradientStopCollection> collection;ComPtr<ID2D1LinearGradientBrush> gradient;
+    if(SUCCEEDED(ui.rt->CreateGradientStopCollection(stops,2,collection.Put()))&&
+       SUCCEEDED(ui.rt->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties({rc.left,rc.top},{rc.left,rc.bottom}),collection.Get(),gradient.Put())))
+        ui.rt->FillRoundedRectangle(D2D1::RoundedRect(rc,r,r),gradient.Get());
+    else ResourceFill(ui,rc,r,top);
+}
+static void ResourceCard(JunkiNotchUiController& ui,D2D1_RECT_F rc,D2D1_COLOR_F col,bool dark,float alpha){
+    auto top=dark?D2D1::ColorF(col.r*.45f+.08f,col.g*.45f+.08f,col.b*.45f+.10f,.15f*alpha):D2D1::ColorF(col.r,col.g,col.b,.085f*alpha);
+    auto bottom=dark?D2D1::ColorF(.06f,.07f,.10f,.24f*alpha):D2D1::ColorF(.06f,.08f,.12f,.035f*alpha);
+    auto rim=dark?D2D1::ColorF(col.r*.65f+.35f,col.g*.65f+.35f,col.b*.65f+.35f,.24f*alpha):D2D1::ColorF(col.r,col.g,col.b,.22f*alpha);
+    ResourceGradient(ui,rc,14,top,bottom);ui.matCache.brScratch->SetColor(rim);
+    ui.rt->DrawRoundedRectangle(D2D1::RoundedRect(rc,14,14),ui.matCache.brScratch.Get(),.9f);
+}
+static void ResourceBar(JunkiNotchUiController& ui,D2D1_RECT_F rc,float frac,D2D1_COLOR_F col,bool dark,bool luminous){
+    const float h=rc.bottom-rc.top,w=rc.right-rc.left;if(h<=0||w<=0)return;
+    auto track=dark?D2D1::ColorF(1,1,1,.055f*col.a):D2D1::ColorF(0,0,0,.065f*col.a);
+    ResourceFill(ui,rc,w*.38f,track);if(frac<0||!std::isfinite(frac))return;
+    const float f=std::clamp(frac,0.f,1.f),fh=std::min(h,std::max(h*f,luminous?(f>.01f?5.f:2.5f):w));
+    if(fh<=0)return;
+    D2D1_RECT_F filled{rc.left,rc.bottom-fh,rc.right,rc.bottom};
+    if(luminous){auto a=col,b=col;a.a*=.62f;b.a*=.16f;ResourceGradient(ui,filled,w*.38f,a,b);
+        auto cap=D2D1::ColorF(std::min(1.f,col.r+.45f),std::min(1.f,col.g+.45f),std::min(1.f,col.b+.45f),col.a*.96f);
+        ui.matCache.brScratch->SetColor(cap);ui.rt->DrawLine({rc.left+1,filled.top+.8f},{rc.right-1,filled.top+.8f},ui.matCache.brScratch.Get(),1.6f);
+    }else ResourceFill(ui,filled,w*.5f,col);
+}
+static void ResourceRing(JunkiNotchUiController& ui,float x,float y,float r,float stroke,float frac,D2D1_COLOR_F col,bool dark,bool luminous=false){
+    auto* b=ui.matCache.brScratch.Get();auto track=dark?D2D1::ColorF(1,1,1,.10f*col.a):D2D1::ColorF(0,0,0,.10f*col.a);
+    const auto e=D2D1::Ellipse({x,y},r,r);b->SetColor(track);ui.rt->DrawEllipse(e,b,stroke);
+    if(frac<.005f||!std::isfinite(frac))return;frac=std::clamp(frac,0.f,1.f);
+    if(frac>=.995f){b->SetColor(col);ui.rt->DrawEllipse(e,b,stroke);return;}
+    ComPtr<ID2D1PathGeometry> path;ComPtr<ID2D1GeometrySink> sink;
+    if(!ui.d2dFactory||FAILED(ui.d2dFactory->CreatePathGeometry(path.Put()))||FAILED(path->Open(sink.Put())))return;
+    constexpr float tau=6.283185307f;float t=tau*frac;
+    sink->BeginFigure({x,y-r},D2D1_FIGURE_BEGIN_HOLLOW);
+    sink->AddArc(D2D1::ArcSegment({x+r*std::sin(t),y-r*std::cos(t)},D2D1::SizeF(r,r),0,D2D1_SWEEP_DIRECTION_CLOCKWISE,frac>.5f?D2D1_ARC_SIZE_LARGE:D2D1_ARC_SIZE_SMALL));
+    sink->EndFigure(D2D1_FIGURE_END_OPEN);if(FAILED(sink->Close()))return;
+    if(luminous){auto glow=col;glow.a*=.22f;b->SetColor(glow);ui.rt->DrawGeometry(path.Get(),b,stroke+3.2f);}
+    b->SetColor(col);ui.rt->DrawGeometry(path.Get(),b,stroke);
+}
+static void ResourceSpark(JunkiNotchUiController& ui,D2D1_RECT_F rc,const std::array<float,16>& history,int count,D2D1_COLOR_F col,bool luminous){
+    count=std::clamp(count,0,16);if(count<2||rc.right<=rc.left||rc.bottom<=rc.top)return;
+    auto* b=ui.matCache.brScratch.Get();const float step=(rc.right-rc.left)/15.f,h=rc.bottom-rc.top;
+    std::array<D2D1_POINT_2F,16> pts{};for(int i=0;i<count;++i)pts[i]={rc.left+(16-count+i)*step,rc.bottom-std::clamp(history[i],0.f,1.f)*h};
+    // Missing samples are gaps, not fabricated zero utilization.
+    if(luminous&&ui.d2dFactory){
+        ComPtr<ID2D1PathGeometry> area;ComPtr<ID2D1GeometrySink> sink;
+        if(SUCCEEDED(ui.d2dFactory->CreatePathGeometry(area.Put()))&&SUCCEEDED(area->Open(sink.Put()))){
+            int i=0;
+            while(i<count){while(i<count&&(!(history[i]>=0)||!std::isfinite(history[i])))++i;const int first=i;
+                while(i<count&&history[i]>=0&&std::isfinite(history[i]))++i;
+                if(i-first<2)continue;
+                sink->BeginFigure({pts[first].x,rc.bottom},D2D1_FIGURE_BEGIN_FILLED);
+                for(int k=first;k<i;++k)sink->AddLine(pts[k]);
+                sink->AddLine({pts[i-1].x,rc.bottom});sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+            }
+            if(SUCCEEDED(sink->Close())){D2D1_GRADIENT_STOP stops[2]{{0,D2D1::ColorF(col.r,col.g,col.b,col.a*.24f)},{1,D2D1::ColorF(col.r,col.g,col.b,col.a*.01f)}};
+                ComPtr<ID2D1GradientStopCollection> sc;ComPtr<ID2D1LinearGradientBrush> g;
+                if(SUCCEEDED(ui.rt->CreateGradientStopCollection(stops,2,sc.Put()))&&SUCCEEDED(ui.rt->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties({rc.left,rc.top},{rc.left,rc.bottom}),sc.Get(),g.Put())))
+                    ui.rt->FillGeometry(area.Get(),g.Get());}
+        }
+    }
+    b->SetColor(col);for(int i=1;i<count;++i)if(history[i]>=0&&history[i-1]>=0&&std::isfinite(history[i])&&std::isfinite(history[i-1]))
+        ui.rt->DrawLine(pts[i-1],pts[i],b,luminous?1.5f:1.2f);
+}
+static void DrawResourceCompact(JunkiNotchUiController& ui,const ModSettings& cfg,D2D1_RECT_F slot,D2D1_COLOR_F text){
+    if(!ui.rt||!ui.matCache.brScratch)return;
+    const bool dark=text.r>.5f;const float alpha=text.a,fullW=slot.right-slot.left,hh=slot.bottom-slot.top;
+    const float desired=ResourceCompactWidth(cfg);if(fullW<24||hh<15)return;
+    if(desired<=0){ResourceText(ui,cfg.resolvedLang==UiLang::Vi?L"Tài nguyên":L"Resources",ui.tfResourceSmall.Get(),slot,text,DWRITE_TEXT_ALIGNMENT_CENTER);return;}
+    auto metrics=ResourceMetrics(ui,cfg,dark);for(auto& metric:metrics){if(ui.highContrastActive)metric.color=text;else metric.color.a*=alpha;}
+    float span=std::min(fullW,desired),x=slot.left+(fullW-span)*.5f,cy=(slot.top+slot.bottom)*.5f;
+    auto* tiny=ui.tfResourceMicro.Get();auto* val=ui.tfResourceSmall.Get();
+    const auto center=DWRITE_TEXT_ALIGNMENT_CENTER;
+    if(cfg.sysMonCompactStyle==ResourceCompactStyle::CoreMatrix||cfg.sysMonCompactStyle==ResourceCompactStyle::CpuPulse){
+        auto& cpu=metrics[0];const float leftW=32.f;
+        ResourceText(ui,L"CPU",tiny,ResourceRect(x,cy-12,leftW,11),cpu.color,center);
+        ResourceText(ui,ResourcePercent(cpu.pct),val,ResourceRect(x,cy-1,leftW,13),text,center);
+        const float gx=x+leftW+5,gw=span-leftW-6;
+        if(gw<12)return;
+        if(cfg.sysMonCompactStyle==ResourceCompactStyle::CoreMatrix){
+            const int n=std::clamp(ui.resourceCoreBarCount,0,10);
+            if(n>0){const float gap=2.6f,bw=std::max(1.f,std::min(4.f,(gw-gap*(n-1))/n));const float barH=std::clamp(hh*.56f,13.f,16.5f);
+                for(int i=0;i<n;++i)ResourceBar(ui,ResourceRect(gx+i*(bw+gap),cy-barH*.5f,bw,barH),ui.resourceCoreLoads[i],cpu.color,dark,false);}
+        }else ResourceSpark(ui,ResourceRect(gx,cy-7,gw,14),ui.resourceCpuHistory,ui.resourceHistoryCount,cpu.color,false);
+        return;
+    }
+    const int n=int(cfg.sysMonShowCpu)+int(cfg.sysMonShowGpu)+int(cfg.sysMonShowRam);if(!n)return;
+    const float gap=n>1?3.5f:0.f,iw=(span-gap*(n-1))/n;
+    for(const auto& m:metrics){if(!m.visible)continue;const auto pct=ResourcePercent(m.pct);const float frac=m.pct<0?-1.f:m.pct/100.f;
+        switch(cfg.sysMonCompactStyle){
+        case ResourceCompactStyle::Rings:{
+            const float r=std::min(7.8f,std::max(5.f,hh*.275f)),rx=x+r+1.f;
+            ResourceRing(ui,rx,cy,r,1.75f,frac,m.color,dark);
+            ResourceText(ui,m.initial,tiny,ResourceRect(rx-r,cy-r,2*r,2*r),m.color,center);
+            ResourceText(ui,pct,val,ResourceRect(rx+r+3,cy-8,iw-2*r-4,16),text);break;}
+        case ResourceCompactStyle::Stacked:
+            ResourceText(ui,m.title,tiny,ResourceRect(x,cy-12,iw,11),m.color,center);
+            ResourceText(ui,pct,val,ResourceRect(x,cy-1,iw,13),text,center);break;
+        case ResourceCompactStyle::Bars:{
+            const float bw=std::max(8.f,iw-30.f);
+            ResourceText(ui,m.title,tiny,ResourceRect(x,cy-11,bw,12),m.color,center);
+            ResourceFill(ui,ResourceRect(x,cy+4,bw,3.8f),1.9f,D2D1::ColorF(text.r,text.g,text.b,.12f*alpha));
+            if(frac>0)ResourceFill(ui,ResourceRect(x,cy+4,bw*frac,3.8f),1.9f,m.color);
+            ResourceText(ui,pct,val,ResourceRect(x+bw+2,cy-8,iw-bw-2,16),text,DWRITE_TEXT_ALIGNMENT_TRAILING);break;}
+        case ResourceCompactStyle::Compact:
+            ResourceText(ui,m.initial,tiny,ResourceRect(x,cy-8,10,16),m.color,center);
+            ResourceText(ui,pct,val,ResourceRect(x+12,cy-8,iw-12,16),text);break;
+        default:break;
+        }x+=iw+gap;
+    }
+}
+static void DrawResourceExpanded(JunkiNotchUiController& ui,const ModSettings& cfg,D2D1_RECT_F rc,const MaterialPalette& pal){
+    if(!ui.rt||!ui.matCache.brScratch)return;
+    const bool dark=pal.textPrimary.r>.5f;const float alpha=pal.textPrimary.a;
+    const bool vi=cfg.resolvedLang==UiLang::Vi;
+    auto metrics=ResourceMetrics(ui,cfg,dark);for(auto& m:metrics){if(ui.highContrastActive)m.color=pal.textPrimary;else m.color.a*=alpha;}
+    auto text=pal.textPrimary,sec=pal.textSecondary;float w=rc.right-rc.left,h=rc.bottom-rc.top;
+    if(w<150||h<35)return;
+    auto* sm=ui.tfResourceSmall.Get();auto* micro=ui.tfResourceMicro.Get();auto* big=ui.tfResourceBig.Get();
+    std::wstring info=ui.resourceLogicalCores>0?std::to_wstring(ui.resourceLogicalCores)+(vi?L" luồng":L"C"):L"";
+    if(!ui.resourceGpuName.empty()){if(!info.empty())info+=L" · ";info+=ui.resourceGpuName;}
+    if(!info.empty())ResourceText(ui,info,micro,ResourceRect(rc.left,rc.top,w,14),sec,DWRITE_TEXT_ALIGNMENT_TRAILING);
+    rc.top+=16.f;h=rc.bottom-rc.top;if(h<42)return;
+    const float gap=8.f;const auto center=DWRITE_TEXT_ALIGNMENT_CENTER;const auto rightAlign=DWRITE_TEXT_ALIGNMENT_TRAILING;
+    if(cfg.sysMonExpandedStyle==ResourceExpandedStyle::CoreWave){
+        float cw=(w-gap)/2.f;auto l=ResourceRect(rc.left,rc.top,cw,h),r=ResourceRect(rc.left+cw+gap,rc.top,cw,h);
+        auto cpu=metrics[0],gpu=metrics[1],ram=metrics[2];ResourceCard(ui,l,cpu.color,dark,alpha);ResourceCard(ui,r,gpu.color,dark,alpha);
+        ResourceText(ui,L"CPU "+ResourcePercent(cpu.pct),sm,ResourceRect(l.left+10,l.top+6,cw*.47f,14),cpu.color);
+        const std::wstring coreMeta=std::to_wstring(ui.resourceLogicalCores)+(vi?L" luồng · ":L"C · ")+ResourcePercent(cpu.peak);
+        ResourceText(ui,coreMeta,micro,ResourceRect(l.left+cw*.45f,l.top+6,cw*.55f-8,14),sec,rightAlign);
+        const int n=std::clamp(ui.resourceCoreBarCount,0,10);if(n&&h>36){const float bw=std::clamp((cw-20.f-4.f*(n-1))/n,2.f,11.f);
+            float bx=l.left+(cw-(bw*n+4.f*(n-1)))*.5f;for(int i=0;i<n;++i)ResourceBar(ui,ResourceRect(bx+i*(bw+4),l.top+25,bw,h-33),ui.resourceCoreLoads[i],cpu.color,dark,true);}
+        ResourceText(ui,L"GPU "+ResourcePercent(gpu.pct),sm,ResourceRect(r.left+8,r.top+6,cw*.48f,14),gpu.color);
+        ResourceText(ui,L"RAM "+ResourcePercent(ram.pct),sm,ResourceRect(r.left+cw*.48f,r.top+6,cw*.52f-8,14),ram.color,rightAlign);
+        auto graph=ResourceRect(r.left+10,r.top+25,cw-20,h-45);
+        ResourceSpark(ui,graph,*gpu.history,ui.resourceHistoryCount,gpu.color,true);ResourceSpark(ui,graph,*cpu.history,ui.resourceHistoryCount,cpu.color,true);
+        std::wstring free=ui.ramSampleValid?ResourceCapacity(std::max(0.f,ui.ramTotalGb-ui.ramUsedGb),ui.ramTotalGb)+(vi?L" còn trống":L" free"):L"—";
+        ResourceText(ui,free,micro,ResourceRect(r.left+8,r.bottom-17,cw-16,13),sec,center);return;
+    }
+    const float cw=(w-gap*2.f)/3.f;
+    for(int i=0;i<3;++i){
+        const auto& m=metrics[i];auto card=ResourceRect(rc.left+i*(cw+gap),rc.top,cw,h);ResourceCard(ui,card,m.color,dark,alpha);
+        if(cfg.sysMonExpandedStyle==ResourceExpandedStyle::MetricBars){
+            float rr=std::min(19.5f,std::max(8.f,(h-36.f)*.5f)),cx=(card.left+card.right)*.5f,cy=card.top+rr+9.f;
+            ResourceRing(ui,cx,cy,rr,3.2f,m.pct<0?-1.f:m.pct/100.f,m.color,dark,true);
+            ResourceText(ui,ResourcePercent(m.pct),sm,ResourceRect(cx-rr,cy-9,rr*2,18),text,center);
+            ResourceText(ui,m.title,micro,ResourceRect(card.left+5,cy+rr+4,cw-10,13),m.color,center);
+            ResourceText(ui,m.detail,micro,ResourceRect(card.left+5,cy+rr+17,cw-10,13),sec,center);
+        }else{
+            auto* b=ui.matCache.brScratch.Get();b->SetColor(m.color);ui.rt->FillEllipse(D2D1::Ellipse({card.left+10.5f,card.top+13.5f},2.5f,2.5f),b);
+            ResourceText(ui,m.title,sm,ResourceRect(card.left+16,card.top+6,cw*.40f,15),text);
+            ResourceText(ui,(vi?L"Đỉnh ":L"Pk ")+ResourcePercent(std::max(m.pct,m.peak)),micro,ResourceRect(card.left+cw*.46f,card.top+6,cw*.54f-7,15),sec,rightAlign);
+            const float barW=10.f,barX=card.right-8-barW,leftW=std::max(0.f,barX-card.left-12);
+            ResourceBar(ui,ResourceRect(barX,card.top+23,barW,h-31),m.pct<0?-1.f:m.pct/100.f,m.color,dark,true);
+            const std::wstring num=m.pct<0?L"—":std::to_wstring(int(std::lround(m.pct)));
+            ResourceText(ui,num,big,ResourceRect(card.left+8,card.top+21,leftW,27),text);
+            if(m.pct>=0){float nw=MeasureTextDip(ui.dwriteFactory.Get(),big,num.c_str(),leftW);
+                ResourceText(ui,L"%",micro,ResourceRect(card.left+8+nw,card.top+31,12,13),sec);}
+            if(h>58)ResourceText(ui,m.detail,micro,ResourceRect(card.left+8,card.top+47,leftW,13),sec);
+            if(h>=82)ResourceSpark(ui,ResourceRect(card.left+8,card.bottom-25,leftW,17),*m.history,ui.resourceHistoryCount,m.color,true);
+        }
+    }
+}
 static void DrawFlowCompactFallback(
     JunkiNotchUiController& ui, const ModSettings& cfg, const HwState& hw, const MediaState& media,
     const UiStrings& L, MaterialResourceCache& mc, const D2D1_COLOR_F& eyeColor,
     ID2D1Brush* brText, ID2D1Brush* brAcc,
     ActivityId pri, float left, float padX, float midY, float topY, float bottom, float priLeftEnd, float h) {
 
+    if(pri==ActivityId::SystemMonitor){
+        DrawResourceCompact(ui,cfg,D2D1::RectF(left+padX,midY-14,priLeftEnd,midY+14),eyeColor);
+        RegisterHit(ui,HitId::CompactPrimary,int(pri),D2D1::RectF(left+padX,topY,priLeftEnd,bottom));return;
+    }
     IconGlyph ic = IconGlyph::Sliders;
     std::wstring detail = ActivityTitle(pri, cfg.resolvedLang);
     switch (pri) {
@@ -26229,14 +26581,6 @@ static void DrawFlowCompactFallback(
             wchar_t buf[64];
             if (hw.hasBattery) swprintf_s(buf, L"%d%%  ·  Vol %d", hw.batteryPercent, static_cast<int>(hw.volume * 100.0f + 0.5f));
             else swprintf_s(buf, L"Vol %d", static_cast<int>(hw.volume * 100.0f + 0.5f));
-            detail = buf;
-            break;
-        }
-        case ActivityId::SystemMonitor: {
-            ic = IconGlyph::Cpu;
-            wchar_t buf[48];
-            if (cfg.sysMonShowGpu && ui.gpuPercent >= 0) swprintf_s(buf, L"CPU %d  RAM %d  GPU %d", ui.cpuPercent, ui.ramPercent, ui.gpuPercent);
-            else swprintf_s(buf, L"CPU %d   RAM %d", ui.cpuPercent, ui.ramPercent);
             detail = buf;
             break;
         }
@@ -33594,7 +33938,7 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
                         case ActivityId::Network:        return {id, IconGlyph::Wifi,       L.network,     cfg.enableNetwork};
                         case ActivityId::History:        return {id, IconGlyph::History,    L.history,     cfg.enableHistory};
                         case ActivityId::Profiles:       return {id, IconGlyph::Layers,     L.profiles,    cfg.enableProfiles};
-                        case ActivityId::SystemMonitor:  return {id, IconGlyph::Cpu,        L.sysMonitor,  cfg.enableSystemMonitor};
+                        case ActivityId::SystemMonitor:  return {id, IconGlyph::Cpu, ActivityTitle(id,cfg.resolvedLang), cfg.enableSystemMonitor};
                         case ActivityId::Webcam:         return {id, IconGlyph::Camera,     L.webcam,      cfg.enableCameraMirror};
                         case ActivityId::Calendar:       return {id, IconGlyph::Calendar,   L.calendar,    true};
                         case ActivityId::Downloads:      return {id, IconGlyph::Download,   L.downloads,   true};
@@ -34380,8 +34724,9 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
             // ================================================================
             // ACTIVITY 4: SYSTEM MONITOR V2 (Typography-First Metrics)
             // ================================================================
-            else if (ui.expandedActivity == ActivityId::SystemMonitor) {
-                if(!flowOut) PollSystemStats(ui, cfg);
+            else if (ui.expandedActivity == ActivityId::SystemMonitor&&cfg.sysMonExpandedStyle!=ResourceExpandedStyle::Legacy){
+                DrawResourceExpanded(ui,cfg,bodyRc,fgPal);
+            }else if (ui.expandedActivity == ActivityId::SystemMonitor) {
                 float colGap = 14.0f;
                 float lR = cx - colGap * 0.5f;
                 float rL = cx + colGap * 0.5f;
@@ -36850,10 +37195,15 @@ struct View : SettingsUI::SettingsBase {
    int backId=hit(rc(210,12,36,36),L"back");
    if(hover(backId)>0)fill(210,12,36,36,blend(RGB(29,29,31),card,hover(backId)),10);
    icon(dc,rc(210,12,36,36),0xe76b,white,15);
-   txt(254,14,374,34,detail==17?tr(L"Extra themes",L"Theme bổ sung"):detail==16?L"Lyrics Source":detail==15?tr(L"Weather",L"Thời tiết"):detail==14?tr(L"More indicators",L"Chỉ báo khác"):detail==11?tr(L"Dock and pages",L"Thanh điều hướng và trang"):detail==10?tr(L"Session options",L"Tùy chọn phiên"):detail==5?tr(L"Weather",L"Thời tiết"):detail==9?tr(L"JunkiNotch history",L"Lịch sử JunkiNotch"):detail==7?tr(L"Clock, battery and mascot",L"Đồng hồ, pin và linh vật"):detail==8?tr(L"Calendar and tasks",L"Lịch và công việc"):detail==2?L"Gemini API":detail==3?L"Google Calendar":tr(L"Keyboard shortcuts",L"Phím tắt"),18,white,600);
+   txt(254,14,374,34,detail==18?tr(L"Resources",L"Tài nguyên"):detail==17?tr(L"Extra themes",L"Theme bổ sung"):detail==16?L"Lyrics Source":detail==15?tr(L"Weather",L"Thời tiết"):detail==14?tr(L"More indicators",L"Chỉ báo khác"):detail==11?tr(L"Dock and pages",L"Thanh điều hướng và trang"):detail==10?tr(L"Session options",L"Tùy chọn phiên"):detail==5?tr(L"Weather",L"Thời tiết"):detail==9?tr(L"JunkiNotch history",L"Lịch sử JunkiNotch"):detail==7?tr(L"Clock, battery and mascot",L"Đồng hồ, pin và linh vật"):detail==8?tr(L"Calendar and tasks",L"Lịch và công việc"):detail==2?L"Gemini API":detail==3?L"Google Calendar":tr(L"Keyboard shortcuts",L"Phím tắt"),18,white,600);
   }else{
    txt(214,14,418,34,names[page][vi],18,white,600);
-   if(page==3){
+   if(page==5){
+    const int entry=hit(rc(484,14,148,34),L"detail",L"18");
+    fill(484,14,148,34,blend(card,RGB(64,64,68),hover(entry)),9);
+    txt(491,14,112,34,tr(L"Resources",L"Tài nguyên"),12,white,500,DT_CENTER);
+    icon(dc,rc(604,14,26,34),0xe76c,gray,12);
+   }else if(page==3){
     const int entry=hit(rc(484,14,148,34),L"detail",L"17");
     fill(484,14,148,34,blend(card,RGB(64,64,68),hover(entry)),9);
     txt(491,14,112,34,tr(L"Extra themes",L"Theme bổ sung"),12,white,500,DT_CENTER);
@@ -37102,6 +37452,28 @@ struct View : SettingsUI::SettingsBase {
     }
     if(current==AlternateMaterialPreset::Frosted||current==AlternateMaterialPreset::ClearGlass)
      toggle(L"appearance.glass",tr(L"Glass effect",L"Hiệu ứng kính"),current==AlternateMaterialPreset::ClearGlass?L"":tr(L"Uses existing capture permissions",L"Dùng quyền nền hiện có"));
+   }else if(detail==18){
+    vals[L"systemMonitor.enabled"]=cfg.enableSystemMonitor?L"1":L"0";
+    vals[L"systemMonitor.showCpu"]=cfg.sysMonShowCpu?L"1":L"0";
+    vals[L"systemMonitor.showGpu"]=cfg.sysMonShowGpu?L"1":L"0";
+    vals[L"systemMonitor.showRam"]=cfg.sysMonShowRam?L"1":L"0";
+    vals[L"systemMonitor.showNetwork"]=cfg.sysMonShowNetwork?L"1":L"0";
+    vals[L"systemMonitor.showDisk"]=cfg.sysMonShowDisk?L"1":L"0";
+    vals[L"systemMonitor.compactStyle"]=std::to_wstring(int(cfg.sysMonCompactStyle));
+    vals[L"systemMonitor.expandedStyle"]=std::to_wstring(int(cfg.sysMonExpandedStyle));
+    toggle(L"systemMonitor.enabled",tr(L"Enable Resources",L"Bật tài nguyên"));
+    section(tr(L"Compact",L"Thu gọn"));
+    toggle(L"systemMonitor.showCpu",tr(L"Show CPU",L"Hiện CPU"));
+    toggle(L"systemMonitor.showGpu",tr(L"Show GPU",L"Hiện GPU"));
+    toggle(L"systemMonitor.showRam",tr(L"Show RAM",L"Hiện RAM"));
+    options(L"systemMonitor.compactStyle",tr(L"Compact style",L"Kiểu thu gọn"),tr(L"Core matrix and Pulse always show CPU",L"Ma trận và Sóng luôn hiện CPU"),
+     {{L"0",tr(L"Rings",L"Vòng")},{L"1",tr(L"Stack",L"Xếp")},{L"2",tr(L"Bars",L"Thanh")},{L"3",tr(L"Compact",L"Gọn")},{L"4",tr(L"Cores",L"Lõi")},{L"5",tr(L"Pulse",L"Sóng")}});
+    options(L"systemMonitor.expandedStyle",tr(L"Expanded style",L"Kiểu mở rộng"),tr(L"CPU / GPU / RAM; Legacy keeps network and disk",L"CPU / GPU / RAM; Cũ giữ mạng và đĩa"),
+     {{L"0",tr(L"Tri rings",L"Ba vòng")},{L"1",tr(L"Core wave",L"Sóng lõi")},{L"2",tr(L"Metric bars",L"Chỉ số")},{L"3",tr(L"Legacy",L"Cũ")}});
+    if(cfg.sysMonExpandedStyle==ResourceExpandedStyle::Legacy){
+     toggle(L"systemMonitor.showNetwork",tr(L"Network",L"Mạng"));
+     toggle(L"systemMonitor.showDisk",tr(L"Disk",L"Đĩa"));
+    }
    }else if(detail==16){
     section(tr(L"Lookup",L"Tra cứu"));
     toggle(L"lyrics.onlineAuto",tr(L"Automatic",L"Tự động"),tr(L"Send track metadata to enabled sources",L"Gửi thông tin bài hát đến các nguồn đã bật"));
@@ -40085,12 +40457,15 @@ static void StepAllAnimations(JunkiNotchUiController& ui, bool forceRender = fal
         }
     }
 
-    // System Monitor throttled polling ONLY when visible (avoid hidden polling)
-    if (cfg.enableSystemMonitor && ui.mode == JunkiNotchVisualMode::Expanded && ui.expandedActivity == ActivityId::SystemMonitor) {
-        if (nowTick - ui.lastSysStatPollMs >= static_cast<ULONGLONG>(cfg.sysMonPollIntervalMs)) {
-            PollSystemStats(ui, cfg);
-            ui.renderDirty = true;
-        }
+    // Same Resources source in either selected compact or expanded view.
+    const bool resourcesVisible=cfg.enableSystemMonitor&&!ui.workstationLocked&&!ui.hiddenByFullscreen&&!ui.screenshotHiding&&
+        ((ui.mode==JunkiNotchVisualMode::Expanded&&ui.expandedActivity==ActivityId::SystemMonitor)||
+         (ui.mode==JunkiNotchVisualMode::Compact&&ui.compactPrimary==ActivityId::SystemMonitor));
+    if(resourcesVisible){
+        const auto before=ui.lastSysStatPollMs;PollSystemStats(ui,cfg);
+        if(ui.lastSysStatPollMs!=before)ui.renderDirty=true;
+    }else if(ui.lastSysStatPollMs){
+        CloseResourceTelemetry(ui);ui.lastSysStatPollMs=0;
     }
 
     // Check fullscreen auto-hide (throttled every 350ms)

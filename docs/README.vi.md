@@ -37,3 +37,11 @@ Xem [README tiếng Anh](../README.md) để biết cách biên dịch Bridge, q
 Clear Liquid Glass mặc định hiển thị khi chia sẻ toàn màn hình, với lớp kính trong và viền phản sáng theo hình học. Kiểu Pill dùng thấu kính phóng đại tuyến tính native của Windows khi được hỗ trợ; mod không đọc điểm ảnh màn hình hoặc tự chuyển sang kính mờ. Thấu kính giữ nguyên nguồn khi bung hoặc thu, chỉ cập nhật vùng hiển thị. Viền phản sáng dùng độ phân giải pixel vật lý. Chuyển động Pill Clear dùng thông số lò xo gốc của WacIsland. Đây vẫn là phóng đại tuyến tính, không phải khúc xạ cong theo shader gốc. Chia sẻ riêng một cửa sổ có thể không bao gồm Island. Tùy chọn Khúc xạ thật nâng cao mặc định tắt; khi chủ động bật, hình ảnh được xử lý cục bộ và Island bị loại khỏi capture. Trong mục **Dựng hình nâng cao**, Auto tự chọn GPU nối màn hình và xử lý vùng ảnh trực tiếp trên cùng GPU. Bạn vẫn có thể chọn dGPU hoặc CPU. Auto được khuyên dùng cho máy có nhiều GPU. Nếu Windows từ chối cung cấp ảnh, mod dùng kính trong dự phòng với cùng sắc độ. Các theme khác không đổi.
 
 Clear Liquid Glass sử dụng [shader WacIsland](wac-shader-port.md) nguyên bản ở chế độ khúc xạ thật nâng cao; mặc định dùng lớp kính trong cho capture.
+
+### Tài nguyên (Resources)
+
+Mở **Tài nguyên** từ Trung tâm điều khiển hoặc mục Hiệu năng trong danh sách điều hướng cũ. Khi thu gọn, chọn Tài nguyên bằng điều hướng hoạt động. Trong Cài đặt → Tiện ích → Tài nguyên có sáu kiểu thu gọn và ba kiểu mở rộng giống WacIsland. Kiểu Cũ giữ các thông tin pin, mạng và ổ đĩa trước đây.
+
+CPU, GPU và RAM được đo bằng bộ đếm Windows; ma trận gom các luồng xử lý thành tối đa 10 cột. GPU hiển thị mức sử dụng engine bận nhất của adapter được tự động chọn (dung lượng chuyên dụng cao nhất) và VRAM chuyên dụng khi có dữ liệu. Dấu gạch ngang nghĩa là chưa có dữ liệu, khác với 0%. Thống kê chỉ xử lý trên máy, không gửi đi. GPU dùng để dựng kính và GPU được đo là hai thiết lập độc lập.
+
+Giao diện Tài nguyên tham khảo WacIsland (MIT, Ryenryen), commit 1cd5c82.

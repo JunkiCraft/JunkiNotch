@@ -44,5 +44,24 @@ int main(){
     pose();test(hits(HitId::PanelPage)>0&&hits(HitId::MediaInlineLyrics,true)==1,"closing lyrics restores navigation even without media");
     HandleClickAction(u,{HitId::PanelPage,1,{},true},0);
     test(u.panelPage==1,"ordinary dock navigation works after closing");
+    // The newly enabled empty player lyrics action must animate like its active counterpart.
+    u.panelPage=u.previousPage=0;u.pageStart=0;u.mode=JunkiNotchVisualMode::Expanded;
+    u.expandedActivity=ActivityId::Media;u.mouseInside=true;u.hoveredId=HitId::MediaInlineLyrics;
+    u.pressedId=HitId::None;u.musicControlMotion={};u.flow.suppressHits=false;
+    g_settings=c;g_settings.weatherEnabled=g_settings.widgetsEnabled=false;
+    StepAllAnimations(u);
+    test(u.musicControlMotion.scale(HitId::MediaInlineLyrics,true)>1.f,
+        "empty player enabled lyrics hover uses the same motion as active music");
+    test(u.musicControlMotion.scale(HitId::MediaNext,true)==1.f,
+        "empty player disabled transport remains neutral");
+    u.pressedId=HitId::MediaInlineLyrics;
+    StepAllAnimations(u);
+    test(u.musicControlMotion.scale(HitId::MediaInlineLyrics,true)<1.f,
+        "empty player lyrics press compresses the enabled glyph");
+    u.pressedId=HitId::None;u.hoveredId=HitId::MediaNext;
+    StepAllAnimations(u);
+    test(u.musicControlMotion.scale(HitId::MediaNext,true)==1.f&&
+         u.musicControlMotion.scale(HitId::MediaInlineLyrics,true)==1.f,
+        "disabled next cannot animate and previous hover resets");
     return failures?1:0;
 }

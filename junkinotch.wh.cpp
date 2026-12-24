@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.215
+// @version         3.9.0-rc.3-pro.216
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -5522,7 +5522,7 @@ static HttpFetchResult HttpGetHttpsUtf8Ex(
 
     HttpFetchResult res = HttpFetchResult::NetworkUnavailable;
     if (pOpen && pConn && pReq && pSend && pRecv && pQryHdr && pRead && pClose) {
-        const wchar_t* agent=options.userAgent?options.userAgent:L"JunkiNotch/3.9.0-rc.3-pro.215 (Windhawk)";
+        const wchar_t* agent=options.userAgent?options.userAgent:L"JunkiNotch/3.9.0-rc.3-pro.216 (Windhawk)";
         HINTERNET_WH hSess = pOpen(agent, 4, nullptr, nullptr, 0);
         if (!hSess) hSess = pOpen(agent, 0, nullptr, nullptr, 0);
         if (hSess) {
@@ -11746,12 +11746,15 @@ struct JunkiNotchUiController {
             if(enabled)for(int i=0;i<4;++i)if(ids[i]==id)return scales[i];
             return 1.f;
         }
-        bool step(HitId hover,HitId pressed,bool visible,bool snap,float dt){
+        bool step(HitId hover,HitId pressed,bool visible,bool snap,float dt,bool transportVisible=true){
             moving=false;bool changed=false;
             for(int i=0;i<4;++i){
-                const float target=visible&&ids[i]==hover?(ids[i]==pressed?.90f:1.12f):1.f;
+                // Lyrics is an enabled action even before a player reports a track.
+                // Disabled transports reset immediately when the source disappears.
+                const bool enabled=visible&&(transportVisible||ids[i]==HitId::MediaInlineLyrics);
+                const float target=enabled&&ids[i]==hover?(ids[i]==pressed?.90f:1.12f):1.f;
                 const float before=scales[i];
-                if(snap||!visible||std::abs(target-before)<.0008f)scales[i]=target;
+                if(snap||!enabled||std::abs(target-before)<.0008f)scales[i]=target;
                 else scales[i]+=(target-before)*(1.f-std::exp(-ClampVal(dt,0.f,.05f)/(target<before?.030f:.045f)));
                 changed|=before!=scales[i];moving|=scales[i]!=target;
             }
@@ -38011,7 +38014,7 @@ static void StepAllAnimations(JunkiNotchUiController& ui, bool forceRender = fal
     const bool seekSurface=ui.mode==JunkiNotchVisualMode::Expanded&&ui.expandedActivity==ActivityId::Media&&
         !ui.panelPage&&!ui.flow.suppressHits;
     ui.renderDirty|=ui.musicControlMotion.step(ui.mouseInside?ui.hoveredId:HitId::None,
-        ui.pressedId,seekSurface&&media.active,reduceIcons,dt);
+        ui.pressedId,seekSurface,reduceIcons,dt,media.active);
     if(!seekSurface||ui.mediaShowLyrics||reduceIcons)ui.seekVisual.reset();
     ui.renderDirty|=seekSurface&&ui.seekVisual.moving;
     const bool seekHot=ui.activeDragId==HitId::MediaSeekBar||ui.hoveredId==HitId::MediaSeekBar||

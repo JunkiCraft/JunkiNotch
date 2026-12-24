@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.227
+// @version         3.9.0-rc.3-pro.228
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -9820,7 +9820,25 @@ struct MaterialPerfCounters {
 
 static std::atomic<uint64_t> g_backdropSnapGen{1};
 
+// UI-thread-only capture request envelope. This retains geometry, never
+// desktop pixels. Requests remain inside the canvas and owning monitor.
+// On compact settle, shrink after a short dwell; reset on any packet identity change.
+struct WacRoiEnvelope {
+    RECT roi{};uint64_t generation=0,epoch=0;int x=0,y=0,w=0,h=0;ULONGLONG compactSince=0;
+    RECT choose(const RECT& desired,uint64_t gen,uint64_t ep,int ox,int oy,int cw,int ch,bool compactSettled,ULONGLONG now){
+        if(IsRectEmpty(&desired)){*this={};return {};}
+        const bool same=gen==generation&&ep==epoch&&ox==x&&oy==y&&cw==w&&ch==h&&!IsRectEmpty(&roi);
+        if(!same){roi=desired;generation=gen;epoch=ep;x=ox;y=oy;w=cw;h=ch;compactSince=compactSettled?now:0;return roi;}
+        if(!compactSettled)compactSince=0;
+        else if(!compactSince)compactSince=now;
+        const auto area=[](const RECT& r){return uint64_t(r.right-r.left)*uint64_t(r.bottom-r.top);};
+        // Minor compact breathing and one-pixel rounding never cause a recrop.
+        if(compactSince&&now-compactSince>=300&&area(roi)>area(desired)*6/5){roi=desired;return roi;}
+        RECT joined{};UnionRect(&joined,&roi,&desired);roi=joined;return roi;
+    }
+};
 struct BackdropProvider {
+    WacRoiEnvelope wacEnvelope{};
     HMONITOR boundMon=nullptr;
     RECT outRect{};
     int stageW=0,stageH=0;
@@ -11537,6 +11555,7 @@ public:
 } // namespace junki_wac
 
 
+enum class WacShaderReject : uint32_t { None, Ineligible, NoFrame, Identity, BodyGap, Affinity, Backend, Count };
 struct ClearGpuPresenter {
     bool active=false,styleApplied=false,detached=false;HMONITOR monitor=nullptr;uint64_t regionSerial=0;
     HWND visualHwnd=nullptr;int visualX=0,visualY=0;
@@ -11549,6 +11568,9 @@ struct ClearGpuPresenter {
     std::unique_ptr<junki_wac::ShaderRenderer> wacShader;
     ComPtr<ID3D11RenderTargetView> wacRtv;
     bool wacShaderPresented=false;uint64_t wacShaderFramesPresented=0,wacFallbackFramesPresented=0;ULONGLONG wacQaNextTick=0;
+    WacShaderReject wacLastReject=WacShaderReject::Ineligible;
+    std::array<uint64_t,size_t(WacShaderReject::Count)> wacRejectCounts{};
+    uint64_t wacMaskTransitions=0;
 };
 
 struct JunkiNotchUiController {
@@ -12542,6 +12564,7 @@ static void ReleaseDxgiCapture(BackdropProvider& bp) {
         if(worker->wake)SetEvent(worker->wake);
         if(worker->thread)WaitForSingleObject(worker->thread,INFINITE);
     }
+    bp.wacEnvelope={};
     bp.boundMon=nullptr;bp.stageW=bp.stageH=0;bp.workerEpoch=0;bp.workerAdopted=0;bp.workerSnapX=bp.workerSnapY=0;
     bp.hasFrame=false;bp.maskStateKnown=false;bp.lastProtectedMaskedOut=false;bp.validCanvasPxRc={};
     if(!bp.rawSnapPixels.empty())SecureZeroMemory(bp.rawSnapPixels.data(),bp.rawSnapPixels.size());
@@ -12598,6 +12621,7 @@ static bool NoteClearDxgiMaskState(JunkiNotchUiController& ui,bool masked){
     const bool changed=!bp.maskStateKnown||bp.lastProtectedMaskedOut!=masked;
     bp.maskStateKnown=true;bp.lastProtectedMaskedOut=masked;
     if(!changed)return false;
+    bp.wacEnvelope={};++ui.clearGpu.wacMaskTransitions;
     if(ui.clearGpu.wacShader)ui.clearGpu.wacShader->invalidate();
     ui.clearGpu.wacShaderPresented=false;
     bp.hasFrame=false;bp.validCanvasPxRc=RECT{};
@@ -12795,6 +12819,7 @@ static void DestroyClearGpuPresenter(JunkiNotchUiController& ui){
     if(gpu.target)gpu.target->SetRoot(nullptr);
     if(gpu.composition){gpu.composition->Commit();DwmFlush();}
     gpu.wacShader.reset();gpu.wacRtv.Reset();gpu.wacShaderPresented=false;gpu.wacShaderFramesPresented=0;gpu.wacFallbackFramesPresented=0;gpu.wacQaNextTick=0;
+    gpu.wacLastReject=WacShaderReject::Ineligible;gpu.wacRejectCounts={};gpu.wacMaskTransitions=0;
     gpu.bitmap.Reset();gpu.context.Reset();gpu.d2dDevice.Reset();gpu.visual.Reset();gpu.target.Reset();gpu.composition.Reset();gpu.swap.Reset();gpu.device.Reset();
     if(gpu.visualHwnd&&IsWindow(gpu.visualHwnd))DestroyWindow(gpu.visualHwnd);
     gpu.visualHwnd=nullptr;UnregisterClassW(kClearGpuVisualClass,GetModuleHandleW(nullptr));
@@ -12881,25 +12906,41 @@ struct WacShaderQaRecord {
     LONG sequence;DWORD version;uint64_t shaderFrames,fallbackFrames,lastTick;DWORD path,reserved;
 };
 static_assert(sizeof(WacShaderQaRecord)==40);
+struct WacShaderQaRecordV2 {
+    WacShaderQaRecord v1;
+    uint64_t reasons[size_t(WacShaderReject::Count)];
+    uint64_t maskTransitions;
+    int32_t requestW,requestH,validW,validH;
+};
+static_assert(sizeof(WacShaderQaRecordV2)==120);
 static void NoteWacShaderPresented(JunkiNotchUiController& ui,bool shader){
     auto& gpu=ui.clearGpu;gpu.wacShaderPresented=shader;
     if(shader)++gpu.wacShaderFramesPresented;
-    else if(gpu.active)++gpu.wacFallbackFramesPresented;
+    else if(gpu.active){++gpu.wacFallbackFramesPresented;++gpu.wacRejectCounts[size_t(gpu.wacLastReject)];}
     const ULONGLONG now=GetTickCount64();
     if(now<gpu.wacQaNextTick)return;
     gpu.wacQaNextTick=now+250;
-    HANDLE mapping=OpenFileMappingW(FILE_MAP_WRITE,FALSE,L"Local\\JunkiNotch_WacShaderQA_v1");
-    if(!mapping)return;
-    auto* record=static_cast<WacShaderQaRecord*>(MapViewOfFile(mapping,FILE_MAP_WRITE,0,0,sizeof(WacShaderQaRecord)));
-    if(record){
-        InterlockedIncrement(&record->sequence);
-        record->version=1;record->shaderFrames=gpu.wacShaderFramesPresented;
-        record->fallbackFrames=gpu.wacFallbackFramesPresented;record->lastTick=now;
-        record->path=shader?1u:gpu.active?2u:0u;record->reserved=0;
-        MemoryBarrier();InterlockedIncrement(&record->sequence);
-        UnmapViewOfFile(record);
+    auto fill=[&](WacShaderQaRecord& record,DWORD version){
+        record.version=version;record.shaderFrames=gpu.wacShaderFramesPresented;
+        record.fallbackFrames=gpu.wacFallbackFramesPresented;record.lastTick=now;
+        record.path=shader?1u:gpu.active?2u:0u;record.reserved=shader?0u:static_cast<DWORD>(gpu.wacLastReject);
+    };
+    if(HANDLE mapping=OpenFileMappingW(FILE_MAP_WRITE,FALSE,L"Local\\JunkiNotch_WacShaderQA_v1")){
+        if(auto* r=static_cast<WacShaderQaRecord*>(MapViewOfFile(mapping,FILE_MAP_WRITE,0,0,sizeof(WacShaderQaRecord)))){
+            InterlockedIncrement(&r->sequence);fill(*r,1);MemoryBarrier();InterlockedIncrement(&r->sequence);UnmapViewOfFile(r);
+        }
+        CloseHandle(mapping);
     }
-    CloseHandle(mapping);
+    if(HANDLE mapping=OpenFileMappingW(FILE_MAP_WRITE,FALSE,L"Local\\JunkiNotch_WacShaderQA_v2")){
+        if(auto* r=static_cast<WacShaderQaRecordV2*>(MapViewOfFile(mapping,FILE_MAP_WRITE,0,0,sizeof(WacShaderQaRecordV2)))){
+            InterlockedIncrement(&r->v1.sequence);fill(r->v1,2);
+            std::copy(gpu.wacRejectCounts.begin(),gpu.wacRejectCounts.end(),r->reasons);
+            r->maskTransitions=gpu.wacMaskTransitions;const auto& e=ui.backdrop.wacEnvelope.roi;const auto& v=ui.backdrop.validCanvasPxRc;
+            r->requestW=e.right-e.left;r->requestH=e.bottom-e.top;r->validW=v.right-v.left;r->validH=v.bottom-v.top;
+            MemoryBarrier();InterlockedIncrement(&r->v1.sequence);UnmapViewOfFile(r);
+        }
+        CloseHandle(mapping);
+    }
 }
 // Present with compositor queue pacing; a one-frame DO_NOT_WAIT queue discarded
 // real motion updates under load. No per-frame DwmFlush, only lifecycle flushes.
@@ -16957,6 +16998,13 @@ static void ComputeAdaptiveActivitySize(
     outH = ClampVal(outH, minH, std::max(minH, std::min(hCap, monH * 0.62f)));
 }
 
+// The dock adds up to 30 DIP to the target height. Test hover against
+// the invariant body bottom, not the moving dock bottom: otherwise a pointer
+// 23 DIP above the closed bottom is 53 DIP above the open bottom and toggles.
+static bool InStableMediaDockHoverBand(float dx,float localY,float baseH,float visibleH,bool open){
+    return visibleH>=160.f&&localY>=baseH-(open?52.f:24.f)&&localY<=visibleH&&std::abs(dx)<(open?142.f:44.f);
+}
+
 struct InlineLyricsWidthRange {float closed,open;};
 static InlineLyricsWidthRange InlineLyricsWidths(const JunkiNotchUiController& u,const ModSettings& cfg,const MediaState& media){
     float closed=0,open=0,h=0;
@@ -18118,14 +18166,14 @@ static DWORD WINAPI ClearDxgiWorkerProc(LPVOID param){
     if(SUCCEEDED(com))CoUninitialize();worker.reset();rt.reset();if(module)FreeLibraryAndExitThread(module,0);return 0;
 }
 
-static RECT RequiredClearDxgiRegion(const JunkiNotchUiController& ui,const MaterialGeometry& g,bool includeTarget=true,float actualPadDip=42.f){
+static RECT RequiredClearDxgiRegion(const JunkiNotchUiController& ui,const MaterialGeometry& g,bool includeTarget=true,float actualPadDip=42.f,float targetGuardDip=0.f){
     const float width=includeTarget?std::max(ui.spW.t,g.w):g.w;
     const float height=includeTarget?std::max(ui.spH.t,g.h):g.h;
     float targetLeft=g.cx-width*.5f-(includeTarget?16.f:0.f);
     float targetRight=g.cx+width*.5f+(includeTarget?16.f:0.f);
     float targetBot=g.topY+height;
     // Actual display needs at most 40 DIP optical displacement + interpolation; target request retains extra reach.
-    const int pad=static_cast<int>(std::ceil((includeTarget?48.f:actualPadDip)*g.dpiScale));
+    const int pad=static_cast<int>(std::ceil((includeTarget?48.f+targetGuardDip:actualPadDip)*g.dpiScale));
     RECT need{
         std::clamp(int(std::floor(std::min(g.left-g.earR,targetLeft)*g.dpiScale))-pad,0,ui.canvasPxW),
         std::clamp(int(std::floor(g.topY*g.dpiScale))-pad,0,ui.canvasPxH),
@@ -18139,11 +18187,23 @@ static RECT RequiredClearDxgiRegion(const JunkiNotchUiController& ui,const Mater
 static bool ClearDxgiRegionContains(const RECT& v,const RECT& n){
     return n.right>n.left&&n.bottom>n.top&&n.left>=v.left&&n.top>=v.top&&n.right<=v.right&&n.bottom<=v.bottom;
 }
-static bool ClearDxgiFrameCovers(const JunkiNotchUiController& ui,const MaterialGeometry& g,bool includeTarget=false){
+static bool ClearDxgiFrameIdentityValid(const JunkiNotchUiController& ui){
     const auto& bp=ui.backdrop;
     return bp.worker&&bp.worker->visualHwnd==ui.clearGpu.visualHwnd&&bp.workerEpoch==bp.worker->mailbox.maskEpoch()&&bp.boundMon==ui.hMon&&
-        bp.workerSnapX==ui.lastWinX&&bp.workerSnapY==ui.lastWinY&&bp.stageW==ui.canvasPxW&&bp.stageH==ui.canvasPxH&&
-        bp.hasFrame&&bp.snapBmp&&ClearDxgiRegionContains(bp.validCanvasPxRc,RequiredClearDxgiRegion(ui,g,includeTarget));
+        bp.workerSnapX==ui.lastWinX&&bp.workerSnapY==ui.lastWinY&&bp.stageW==ui.canvasPxW&&bp.stageH==ui.canvasPxH&&bp.hasFrame&&bp.snapBmp;
+}
+static bool ClearDxgiFrameCovers(const JunkiNotchUiController& ui,const MaterialGeometry& g,bool includeTarget=false){
+    return ClearDxgiFrameIdentityValid(ui)&&ClearDxgiRegionContains(ui.backdrop.validCanvasPxRc,RequiredClearDxgiRegion(ui,g,includeTarget));
+}
+// Wac sample_bg uses an exact cropped SRV and clamps UVs to valid half-texel
+// bounds; no sample can access another texture/capture or a stale packet.
+// A complete visible body (+1 physical pixel AA) is sufficient to use that
+// same shader while a larger optical halo request is still being adopted.
+static RECT RequiredWacBodyRegion(const JunkiNotchUiController& ui,const MaterialGeometry& g){
+    return RequiredClearDxgiRegion(ui,g,false,1.f/std::max(.5f,g.dpiScale));
+}
+static bool ClearDxgiWacBodyCovers(const JunkiNotchUiController& ui,const MaterialGeometry& g){
+    return ClearDxgiFrameIdentityValid(ui)&&ClearDxgiRegionContains(ui.backdrop.validCanvasPxRc,RequiredWacBodyRegion(ui,g));
 }
 static int ClearDxgiPollInterval(int profileInterval,bool active){
     // Quality and Balanced remain responsive; retain explicitly chosen low-power intervals.
@@ -18199,31 +18259,35 @@ static bool AdoptClearDxgiPacket(JunkiNotchUiController& ui){
     bp.activeUntilMs=GetTickCount64()+450;bp.dxgiConsecutiveFailures=0;ui.clearDxgiRestarts=0;ui.clearDxgiFailure=nullptr;ui.clearDxgiError=S_OK;
     ++bp.workerAdopted;++ui.perfCounters.dxgiPixelChanges;ui.renderDirty=true;return true;
 }
+static bool WantsWacClearShaderPath(const JunkiNotchUiController& ui,const ModSettings& cfg,const MaterialGeometry& g,
+                                    const MaterialParameters& mp){
+    const auto& gpu=ui.clearGpu;
+    return gpu.active&&!gpu.detached&&!ui.clearGpuFailed&&gpu.wacShader&&gpu.wacRtv&&
+       cfg.clearGlassRealOptics&&!cfg.clearGlassStreamCompatibility&&cfg.clearGlassRenderer==ClearGlassRenderer::DiscreteGpu&&
+       cfg.appearanceGlass&&cfg.liveBackdrop&&!cfg.diagnosticBackdrop&&!ui.studioSample&&!ui.hasQuickTheme&&
+       !ui.workstationLocked&&!ui.hiddenByFullscreen&&!ui.screenshotHiding&&!ui.highContrastActive&&
+       mp.clearGlass()&&mp.transparencyEnabled&&mp.materialOpacity>=.999f&&g.h>=12.f&&!(g.isFlushNotch&&g.earR>.5f)&&
+       ui.activeBackdropKind==BackdropProviderKind::DesktopDuplication;
+}
 static bool RenderWacClearShader(JunkiNotchUiController& ui,const ModSettings& cfg,const MaterialGeometry& g,
                                  const MaterialParameters& mp,ID2D1Bitmap* source,uint64_t sourceGen){
     auto& gpu=ui.clearGpu;auto& bp=ui.backdrop;
-    // Wac's analytic SDF is a symmetric rounded rectangle, not concave
-    // notch ears. Preserve the authentic flush notch path and opacity option.
-    // Never run this pass in Stream, CPU, diagnostic, or another backdrop route.
-    if(!gpu.active||gpu.detached||ui.clearGpuFailed||!gpu.wacShader||!gpu.wacRtv||
-       !cfg.clearGlassRealOptics||cfg.clearGlassStreamCompatibility||cfg.clearGlassRenderer!=ClearGlassRenderer::DiscreteGpu||
-       !cfg.appearanceGlass||!cfg.liveBackdrop||cfg.diagnosticBackdrop||ui.studioSample||ui.hasQuickTheme||
-       ui.workstationLocked||ui.hiddenByFullscreen||ui.screenshotHiding||ui.highContrastActive||
-       !mp.clearGlass()||!mp.transparencyEnabled||mp.materialOpacity<.999f||g.h<12.f||
-       (g.isFlushNotch&&g.earR>.5f)||!source||source!=bp.snapBmp.Get()||sourceGen!=bp.snapGen||
-       ui.activeBackdropKind!=BackdropProviderKind::DesktopDuplication||!ui.displayAffinityExcluded||
-       !ClearDxgiFrameCovers(ui,g)||!VerifyClearDxgiExclusion(ui))return false;
-    const auto worker=bp.worker;if(!worker)return false;
-    // The Wac Snell reach at full refraction needs 48 DIP; legacy D2D uses 42.
-    // Include physical-pixel interpolation and monitor clipping via the existing helper.
-    const RECT required=RequiredClearDxgiRegion(ui,g,false,48.f);
-    if(!ClearDxgiRegionContains(bp.validCanvasPxRc,required))return false;
+    auto reject=[&](WacShaderReject reason){gpu.wacLastReject=reason;return false;};
+    if(!WantsWacClearShaderPath(ui,cfg,g,mp))return reject(WacShaderReject::Ineligible);
+    if(!ui.displayAffinityExcluded||!VerifyClearDxgiExclusion(ui))return reject(WacShaderReject::Affinity);
+    if(!bp.worker||!bp.hasFrame||!bp.snapBmp)return reject(WacShaderReject::NoFrame);
+    if(!ClearDxgiFrameIdentityValid(ui))return reject(WacShaderReject::Identity);
+    const RECT required=RequiredWacBodyRegion(ui,g);
+    if(!ClearDxgiRegionContains(bp.validCanvasPxRc,required))return reject(WacShaderReject::BodyGap);
+    if(!source||source!=bp.snapBmp.Get()||sourceGen!=bp.snapGen)return reject(WacShaderReject::Identity);
+    const auto worker=bp.worker;
     const junki_wac::PacketKey key{worker->generation,bp.workerEpoch,ui.lastWinX,ui.lastWinY,ui.canvasPxW,ui.canvasPxH,bp.snapGen};
     const junki_wac::RoundedPillPx pill{g.left*g.dpiScale,g.topY*g.dpiScale,g.w*g.dpiScale,g.h*g.dpiScale,g.botR*g.dpiScale,g.dpiScale};
     const junki_wac::GlassStyle style{!mp.isLight,mp.tintOpacity,mp.specularStrength,mp.refractionStrength,mp.glassMagnification};
-    return gpu.wacShader->render(gpu.wacRtv.Get(),key,required,pill,style);
+    if(!gpu.wacShader->render(gpu.wacRtv.Get(),key,required,pill,style))return reject(WacShaderReject::Backend);
+    gpu.wacLastReject=WacShaderReject::None;return true;
 }
-static bool UpdateDxgiBackdrop(JunkiNotchUiController& ui,const MaterialGeometry& g,bool pollAllowed,bool& outGotUpdate){
+static bool UpdateDxgiBackdrop(JunkiNotchUiController& ui,const ModSettings& cfg,const MaterialGeometry& g,const MaterialParameters& mp,bool pollAllowed,bool& outGotUpdate){
     outGotUpdate=false;auto& bp=ui.backdrop;
     if(ui.studioSample||ui.workstationLocked||ui.hiddenByFullscreen||ui.screenshotHiding||ui.activeBackdropKind!=BackdropProviderKind::DesktopDuplication||!IsWindowVisible(ui.hwnd))return false;
     if(!ui.displayAffinityExcluded||!VerifyClearDxgiExclusion(ui)){BackOffClearDxgi(ui,L"Window exclusion lost before capture");return false;}
@@ -18240,7 +18304,15 @@ static bool UpdateDxgiBackdrop(JunkiNotchUiController& ui,const MaterialGeometry
     if(ui.rt)outGotUpdate=AdoptClearDxgiPacket(ui);
     auto worker=bp.worker;if(!worker)return false;
     // Request latest target ROI but retain prior actual coverage until a fresh packet arrives.
-    const RECT need=RequiredClearDxgiRegion(ui,g,true);
+    RECT need=RequiredClearDxgiRegion(ui,g,true);
+    if(WantsWacClearShaderPath(ui,cfg,g,mp)){
+        // Wac nominal 48 DIP halo plus a small 12 DIP guard on all sides.
+        // Target geometry / monitor clipped by the authoritative helper.
+        const RECT desired=RequiredClearDxgiRegion(ui,g,true,42.f,12.f);
+        const bool compactSettled=ui.mode==JunkiNotchVisualMode::Compact&&ui.spW.IsSettled(.12f)&&ui.spH.IsSettled(.12f);
+        need=bp.wacEnvelope.choose(desired,worker->generation,worker->mailbox.maskEpoch(),ui.lastWinX,ui.lastWinY,
+                                   ui.canvasPxW,ui.canvasPxH,compactSettled,GetTickCount64());
+    }else bp.wacEnvelope={};
     ClearDxgiRequest req{need,ui.lastWinX,ui.lastWinY,ui.canvasPxW,ui.canvasPxH,
         ClearDxgiPollInterval(GetTickCount64()<bp.activeUntilMs?bp.dxgiActiveMinMs:bp.dxgiIdleMinMs,GetTickCount64()<bp.activeUntilMs),!IsRectEmpty(&need)};
     bool changed=false;{std::lock_guard<std::mutex> guard(worker->mtx);changed=!SameClearDxgiRequest(req,worker->request)||req.interval!=worker->request.interval;worker->request=req;}
@@ -30914,7 +30986,7 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
         RefreshClearDxgiWorkerEpoch(ui);
         bool dummyUpd = false;
         if (allowDxgiPoll) {
-            dxgiReady = UpdateDxgiBackdrop(ui, geom, true, dummyUpd);
+            dxgiReady = UpdateDxgiBackdrop(ui,cfg,geom,mp,true,dummyUpd);
         } else {
             // The animation step owns capture; input-triggered paints reuse the latest safe ROI.
             dxgiReady=ui.backdrop.hasFrame&&ui.backdrop.snapBmp;
@@ -30928,7 +31000,8 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
                     usingHostComposition=true;ui.perfCounters.backdropSource=L"HostComposition (real optics fallback)";
                 }
             }
-        }else if (dxgiReady && ClearDxgiFrameCovers(ui,geom)) {
+        }else if(dxgiReady&&(ClearDxgiFrameCovers(ui,geom)||
+               (WantsWacClearShaderPath(ui,cfg,geom,mp)&&ClearDxgiWacBodyCovers(ui,geom)))) {
             liveSourceBmp = ui.backdrop.snapBmp.Get();
             liveSourceGen = ui.backdrop.snapGen;
             ui.perfCounters.backdropSource = ui.clearGpu.active?L"DXGI worker + GPU composition":L"DXGI worker (GDI fallback)";
@@ -31024,9 +31097,11 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
     }
     // One exact Wac HLSL material pass on the actual composition backbuffer.
     // D2D continues to draw the original foreground after D3D unbinds the RTV.
-    const bool wacShaderFrame=!usingHostComposition&&activeTheme==JunkiNotchTheme::LiquidGlass&&
-        RenderWacClearShader(ui,cfg,geom,mp,liveSourceBmp,liveSourceGen);
+    ui.clearGpu.wacLastReject=WacShaderReject::Ineligible;
+    const bool wacPreferred=!usingHostComposition&&activeTheme==JunkiNotchTheme::LiquidGlass&&WantsWacClearShaderPath(ui,cfg,geom,mp);
+    const bool wacShaderFrame=wacPreferred&&RenderWacClearShader(ui,cfg,geom,mp,liveSourceBmp,liveSourceGen);
     if(wacShaderFrame)ui.perfCounters.backdropSource=L"DXGI worker + Wac SM5";
+    else if(wacPreferred)ui.perfCounters.backdropSource=L"DXGI worker + Wac safe veil";
     // Begin frame drawing
     ui.rt->BeginDraw();
     ui.rt->SetTransform(canvasTransform);
@@ -31071,6 +31146,9 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
             break;
         case JunkiNotchTheme::LiquidGlass: {
             if(wacShaderFrame)break;
+            // A missing/insufficient verified packet is a transparent neutral veil,
+            // not a second differently magnified D2D optical image.
+            if(wacPreferred){FillVerticalGlassVeil(ui.rt.Get(),mc,geom,mp,fullCanvasRc,1.f,1.f,true);break;}
             if (usingHostComposition) {
                 RenderHostCompositionGlassSurface(ui, geom, mp, activeTheme, fullCanvasRc);
                 break;
@@ -39133,7 +39211,7 @@ static void StepAllAnimations(JunkiNotchUiController& ui, bool forceRender = fal
     bool dxgiGotUpdate = false;
     if (needsLiveDxgi) {
         if (EnsureRenderSurface(ui, cfg) && ui.displayAffinityExcluded) {
-            UpdateDxgiBackdrop(ui, curGeom, true, dxgiGotUpdate);
+            UpdateDxgiBackdrop(ui,cfg,curGeom,stepMp,true,dxgiGotUpdate);
         }
     } else if (capDec.allowWindowCapture && !ui.hiddenByFullscreen && !ui.screenshotHiding && !ui.workstationLocked) {
         if (AdoptLatestWgcFrame(ui)) {
@@ -39751,12 +39829,11 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
             if(GetCapture()!=hwnd && !PtInInteractiveShapeDip(*ui,dipX,dipY))return 0;
             const float localY=dipY-ui->lastGeom.topY;
             const ModSettings liveCfg=GetSettingsCopy();
-            const float fromBot=ui->lastGeom.h-localY;
-            const float dockHalf=ui->panelHover?142.f:44.f;
-            bool nearBottom=liveCfg.appearancePageIcons&&ui->mode==JunkiNotchVisualMode::Expanded&&ui->expandedActivity==ActivityId::Media&&
-                !ui->LyricsNavigationLocked()&&ui->lastGeom.h>=160.f&&
-                fromBot<=(ui->panelHover?52.f:24.f)&&fromBot>=0.f&&std::abs(dipX-ui->lastGeom.cx)<dockHalf;
-            if(nearBottom!=ui->panelHover){ui->panelHover=nearBottom;ui->renderDirty=true;}
+            const float baseH=ui->spH.t-(liveCfg.dockEnabled?30.f*ui->DockReveal(ui->panelMenuProgress):0.f);
+            const bool nearBottom=liveCfg.appearancePageIcons&&ui->mode==JunkiNotchVisualMode::Expanded&&ui->expandedActivity==ActivityId::Media&&
+                !ui->LyricsNavigationLocked()&&InStableMediaDockHoverBand(dipX-ui->lastGeom.cx,localY,baseH,ui->lastGeom.h,ui->panelHover);
+            const bool dockHoverChanged=nearBottom!=ui->panelHover;
+            if(dockHoverChanged){ui->panelHover=nearBottom;ui->renderDirty=true;}
             bool onBubble=ui->hasShownBubble && InRoundSurface(ui->shownBubble,dipX,dipY,9);
             if(onBubble && !ui->overBubble)
                 ui->bubbleEnteredAtRest=!ui->mouseInside && GetTickCount64()>=ui->bubbleGraceUntil;
@@ -39839,6 +39916,11 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
                     ui->renderDirty=true;
                     return 0;
                 }
+                // Ordinary hover updates share the composition frame deadline.
+                // Drags above remain immediate, and legacy renderers keep their path.
+                if(ui->clearGpu.active&&!ui->clearGpu.detached&&!ui->clearGpuFailed){
+                    ui->renderDirty=true;ArmFrameTimer(*ui,2);return 0;
+                }
                 if(musicHoverChanged)ArmFrameTimer(*ui,2);
                 if(ui->panelPage==2&&!ui->waterSettings)StepAllAnimations(*ui,true);
                 if (ui->mode == JunkiNotchVisualMode::Expanded || hadTip) {
@@ -39846,6 +39928,8 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
                     RenderJunkiNotch(*ui, false);
                 }
             }
+            if(dockHoverChanged&&ui->clearGpu.active&&!ui->clearGpu.detached&&!ui->clearGpuFailed&&
+               !ui->PageFramePending()&&!ui->InlineLyricsFramePending())ArmFrameTimer(*ui,2);
             return 0;
         }
 

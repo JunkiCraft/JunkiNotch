@@ -26,8 +26,7 @@ material on success. The exact original HLSL is embedded unmodified.
 
 The source is a cropped sanitized BGRA packet already accepted by the existing
 capture worker; no added capture path. Publication, generation, mask epoch,
-origin and dimensions must match the latest verified packet. Required current
-ROI has 48 DIP Wac reach. Both coordinator and visual HWND must remain exactly
+origin and dimensions must match the latest verified packet. Pro.228 requires complete current body coverage plus one physical pixel for antialiasing. The exact Wac shader clamps to the verified cropped texture; the request retains a bounded 48 DIP optical halo plus guard while the Island is expanded. Both coordinator and visual HWND must remain exactly
 capture-excluded at adoption, render and presentation. CPU/Stream/no-opt-in,
 diagnostic, missing or stale source, incompatible shape or non-default overall
 opacity retain the existing fallback/legacy path. Existing native hit geometry
@@ -75,3 +74,7 @@ For real local path proof, Read-WacShaderQA.ps1 creates the short-lived named
 mapping and reports only numeric successful-presentation counters/path/time.
 Path 1 means Wac SM5; 2 means discrete GPU legacy fallback; 0 means other
 renderer. The settings status shows Wac SM5 only after a successful frame. On the local test machine, 18 seconds of live numeric readings confirmed 947 additional successful shader presentations and 65 additional fallback presentations. The test did not measure displayed frame rate or visual smoothness.
+
+## Hover stability (Pro.228)
+
+Pro.227 failed two regression checks when the current body and 42 DIP of valid source were available, but the fixed 48 DIP guard rejected the shader. Pro.228 preserves the same shader on a fully covered verified body and uses a neutral transparent veil when source coverage or identity fails. The request grows with the target and shrinks only after the compact pose has settled. In 12 alternating synthetic frames, the Wac shader remained active and the maximum color-channel difference was 1. All 28 hover ROI checks and 9 dock geometry checks passed. The original HLSL is unchanged.

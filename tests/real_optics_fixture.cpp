@@ -119,5 +119,19 @@ int main() {
     check(roi.left>=20&&roi.right<=400&&roi.top>=0&&roi.bottom<=180&&roi.right>roi.left&&roi.bottom>roi.top,
           "readback region clipped to selected monitor and canvas");
     check(!ClearDxgiFrameCovers(u,g),"no captured bitmap is never treated as valid coverage");
+    check(NoteClearDxgiMaskState(u,false),"first sanitized frame forces fresh ROI");
+    u.backdrop.hasFrame=true;
+    u.backdrop.rawSnapPixels.assign(4,255);u.backdrop.snapPixels.assign(4,255);
+    const auto oldGen=u.backdrop.snapGen;
+    check(NoteClearDxgiMaskState(u,true)&&!u.backdrop.hasFrame&&u.backdrop.lastProtectedMaskedOut&&
+          u.backdrop.rawSnapPixels[0]==0&&u.backdrop.snapPixels[0]==0&&u.backdrop.snapGen!=oldGen,
+          "mask transition discards previously sampled pixels and caches");
+    check(!NoteClearDxgiMaskState(u,true)&&u.backdrop.maskStateKnown,
+          "stable sanitized frame does not reset capture session");
+    check(NoteClearDxgiMaskState(u,false)&&!u.backdrop.lastProtectedMaskedOut,
+          "unmask transition requires fresh ROI rather than stale pixels");
+    ReleaseDxgiCapture(u.backdrop);
+    check(!u.backdrop.maskStateKnown&&!u.backdrop.lastProtectedMaskedOut,"teardown resets mask state");
+
     return failures ? 1 : 0;
 }

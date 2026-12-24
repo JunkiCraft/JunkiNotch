@@ -143,3 +143,13 @@ The exact discrete-GPU Clear mode now uses Wac's 26 DIP idle-clock height and 28
 The actual compact target replaces the configured generic height in the Wac visible undershoot limit. A downward retarget may compress the visible bounce to at most 3 DIP below rest, while upward retargets remain continuous and the raw spring position/velocity are unchanged. The last actual compact height is retained as the opening media floor and bridge endpoint for both shapes. Autohide's short lip bypasses this floor. Existing expanded targets, source shaders, capture policy and legacy themes remain unchanged.
 
 The combined suite passed 619 checks including 53 targeted compact checks on both shapes. Run `tests/Test-LyricsProviders.ps1 -CompactWac`.
+
+## Pro.238: compact clock spacing and content handoff
+
+The ordinary stock-size exact Clear clock now measures its time and period text before placing the ring and waveform. Visible elements share a centered row with 8 DIP separation. A hidden ring no longer reserves space. When date and time are disabled, the remaining ring stays centered.
+
+The outgoing clock and resting eyes use the cached compact height instead of the generic 34 DIP value. On the ordinary clock-to-player transition, compact foreground opacity and album art opacity complement one another. The album art starts at 18 DIP, uses a smooth height-based interpolation to the existing 62 DIP endpoint, and waits for vertical clearance before appearing. The compact clock stays in its original vertical lane on the reverse transition. Classic and Floating share these content rules; expanded dimensions and source shaders remain unchanged.
+
+Custom sizes, enlarged text, compact lyrics, secondary activities, other widgets, Pomodoro, reduced motion, high contrast, and legacy material paths retain their prior layout.
+
+The combined suite passed 681 checks, including 62 focused checks for measured DirectWrite clock runs, centered spacing, rest-height continuity, and eligibility. Run `tests/Test-LyricsProviders.ps1 -CompactLayout`.

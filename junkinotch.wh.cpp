@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.237
+// @version         3.9.0-rc.3-pro.238
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -14490,6 +14490,16 @@ static bool IsWacExactCompactStyle(const ModSettings& cfg){
 }
 static bool WacCompactPolishEligible(const JunkiNotchUiController& ui,const ModSettings& cfg){
     return IsWacExactCompactStyle(cfg)&&!ui.hasQuickTheme&&!ui.studioSample&&!ui.highContrastActive;
+}
+static float WacCompactRestCenter(float top,float visibleH,float cachedRestH,float legacyCenter){
+    return cachedRestH>=12.f?top+std::min(visibleH,cachedRestH)*.5f:legacyCenter;
+}
+static bool WacOrdinaryCompactClockEligible(const JunkiNotchUiController& ui,const ModSettings& cfg){
+    return WacCompactPolishEligible(ui,cfg)&&cfg.compactHeight==34&&cfg.compactWidth==204&&
+        !IsReducedMotionActive(cfg)&&ui.textScaleFactor<=1.01f&&ui.compactSecondary==ActivityId::None&&
+        (ui.compactPrimary==ActivityId::None||(ui.compactPrimary==ActivityId::Media&&
+          (!cfg.lyricsCompactEnabled||(ui.compactLyricsWidthCur<=0.f&&
+            (ui.mediaLaneChosen?!ui.mediaInlineLyrics:ui.lyricActiveIdx<0&&!ui.compactIntro)))));
 }
 // Wac's displayed undershoot compression, anchored to the actual compact
 // rest pose instead of the configured generic height (which can differ).
@@ -29452,10 +29462,28 @@ static void DrawPlaybackBars(UiDrawCtx& c,float x,float y,float alpha){
         c.rt->FillRoundedRectangle(D2D1::RoundedRect({bx-.94f,y-half,bx+.94f,y+half},.94f,.94f),c.mc.brScratch.Get());
     }
 }
+struct WacCompactClockPose {float ringX,textX,waveX;bool showRing,showWave;};
+static WacCompactClockPose WacCompactClockLayout(float cx,float textW,bool ring,bool wave,bool showDateTime){
+    // Use actual visible components, not empty reserved slots. Text starts
+    // at textX; ring and wave coordinates are their centres.
+    if(!showDateTime)return {cx,cx,cx,ring,false};
+    constexpr float ringW=17.5f,waveW=19.f,gap=8.f;
+    textW=std::max(0.f,textW);
+    float x=cx-(textW+(ring?ringW+gap:0.f)+(wave?waveW+gap:0.f))*.5f;
+    const float rx=ring?x+ringW*.5f:cx;
+    if(ring)x+=ringW+gap;
+    const float tx=x;
+    const float wx=wave?x+textW+gap+waveW*.5f:cx;
+    return {rx,tx,wx,ring,wave};
+}
 static void DrawCompactMusicClock(UiDrawCtx& c,float cx,float y,const HwState& hw,bool wave,bool pomo=false){
     auto& ui=c.ui;
+    const bool polished=!pomo&&WacOrdinaryCompactClockEligible(ui,c.cfg);
+    const int ringMode=ClockRingMode(c.cfg.clockRing,hw.hasBattery);
+    const bool actualRing=ringMode!=3&&(ringMode!=0||hw.hasBattery);
     if(!pomo&&!c.cfg.showDateTime){
-        DrawClockBattery(c,cx-(wave?12.f:0.f),y,hw);
+        if(polished){if(actualRing)DrawClockBattery(c,WacCompactClockLayout(cx,0.f,actualRing,wave,false).ringX,y,hw);}
+        else DrawClockBattery(c,cx-(wave?12.f:0.f),y,hw);
         return;
     }
     auto face=ui.tfCompactClock.Get();
@@ -29467,10 +29495,12 @@ static void DrawCompactMusicClock(UiDrawCtx& c,float cx,float y,const HwState& h
     GetTimeFormatEx(LOCALE_NAME_USER_DEFAULT,0,&now,military?L"HH:mm":L"h:mm",time,40);
     if(!military)GetTimeFormatEx(LOCALE_NAME_USER_DEFAULT,0,&now,L"tt",period,16);
     auto ink=c.mc.brTextPrimary.Get();
-    DrawClockBattery(c,cx-(pomo||wave||c.cfg.eyesEnabled?55.f:40.f),y,hw,pomo);
     const float tw=MeasureTextDip(ui.dwriteFactory.Get(),face,time);
     const float pw=period[0]?MeasureTextDip(ui.dwriteFactory.Get(),suffix,period)+4.f:0.f;
-    const float x=cx+(pomo?0.f:(c.cfg.clockRing==3?-12.f:0.f)+(wave||c.cfg.eyesEnabled?0.f:12.f))-.5f*(tw+pw);
+    const auto pose=WacCompactClockLayout(cx,tw+pw,actualRing,wave,true);
+    if(polished){if(pose.showRing)DrawClockBattery(c,pose.ringX,y,hw);}
+    else DrawClockBattery(c,cx-(pomo||wave||c.cfg.eyesEnabled?55.f:40.f),y,hw,pomo);
+    const float x=polished?pose.textX:cx+(pomo?0.f:(c.cfg.clockRing==3?-12.f:0.f)+(wave||c.cfg.eyesEnabled?0.f:12.f))-.5f*(tw+pw);
     c.rt->DrawTextW(time,UINT32(wcslen(time)),face,{x,y-10,x+tw+2,y+12},ink,D2D1_DRAW_TEXT_OPTIONS_CLIP);
     if(period[0])c.rt->DrawTextW(period,UINT32(wcslen(period)),suffix,
         {x+tw+4,y-8,x+tw+pw+3,y+12},ink,D2D1_DRAW_TEXT_OPTIONS_CLIP);
@@ -29529,7 +29559,7 @@ static void DrawCompactMusicClock(UiDrawCtx& c,float cx,float y,const HwState& h
             sweep->SetOpacity(c.pal.textPrimary.a);
             c.rt->DrawEllipse(circle,sweep.Get(),2.05f);
         }else c.rt->DrawEllipse(circle,ink,2.f);
-    }else if(wave)DrawPlaybackBars(c,cx+55.f,y,1.f);
+    }else if(wave)DrawPlaybackBars(c,polished?pose.waveX:cx+55.f,y,1.f);
 }
 
 // The clock, eye pose and moving colour ramp share one monotonic timeline.
@@ -29560,7 +29590,9 @@ static void DrawRestingEyes(UiDrawCtx& c,float cx,float top,float w,float h,bool
     const float reveal=pauseFade?std::min(1.f,progress*1.29f):progress;
     const float tail=1.f-progress;
     const float glow=pauseFade?1.f-tail*tail*(.82f+.18f*tail):progress;
-    const float cy=top+std::min(h,float(c.cfg.compactHeight))*.5f;
+    const float legacyCy=top+std::min(h,float(c.cfg.compactHeight))*.5f;
+    const float cy=WacOrdinaryCompactClockEligible(u,c.cfg)?
+        WacCompactRestCenter(top,h,u.wacCompactRestHeight,legacyCy):legacyCy;
     const auto ease=[](float t){t=ClampVal(t,0.f,1.f);return t*t*(3.f-2.f*t);};
     const float hello=u.idleGreeting?float(GetTickCount64()-u.idleGreeting)*.001f:100.f;
     const bool greeting=hello<IdleGreeting::clockEnd*.001f&&!reduced;
@@ -32189,7 +32221,8 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
     const bool musicSurface=!ui.panelPage&&!flowDual && media.active && !ui.mediaShowLyrics &&
         ui.expandedActivity==ActivityId::Media && !IsReducedMotionActive(cfg);
     const bool closingPlayer=musicSurface && ui.mode==JunkiNotchVisualMode::Compact &&
-        ui.compactPrimary==ActivityId::Media && h>ui.spH.t+2.f && ui.spAlpha.t==0;
+        ui.compactPrimary==ActivityId::Media && ui.spAlpha.t==0 &&
+        (h>ui.spH.t+2.f||(wacContent&&WacOrdinaryCompactClockEligible(ui,cfg)&&wacPose.compact<.995f));
     if(closingPlayer)ui.flow.suppressHits=true;
     if (ui.mode == JunkiNotchVisualMode::Compact && h >= 20.0f && !closingPlayer && !closingWacPanel) {
         if(wacContent&&!musicSurface&&wacPose.compact<.995f){
@@ -32202,7 +32235,9 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
         }
         ui.compactEyesDrawn = false;
         float padX = 12.0f;
-        float midY = topY + std::min(h,float(cfg.compactHeight)+4.f) * .5f;
+        const float legacyMidY=topY+std::min(h,float(cfg.compactHeight)+4.f)*.5f;
+        float midY=WacOrdinaryCompactClockEligible(ui,cfg)?
+            WacCompactRestCenter(topY,h,ui.wacCompactRestHeight,legacyMidY):legacyMidY;
         auto drawRestClock=[&](){
             UiDrawCtx clockCtx{ui,cfg,mc,fgPal,ui.rt.Get()};
             const float reveal=ui.idleReveal;
@@ -32792,7 +32827,9 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
                     SyncPaletteBrushes(mc,clockPal);
                     UiDrawCtx clockCtx{ui,cfg,mc,clockPal,ui.rt.Get()};
                     beginBody(topY,bottom,0,wacPose.compact);
-                    DrawCompactMusicClock(clockCtx,cx,topY+std::min(15.f,h*.5f),hw,false);
+                    DrawCompactMusicClock(clockCtx,cx,WacOrdinaryCompactClockEligible(ui,cfg)?
+                        WacCompactRestCenter(topY,h,ui.wacCompactRestHeight,topY+std::min(15.f,h*.5f)):
+                        topY+std::min(15.f,h*.5f),hw,false);
                     endBody();SyncPaletteBrushes(mc,fgPal);
                 }else{
                     UiDrawCtx clockCtx{ui,cfg,mc,fgPal,ui.rt.Get()};
@@ -32833,16 +32870,21 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
                 const float travel=ClampVal((h-compactH)/std::max(1.f,musicH-compactH),0.f,1.f);
                 playerTravel=travel;
                 playerOpacity=ResolveWacPanelAlphas(wacContent,wacMedia,wacPose,contentAlpha,ui.DockReveal((travel-.18f)/.64f)).transport;
-                if(!eyesBridge&&clockBridge&&(wacContent?wacPose.compact>.01f:travel<.51f)){
+                const bool polishedClockBridge=clockBridge&&compactEndpoint&&WacOrdinaryCompactClockEligible(ui,cfg);
+                const float coverClearance=polishedClockBridge?WacContentSmoothstep(compactH+8.f,compactH+38.f,h):1.f;
+                const float polishedClockAlpha=1.f-(1.f-wacPose.compact)*coverClearance;
+                if(!eyesBridge&&clockBridge&&(wacContent?(polishedClockBridge?polishedClockAlpha:wacPose.compact)>.01f:travel<.51f)){
                     // The compact clock is outgoing content. Use its own opacity, not
                     // the incoming panel's near-zero foreground alpha.
-                    const float clockAlpha=wacContent?wacPose.compact:1.f-ui.DockReveal((travel-.20f)/.31f);
+                    const float clockAlpha=wacContent?(polishedClockBridge?polishedClockAlpha:wacPose.compact):1.f-ui.DockReveal((travel-.20f)/.31f);
                     const auto clockPal=BuildMaterialPalette(mp,cfg,media,1.f,ui.highContrastActive);
                     SyncPaletteBrushes(mc,clockPal);
                     UiDrawCtx clockCtx{ui,cfg,mc,clockPal,ui.rt.Get()};
                     beginBody(topY,bottom,0,clockAlpha);
-                    DrawCompactMusicClock(clockCtx,cx,topY+compactH*.5f+travel*6.f,hw,
-                                          media.playing&&curViz!=VisualizerStyle::Off);
+                    const float clockY=WacOrdinaryCompactClockEligible(ui,cfg)?
+                        WacCompactRestCenter(topY,h,ui.wacCompactRestHeight,topY+compactH*.5f):
+                        topY+compactH*.5f+travel*6.f;
+                    DrawCompactMusicClock(clockCtx,cx,clockY,hw,media.playing&&curViz!=VisualizerStyle::Off);
                     endBody();
                     SyncPaletteBrushes(mc,fgPal);
                 }
@@ -32858,18 +32900,25 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
                     const float pad=(synced||cleanEndpoint)?6.f:12.f;
                     const float small=compactEndpoint?(cleanEndpoint?ClampVal(compactH-12.f,16.f,22.f):ClampVal(compactH-10.f,14.f,24.f)):
                         (synced?ClampVal(float(cfg.compactHeight)-12.f,16.f,22.f):24.f);
-                    const float edge=left+pad+(32.f-5.f*pane-pad)*travel;
-                    const float side=small+(62.f-small)*travel;
-                    const float y=topY+((compactEndpoint?compactH:float(cfg.compactHeight))-small)*.5f*(1.f-travel)+(24.f+3.f*pane)*travel;
+                    // A clock has no visible compact cover. Fade the live
+                    // cover in with the complementary clock pose instead of
+                    // a second independently timed threshold; use a bounded
+                    // height-based travel (Wac MediaHeader) for geometry.
+                    const bool polishedClock=polishedClockBridge;
+                    const float artTravel=polishedClock?WacContentSmoothstep(compactH,musicH,h):travel;
+                    const float startSide=polishedClock?18.f:small;
+                    const float edge=left+pad+(32.f-5.f*pane-pad)*artTravel;
+                    const float side=startSide+(62.f-startSide)*artTravel;
+                    const float y=topY+((compactEndpoint?compactH:float(cfg.compactHeight))-startSide)*.5f*(1.f-artTravel)+(24.f+3.f*pane)*artTravel;
                     beginBody(topY,bottom,0,1.f);
-                    const float coverMix=clockBridge?ui.DockReveal((travel-.24f)/.36f):(synced&&ui.highContrastActive)?ui.DockReveal((travel-.08f)/.38f):1.f;
+                    const float coverMix=polishedClock?1.f-polishedClockAlpha:clockBridge?ui.DockReveal((travel-.24f)/.36f):(synced&&ui.highContrastActive)?ui.DockReveal((travel-.08f)/.38f):1.f;
                     if(synced&&coverMix<1.f){
                         auto note=fgPal.textPrimary;
                         note.a*=(1.f-coverMix)*(ui.highContrastActive?1.f:.72f);
                         mc.brScratch->SetColor(note);
                         DrawMusicGlyph(ui.rt.Get(),mc.brScratch.Get(),edge+side*.5f+2.f,topY+(compactEndpoint?compactH:float(cfg.compactHeight))*.5f,15.f);
                     }
-                    if(coverMix>0.f)DrawRoundedAlbumArt(ui,D2D1::RectF(edge,y,edge+side,y+side),6.f+6.f*travel,brSub,brAcc,coverMix);
+                    if(coverMix>0.f)DrawRoundedAlbumArt(ui,D2D1::RectF(edge,y,edge+side,y+side),polishedClock?6.5f+5.5f*artTravel:6.f+6.f*travel,brSub,brAcc,coverMix);
                     auto* face=synced?ui.tfCompactLyric.Get():ui.tfSmall.Get();
                     if(!clockBridge&&travel<.85f&&face){
                         const auto& label=synced?ui.lyricsData.lines[idx].text:media.title;

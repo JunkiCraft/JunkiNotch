@@ -32,7 +32,7 @@ static bool RunClearGpuBackendBenchmark(JunkiNotchUiController& u,ModSettings& c
         if(gpu){
             HRGN inputRegion=CreateRectRgn(0,0,w,std::min(h,200));
             if(!SetWindowRgn(u.inputHwnd,inputRegion,FALSE)){DeleteObject(inputRegion);return false;}
-            ++u.inputRgnSerial;MirrorInputRegionToUnderlay(u);
+            ++u.inputRgnSerial; const RECT visualNeed{0,0,w,std::min(h,200)}; if(!GrowClearGpuVisualClip(u,visualNeed,true))return false;
         }
         SetWindowPos(u.hwnd,nullptr,0,0,w,h,SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);
         if(!SetWindowDisplayAffinity(u.hwnd,WDA_EXCLUDEFROMCAPTURE)||!VerifyDxgiExclusion(u.hwnd))return false;
@@ -183,11 +183,12 @@ int main(){
         HRGN inputRegion=CreateRectRgn(0,0,u.canvasPxW,180);
         if(!SetWindowRgn(u.inputHwnd,inputRegion,FALSE))DeleteObject(inputRegion);
         ++u.inputRgnSerial;
-        MirrorInputRegionToUnderlay(u);
+        const RECT syntheticNeed{0,0,u.canvasPxW,180};
+        check(GrowClearGpuVisualClip(u,syntheticNeed,true),"GPU visual envelope grows before synthetic present");
         HRGN actual=CreateRectRgn(0,0,0,0),expect=CreateRectRgn(0,0,0,0);
         const bool regionsMatch=GetWindowRgn(u.hwnd,actual)!=ERROR&&GetWindowRgn(u.inputHwnd,expect)!=ERROR&&
-                                EqualRgn(actual,expect)!=FALSE&&u.clearGpu.regionSerial==u.inputRgnSerial;
-        check(regionsMatch&&!u.clearGpuFailed,"GPU region is identical to independent input region");
+                                EqualRgn(actual,expect)!=FALSE&&u.clearGpu.clipExpanded;
+        check(regionsMatch&&!u.clearGpuFailed,"initial synthetic visual envelope covers independent input region");
         DeleteObject(actual);DeleteObject(expect);
         SetWindowPos(u.hwnd,nullptr,0,0,u.canvasPxW,u.canvasPxH,SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);
         ShowWindow(u.hwnd,SW_SHOWNOACTIVATE);
@@ -226,6 +227,7 @@ int main(){
         printf("GPU synthetic presents accepted=%u busy=%u\n",accepted,busy);
         check(rendered,"actual Clear optical renderer succeeds on GPU target");
         check(presented&&accepted==15,"15 actual GPU presents with DWM completion succeed");
+        check(SettleClearGpuVisualClip(u)&&!u.clearGpu.clipExpanded&&u.clearGpu.regionSerial==u.inputRgnSerial,"GPU settles visual clipping only after presentation");
         check(excluded&&VerifyDxgiExclusion(u.hwnd),"GPU presentations never lose exact exclusion");
         src.Reset();
         c.clearGlassRealOptics=false;u.surfaceDirty=true;
@@ -244,7 +246,7 @@ int main(){
         if(reentered){
             HRGN inputRegion2=CreateRectRgn(0,0,u.canvasPxW,std::min(u.canvasPxH,180));
             if(!SetWindowRgn(u.inputHwnd,inputRegion2,FALSE))DeleteObject(inputRegion2);
-            ++u.inputRgnSerial;MirrorInputRegionToUnderlay(u);
+            ++u.inputRgnSerial;const RECT detachNeed{0,0,u.canvasPxW,std::min(u.canvasPxH,180)};check(GrowClearGpuVisualClip(u,detachNeed,true),"GPU re-entry has bounded synthetic envelope");
             ShowWindow(u.hwnd,SW_SHOWNOACTIVATE);ShowWindow(u.inputHwnd,SW_SHOWNOACTIVATE);u.inputVisible=true;
             u.rt->BeginDraw();u.rt->Clear(D2D1::ColorF(.15f,.25f,.45f,.8f));const auto drawHr=u.rt->EndDraw();
             auto hr=PresentClearGpu(u);if(hr==DXGI_ERROR_WAS_STILL_DRAWING){DwmFlush();hr=PresentClearGpu(u);}

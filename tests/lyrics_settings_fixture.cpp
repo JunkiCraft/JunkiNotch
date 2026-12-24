@@ -61,7 +61,7 @@ int main(){
                 if(target.key==L"nav"&&target.value==L"10")clean=false;
                 if(target.key==L"drag")++drag;
             }
-            clean&=nav==14&&drag==7;
+            clean&=nav==15&&drag==8;
             v.go(5);v.draw();int cards=0;for(const auto& target:v.targets)if(target.key==L"pickWidget"){++cards;clean&=target.value!=L"1";}
             clean&=cards==8;
             v.go(0);v.draw();
@@ -87,9 +87,9 @@ int main(){
                     maxBottom=std::max(maxBottom,int(r.bottom));
                     if(!layout&&r.bottom>v.px(584))printf("  clipped page=%d bottom=%ld key=%ls\n",page,r.bottom,target.key.c_str());
                 }
-                layout&=seen==14;
+                layout&=seen==15;
             }
-            printf("%s all 14 main pages and grouped sidebar fit %d%% %s (bottom=%d)\n",
+            printf("%s all 15 main pages and grouped sidebar fit %d%% %s (bottom=%d)\n",
                 layout?"PASS":"FAIL",int(scale*100),lang==UiLang::Vi?"VI":"EN",maxBottom);failures+=!layout;
             if(scale==1.f&&lang==UiLang::En){
                 const std::pair<int,const char*> pages[]={{0,"settings-general.bmp"},{3,"settings-appearance.bmp"},{4,"settings-music.bmp"}};

@@ -83,7 +83,9 @@ Pro.227 failed two regression checks when the current body and 42 DIP of valid s
 
 Clear mode is now capture-visible by default. The Stream switch is removed. The new `materials.clearGlassCaptureExcludedOptIn` setting defaults to false, and older real optics or Stream values do not enable monitor capture. The default software CPU renderer draws the selected transparent tint and geometry-only rim without host blur, wallpaper, or a displacement texture. The advanced option retains the exact Wac shader and requires capture exclusion. Missing or denied source returns the same clear tint and rim. Baseline cooldown alpha was 97; revised alpha is the selected 38. All 30 popup/default checks and combined regression sections passed.
 
-## Native lens (Pro.230)
+## Native lens (Pro.230, historical; disabled in Pro.246)
+
+**Current status:** the native Magnification control is disabled in production after an intermittent owned synthetic WDA_EXCLUDEFROMCAPTURE sentinel failure. The capture-visible route is tint/rim only, not linear magnification. Historical implementation details below do not describe an enabled feature. The explicit capture-excluded advanced Wac shader is unchanged.
 
 The capture-visible Floating Pill uses a native Windows Magnification control when eligible, with a centered bounded source rectangle and the user-selected uniform zoom. Its per-effect filter excludes only the three owned lens/foreground/input HWNDs; all retain exact WDA_NONE for ordinary display capture. The mod never reads mag-control pixels. Initialization starts with an empty host region, checks filter and source, and keeps the foreground above the lens. The native lens host retires on policy, monitor, affinity, or API failure and uses the existing transparent tint and rim. Its rounded native window region is binary, inset to preserve the antialiased foreground rim. This does not reproduce WacIsland's non-linear edge refraction; that exact advanced shader is still an explicit capture-excluded mode.
 
@@ -98,13 +100,13 @@ The normal Clear Pill width, height, and radius use the original WacIsland sprin
 
 The production fixture verified 122/122 owned stripe mappings, zero protected sentinel samples for both protected affinities, and exact full-resolution rim samples at three DPI settings. Separate D2D stress tests found zero outer-fringe intersections in 45 combinations at a one-pixel inset. The combined suite passed 414 checks. Native region API timing is a synthetic component measurement, not live frame rate.
 
-Run `tests/Test-LyricsProviders.ps1 -NativeLens` and `tests/Test-LyricsProviders.ps1 -WacMotion` to verify the two paths.
+The current `-NativeLens` regression verifies fail-closed policy and host retirement without starting Magnification or sampling pixels. `-WacMotion` retains pure geometry/animation checks.
 
 ## Pro.232: content morph
 
 Ordinary Clear Pill expansion uses the same WacIsland critical content spring: stiffness 290 times 1.05, zero bounce, and 0.001 position tolerance. Width, height, and radius remain separate spring channels. Panel opacity follows the source height and morph phase gates. Transport and palette apply the panel alpha only once. Controls are inactive until opacity reaches 0.65, with JunkiNotch's existing geometric hit guard also retained.
 
-JunkiNotch retains its own layout, panel dimensions, media controls, and specialized lyrics, page, OSD, and quick transitions. The source HLSL remains unchanged. Exact nonlinear refraction requires the explicit capture-excluded mode, which the original WacIsland also uses. Capture-visible Clear continues to use native linear magnification.
+JunkiNotch retains its own layout, panel dimensions, media controls, and specialized lyrics, page, OSD, and quick transitions. The source HLSL remains unchanged. Exact nonlinear refraction requires the explicit capture-excluded mode, which the original WacIsland also uses. Capture-visible Clear now uses tint/rims only; historical native magnification is disabled.
 
 The combined suite passed 452 checks on retry. The first run encountered a transient native magnifier initialization failure (error 31); the rerun passed and verified 122/122 stripe mappings. The content fixture verifies the analytic spring at 60, 120, and 144 Hz, reversal, opacity gates, and one-pass alpha. Run `tests/Test-LyricsProviders.ps1 -WacContent`.
 

@@ -52,6 +52,35 @@ static int Resources244Fixture(){
     cfg.sysMonShowCpu=cfg.sysMonShowGpu=cfg.sysMonShowRam=true;
     cfg.sysMonExpandedStyle=E::TriRings;u.cpuSampleValid=false;u.gpuPercent=-1;u.resourceGpuHistory.fill(-1);
     check(raster(true,true)!=0,"unavailable GPU/CPU do not prevent RAM or cards from rendering");
+    // Reproduce production SettingsStore's disabled legacy Flow navigation.
+    cfg.navEnabled=false;cfg.resolvedLang=UiLang::En;cfg.enableSystemMonitor=true;cfg.dockEnabled=true;cfg.reducedMotionMode=ReducedMotionMode::On;
+    u.dockOrder=kDockPages;u.hiddenPages=0;u.panelPage=0;u.previousPage=0;u.expandedActivity=ActivityId::Media;u.mode=JunkiNotchVisualMode::Expanded;g_settings=cfg;
+    check(ActivityPage(ActivityId::SystemMonitor)==kResourcesPage&&CanRoute(u,cfg,ActivityId::SystemMonitor)&&VisiblePages(u,cfg).slot(kResourcesPage)==7,"Resources is a default real horizontal dock route with legacy navigation disabled");
+    check(ExpandToActivity(u,ActivityId::SystemMonitor,false,false)&&u.expandedActivity==ActivityId::Media&&u.panelPage==kResourcesPage,"actual activity expansion selects Resources inside the Media shell");
+    u.spW.Snap(414);u.spH.Snap(184);u.spBotR.Snap(20);u.spAlpha.Snap(1);u.flow.suppressHits=false;u.panelHover=true;u.panelMenuPinned=true;u.panelMenuProgress=1.f;
+    auto mp=ResolveMaterialParameters(ResolveEffectiveTheme(u,cfg),cfg,false,false,.25f,184.f,&u);auto pal=BuildMaterialPalette(mp,cfg,media,1.f,false);SyncPaletteBrushes(u.matCache,pal);
+    UiDrawCtx ctx{u,cfg,u.matCache,pal,u.rt.Get()};HwState hw;
+    u.pendingHits.clear();u.rt->BeginDraw();u.rt->SetTransform(D2D1::Matrix3x2F::Identity());u.rt->Clear(D2D1::ColorF(0,0,0,0));
+    DrawUtility(ctx,20,20,hw,0,UtilityPart::Heading);DrawUtility(ctx,20,20,hw,0,UtilityPart::Body);
+    DrawPanelPages(ctx,227,20,204,414);check(SUCCEEDED(u.rt->EndDraw()),"actual Resources utility and dock render through real panel dispatcher");GdiFlush();
+    const auto link=std::find_if(u.pendingHits.begin(),u.pendingHits.end(),[](const HitRegion& hit){return hit.id==HitId::PanelPage&&hit.param==kResourcesPage;});
+    check(link!=u.pendingHits.end()&&link->enabled&&link->rect.right>link->rect.left,"actual dock creates actionable Resources icon hit");
+    check(ResolveTooltipText(u,cfg,{HitId::PanelPage,kResourcesPage,{},true},false)==L"Resources","Resources dock icon has name");
+    HandleClickAction(u,{HitId::PanelPage,0,{},true},0);check(u.panelPage==0,"old Music dock icon still reachable");
+    HandleClickAction(u,{HitId::PanelPage,kResourcesPage,{},true},0);check(u.panelPage==kResourcesPage,"actual dock click selects Resources");
+    u.mode=JunkiNotchVisualMode::Compact;MediaState inactive;UpdateCompactActivitySlots(u,cfg,inactive,hw);
+    check(u.compactPrimary==ActivityId::SystemMonitor,"collapse retained selected Resources in compact mode without legacy nav");
+    u.panelPage=0;UpdateCompactActivitySlots(u,cfg,inactive,hw);check(u.compactPrimary!=ActivityId::SystemMonitor,"other pages do not automatically take over compact clock/music");
+    check(ParseDockPrefs(u,"0 2 0 0 @pages 0 7 5 4 0 6 2 3 1")&&u.dockOrder.back()==kResourcesPage&&u.dockOrder[0]==7,"older saved dock order preserves prior order and appends Resources");
+    std::rotate(u.dockOrder.begin(),u.dockOrder.end()-1,u.dockOrder.end());u.hiddenPages|=(1u<<kResourcesPage);
+    auto saved=u.dockOrder;check(ParseDockPrefs(u,EncodeDockPrefs(u))&&u.dockOrder==saved&&(u.hiddenPages&(1u<<kResourcesPage)),"new Resource position and hidden state round-trip");
+    u.dockOrder=kDockPages;u.hiddenPages=0;cfg.enableSystemMonitor=false;check(!CanRoute(u,cfg,ActivityId::SystemMonitor)&&VisiblePages(u,cfg).slot(kResourcesPage)<0,"disabled Resources hides real dock page");
+    cfg.enableSystemMonitor=true;g_settings=cfg;u.mode=JunkiNotchVisualMode::Expanded;u.expandedActivity=ActivityId::Media;u.panelPage=0;u.mediaShowLyrics=true;
+    u.pendingHits.clear();u.rt->BeginDraw();DrawPanelPages(ctx,227,20,204,414);u.rt->EndDraw();check(u.pendingHits.empty(),"lyrics lock still hides all dock navigation including Resources");
+    check(!ExpandToActivity(u,ActivityId::SystemMonitor,false,false)&&u.panelPage==0,"Resources direct route respects active lyrics lock");
+    u.mediaShowLyrics=false;u.panelPage=kResourcesPage;u.flow.suppressHits=false;
+    u.hiddenPages=255u&~(1u<<5);check(ParseDockPrefs(u,EncodeDockPrefs(u))&&VisiblePages(u,cfg).count==1&&VisiblePages(u,cfg).ids[0]==kResourcesPage,"Resources-only layout can round-trip");
+    u.hiddenPages=0;
     // Actual Settings view hit targets at all supported DPI and locales.
     using namespace GearSettings;
     view=std::make_unique<View>();auto& v=*view;v.owner=&u;v.page=5;v.focusIndex=1;
@@ -64,9 +93,36 @@ static int Resources244Fixture(){
         SetWindowPos(hwnd,nullptr,0,0,v.px(654),v.px(584),SWP_NOZORDER|SWP_NOACTIVATE);
         v.go(5);v.draw();
         auto find=[&](const wchar_t* key,const std::wstring& value){return std::find_if(v.targets.begin(),v.targets.end(),[&](const auto& t){return t.key==key&&t.value==value;});};
-        auto entry=find(L"detail",L"18");bool valid=entry!=v.targets.end();
+        // Resources is a peer of Widgets, not a child/detail page. Every
+        // earlier sidebar item stays reachable without scrolling/overlap.
+        auto entry=find(L"nav",L"15");bool valid=entry!=v.targets.end();
+        check(find(L"detail",L"18")==v.targets.end()&&
+            std::none_of(v.targets.begin(),v.targets.end(),[](const auto& t){return t.key.starts_with(L"systemMonitor.");}),
+            "Widgets no longer duplicates Resources detail or controls");
+        std::vector<RECT> sidebar;bool sidebarOk=true;
+        for(int navId:GearSettings::View::navIds){
+            auto t=find(L"nav",std::to_wstring(navId));if(t==v.targets.end()){sidebarOk=false;continue;}
+            const auto rr=t->r;sidebar.push_back(rr);const int hit=v.find({(rr.left+rr.right)/2,(rr.top+rr.bottom)/2});
+            sidebarOk&=rr.top>=0&&rr.bottom<=v.px(584)&&rr.left>=0&&rr.right<=v.px(192)&&hit>=0&&v.targets[hit].value==std::to_wstring(navId);
+        }
+        for(size_t i=0;i<sidebar.size();++i)for(size_t j=i+1;j<sidebar.size();++j){RECT overlap{};sidebarOk&=!IntersectRect(&overlap,&sidebar[i],&sidebar[j]);}
+        sidebarOk&=sidebar.size()==15&&v.adjacent(1)==15;
+        check(sidebarOk,"all fifteen sidebar items fit with distinct hit rectangles and Resources follows Widgets");
         if(valid){auto t=*entry;v.apply(t);Sleep(350);v.draw();}
-        valid&=v.detail==18;
+        valid&=v.page==15&&v.detail==0&&v.adjacent(-1)==5&&find(L"nav",L"13")!=v.targets.end();
+        // Save only the fixture-owned synthetic Settings backing bitmap.
+        if(scale==1.f){
+            HBITMAP bmp=static_cast<HBITMAP>(GetCurrentObject(v.frame.dc,OBJ_BITMAP));BITMAP bm{};
+            if(bmp&&GetObjectW(bmp,sizeof(bm),&bm)&&bm.bmWidth>0&&bm.bmHeight>0){
+                GdiFlush();BITMAPINFO bi{};bi.bmiHeader={40,bm.bmWidth,-bm.bmHeight,1,32,BI_RGB,0,0,0,0,0};
+                std::vector<BYTE> data(size_t(bm.bmWidth)*size_t(bm.bmHeight)*4);
+                if(GetDIBits(v.frame.dc,bmp,0,bm.bmHeight,data.data(),&bi,DIB_RGB_COLORS)){
+                    BITMAPFILEHEADER fh{0x4d42,DWORD(54+data.size()),0,0,54};
+                    FILE* f=fopen(lang==UiLang::Vi?"resources-settings-vi.bmp":"resources-settings-en.bmp","wb");
+                    if(f){fwrite(&fh,14,1,f);fwrite(&bi.bmiHeader,40,1,f);fwrite(data.data(),data.size(),1,f);fclose(f);}
+                }
+            }
+        }
         for(auto key:{L"systemMonitor.compactStyle",L"systemMonitor.expandedStyle"}){
             const int n=std::wstring_view(key)==L"systemMonitor.compactStyle"?6:4;
             for(int i=0;i<n;++i){auto t=find(key,std::to_wstring(i));if(t==v.targets.end()){valid=false;continue;}
@@ -79,9 +135,12 @@ static int Resources244Fixture(){
         }
         cfg.sysMonExpandedStyle=E::Legacy;g_settings=cfg;v.draw();
         for(auto key:{L"systemMonitor.showNetwork",L"systemMonitor.showDisk"}){auto t=std::find_if(v.targets.begin(),v.targets.end(),[&](const auto& t){return t.key==key;});valid&=t!=v.targets.end()&&t->r.bottom<=v.px(584);}
-        v.back();valid&=v.page==5&&v.detail==0;check(valid,"actual Resources Settings entry, six compact + four expanded options and legacy switches");
+        check(valid,"top-level Resources page, six compact + four expanded options and legacy switches");
+        auto widget=find(L"nav",L"5");if(widget!=v.targets.end()){auto t=*widget;v.apply(t);Sleep(350);v.draw();}
+        check(v.page==5&&v.detail==0&&std::none_of(v.targets.begin(),v.targets.end(),[](const auto& t){return t.key.starts_with(L"systemMonitor.");}),
+            "Resources to Widgets uses the sidebar without a nested back/detail route");
     }
     DestroyWindow(hwnd);DestroyRenderSurface(u);CloseResourceTelemetry(u);
-    std::printf("RESOURCES244_RESULT passes=%d failures=%d\n",pass,fail);return fail?1:0;
+    std::printf("RESOURCES246_RESULT passes=%d failures=%d\n",pass,fail);return fail?1:0;
 }
 int main(){return Resources244Fixture();}

@@ -175,11 +175,11 @@ int main(int argc,char** argv){
     {
         auto owner=std::make_unique<JunkiNotchUiController>();auto& u=*owner;ModSettings cfg{};
         cfg.enableMedia=cfg.enableTimer=cfg.enableFileShelf=true;
-        expect("seven active dock pages",VisiblePages(u,cfg).count==7&&VisiblePages(u,cfg).slot(5)<0);
-        expect("legacy dock order preserves remaining IDs",ParseDockPrefs(u,"8 1 7 1 @pages 98 7 5 4 0 6 2 3 1")&&u.dockOrder==std::array<int,7>{7,4,0,6,2,3,1});
+        expect("seven active dock pages",VisiblePages(u,cfg).count==8&&VisiblePages(u,cfg).slot(5)<0);
+        expect("legacy dock order preserves remaining IDs",ParseDockPrefs(u,"8 1 7 1 @pages 98 7 5 4 0 6 2 3 1")&&u.dockOrder==std::array<int,8>{7,4,0,6,2,3,1,kResourcesPage});
         expect("legacy hidden flags kept",u.hiddenPages==66&&u.widgetPair[0]==8&&u.widgetPair[1]==2);
-        expect("legacy selected retired page fallback",ParseDockPrefs(u,"1 2 0 1 @pages 223 0 1 2 3 4 5 6 7")&&VisiblePages(u,cfg).count==1&&VisiblePages(u,cfg).ids[0]==2&&u.widgetPair[0]==3&&u.widgetPair[1]==2);
-        expect("legacy minimal prefs migrate",ParseDockPrefs(u,"1 1 0 0")&&u.widgetPair[0]==2&&u.widgetPair[1]==3&&VisiblePages(u,cfg).count==7);
+        expect("legacy selected retired page fallback",ParseDockPrefs(u,"1 2 0 1 @pages 223 0 1 2 3 4 5 6 7")&&VisiblePages(u,cfg).count==2&&VisiblePages(u,cfg).ids[0]==2&&u.widgetPair[0]==3&&u.widgetPair[1]==2);
+        expect("legacy minimal prefs migrate",ParseDockPrefs(u,"1 1 0 0")&&u.widgetPair[0]==2&&u.widgetPair[1]==3&&VisiblePages(u,cfg).count==8);
         expect("dock roundtrip preserves state",ParseDockPrefs(u,EncodeDockPrefs(u))&&u.dockOrder==kDockPages&&u.widgetPair[0]==2&&u.widgetPair[1]==3);
         const auto original=u.dockOrder;
         expect("malformed dock prefs rejected without mutation",!ParseDockPrefs(u,"0 2 0 0 @pages 0 0 1 2 3 4 4 6 7")&&u.dockOrder==original);
@@ -343,8 +343,9 @@ int main(int argc,char** argv){
         if(ok)ok=SUCCEEDED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,render->d2dFactory.Put()));
         const auto props=D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_SOFTWARE,
             D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96);
-        if(ok)ok=SUCCEEDED(render->d2dFactory->CreateDCRenderTarget(&props,render->rt.Put()));
-        RECT bounds{0,0,128,96};if(ok)ok=SUCCEEDED(render->rt->BindDC(dc,&bounds));
+        if(ok)ok=SUCCEEDED(render->d2dFactory->CreateDCRenderTarget(&props,render->gdiRt.Put()));
+        RECT bounds{0,0,128,96};if(ok)ok=SUCCEEDED(render->gdiRt->BindDC(dc,&bounds));
+        if(ok)ok=SUCCEEDED(render->gdiRt->QueryInterface(__uuidof(ID2D1RenderTarget),render->rt.PutVoid()));
         ComPtr<ID2D1SolidColorBrush> surface,glyph;ComPtr<ID2D1Bitmap> red,blue;
         if(ok){
             std::array<uint32_t,32*32> r{},b{};r.fill(0xffff0000u);b.fill(0xff0000ffu);
@@ -385,7 +386,7 @@ int main(int argc,char** argv){
             const auto fallback=frame(1820);
             expect("missing destination artwork uses fallback without blank panel",ok&&fallback.width>=62);
         }else expect("create actual source flip render surface",false);
-        render->sourceFlipOldBrush.Reset();render->artBrush.Reset();render->artBitmap.Reset();render->rt.Reset();
+        render->sourceFlipOldBrush.Reset();render->artBrush.Reset();render->artBitmap.Reset();render->rt.Reset();render->gdiRt.Reset();
         if(old&&old!=HGDI_ERROR)SelectObject(dc,old);
         if(dib)DeleteObject(dib);if(dc)DeleteDC(dc);
     }

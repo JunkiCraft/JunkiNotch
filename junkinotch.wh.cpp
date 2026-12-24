@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.244
+// @version         3.9.0-rc.3-pro.246
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -45,7 +45,7 @@ Windows app notifications require the separate JunkiNotch Notifications Bridge. 
 
 Online lyrics lookup sends track metadata to enabled providers. It is off by default on a new configuration. Weather uses Open-Meteo and location search. Ask JunkiNotch sends your prompts to Google Gemini when enabled. Gemini credentials and the optional private Google Calendar iCal address are stored in Windows Credential Manager. Calendar access is read-only.
 
-**Clear Liquid Glass:** capture-visible transparent tint and geometry-only directional rims. Floating Pill may use a bounded native Windows linear magnification lens through the system control, with a fixed optical anchor and contour-only resizing during motion, with no monitor/window pixel readback by the mod, wallpaper or native blur. Ordinary Clear Pill motion follows WacIsland's default geometry and content springs with source-based panel reveal timing; JunkiNotch retains its own panel layout and controls. The lens retires to tint/rims if unsupported or unsafe; fixed linear magnification is not WacIsland’s nonlinear real refraction. It can appear in desktop capture; application-window capture may omit independent overlays. **Advanced real refraction:** explicit opt-in, excluded from capture while active. Windows-protected areas remain masked; transient monitor pixels are processed locally in memory and never saved or uploaded. If capture is denied or fails, Clear retains the capture-free look. Real refraction stops when locked or hidden by fullscreen/screenshot workflows. Other themes retain their original capture policy.
+**Clear Liquid Glass:** capture-visible transparent tint and geometry-only directional rims. Native linear magnification is disabled because protected-content exclusion was not consistently verified. Ordinary Clear Pill motion follows WacIsland spring parameters and retains JunkiNotch controls. The tint/rim can appear in desktop capture; application-window capture may omit independent overlays. **Advanced real refraction:** explicit opt-in, excluded from capture while active. Windows-protected areas remain masked; transient monitor pixels are processed locally in memory and never saved or uploaded. If capture is denied or fails, Clear retains the capture-free look. Real refraction stops when locked or hidden by fullscreen/screenshot workflows. Other themes retain their original capture policy.
 
 Find the project and Bridge source in the [JunkiNotch repository](https://github.com/JunkiCraft/JunkiNotch). External providers have their own terms; Megalobiz is personal, non-commercial use only. Weather data is from Open-Meteo (CC BY 4.0) and GeoNames.
 */
@@ -11056,7 +11056,7 @@ struct PageLayers {
         bool dockFailed=false;
         bool failed=false;
     };
-    std::array<Slot,8> pages{};
+    std::array<Slot,16> pages{};
     int from=-1,to=-1,warm=-1;
     ULONGLONG prepared=0;
     unsigned reused=0,built=0,dockStats=0;
@@ -11196,7 +11196,8 @@ struct IslandMorph {
 };
 
 // Keep identifiers stable across upgrades.
-static constexpr std::array<int,7> kDockPages{0,1,2,3,4,6,7};
+static constexpr int kResourcesPage=15;
+static constexpr std::array<int,8> kDockPages{0,1,2,3,4,6,7,kResourcesPage};
 static constexpr std::array<int,8> kWidgetIds{0,2,3,4,5,6,7,8};
 static constexpr bool IsDockPage(int id){return std::find(kDockPages.begin(),kDockPages.end(),id)!=kDockPages.end();}
 static int WidgetIndex(int id){auto it=std::find(kWidgetIds.begin(),kWidgetIds.end(),id);return it==kWidgetIds.end()?-1:int(it-kWidgetIds.begin());}
@@ -12509,7 +12510,7 @@ struct JunkiNotchUiController {
         // Keep deliberate delays, including accessibility and editing workflows.
         return CoordinatedLeave(cfg)&&cfg.collapseDelayMs==380?45u:UINT(cfg.collapseDelayMs);
     }
-    std::array<Spring,9> dockHeat{};
+    std::array<Spring,16> dockHeat{};
     bool AdvanceDockHeat(bool available,bool reduced,float seconds){
         bool moving=false;
         for(int i=0;i<int(dockHeat.size());++i){
@@ -16096,7 +16097,7 @@ static void PollSystemStats(JunkiNotchUiController& ui, const ModSettings& cfg) 
             if(PdhGetFormattedCounterValue(ui.pdhDiskCounter,PDH_FMT_DOUBLE,nullptr,&v)==ERROR_SUCCESS&&(v.CStatus==PDH_CSTATUS_VALID_DATA||v.CStatus==PDH_CSTATUS_NEW_DATA)&&std::isfinite(v.doubleValue)&&v.doubleValue>=0.)ui.diskActivePct=ClampVal(static_cast<int>(std::lround(std::min(v.doubleValue,100.))),0,100);
         }
     }else{if(ui.pdhQuery)PdhCloseQuery(ui.pdhQuery);ui.pdhQuery=nullptr;ui.pdhDiskCounter=nullptr;ui.pdhInitTried=false;ui.diskActivePct=-1;}
-    const bool expanded=ui.mode==JunkiNotchVisualMode::Expanded&&ui.expandedActivity==ActivityId::SystemMonitor;
+    const bool expanded=ui.mode==JunkiNotchVisualMode::Expanded&&(ui.expandedActivity==ActivityId::SystemMonitor||(ui.expandedActivity==ActivityId::Media&&ui.panelPage==kResourcesPage));
     PollResourceTelemetryPdh(ui,expanded||cfg.sysMonShowGpu,now);
     if(ui.resourcePollPrimed||ui.cpuSampleValid||ui.gpuPercent>=0)PushResourceHistory(ui);
 }
@@ -16627,6 +16628,10 @@ static void UpdateCompactActivitySlots(
         slots[0]=ActivityId::Timer;
         slots[1]=ActivityId::None;
     }
+    if(!cfg.navEnabled&&cfg.enableSystemMonitor&&ui.panelPage==kResourcesPage&&ui.mode==JunkiNotchVisualMode::Compact&&
+       !ui.LyricsNavigationLocked()&&!prioritizeCompactLyrics&&!hasRunningTimer&&!hasActiveDl&&!hasSoonEvent&&!(ui.hiddenPages&(1u<<kResourcesPage))){
+        slots[0]=ActivityId::SystemMonitor;slots[1]=ActivityId::None;
+    }
     ui.compactPrimary = slots[0];
     ui.compactSecondary = slots[1];
 
@@ -16665,7 +16670,7 @@ struct DockLayout {
     }
 };
 static bool PageAvailable(int id,const ModSettings& cfg){
-    return IsDockPage(id)&&(id==0?cfg.enableMedia:id==1?cfg.enableTimer:id==3?cfg.enableFileShelf:true);
+    return IsDockPage(id)&&(id==0?cfg.enableMedia:id==1?cfg.enableTimer:id==3?cfg.enableFileShelf:id==kResourcesPage?cfg.enableSystemMonitor:true);
 }
 static DockLayout VisiblePages(const JunkiNotchUiController& u,const ModSettings& cfg){
     DockLayout pages;
@@ -16693,6 +16698,7 @@ static constexpr int ActivityPage(ActivityId id) {
         case ActivityId::Calendar: return 4;
         case ActivityId::History: return 6;
         case ActivityId::Weather: return 7;
+        case ActivityId::SystemMonitor:return kResourcesPage;
         case ActivityId::Notes:
         case ActivityId::TextLab:
         case ActivityId::Assistant: return kEditorRoute;
@@ -16711,6 +16717,7 @@ static void HandleClickAction(JunkiNotchUiController&,const HitRegion&,float);
 static void LeaveKeyboardMode(JunkiNotchUiController&, bool);
 static bool ExpandToActivity(JunkiNotchUiController& ui, ActivityId id, bool pin = false, bool pushNav = true) {
     const auto cfg = GetSettingsCopy();
+    if(id==ActivityId::SystemMonitor&&ui.mode==JunkiNotchVisualMode::Expanded&&ui.LyricsNavigationLocked())return false;
     if (!CanRoute(ui,cfg,id)) return false;
     const int page = ActivityPage(id);
     if (ui.ws.target && (page >= 0 || (page == kEditorRoute && ui.expandedActivity != id))) LeaveKeyboardMode(ui,true);
@@ -17714,7 +17721,9 @@ static void ComputeAdaptiveActivitySize(
         outH=std::max(186.f,outH);
     }
     else if(ui.expandedActivity==ActivityId::Media && (!media.active || (!ui.mediaShowLyrics && ui.panelPage))){
-        if(ui.panelPage==4&&ui.taskAgenda){
+        if(ui.panelPage==kResourcesPage){
+            outW=414.f;outH=184.f;
+        }else if(ui.panelPage==4&&ui.taskAgenda){
             outW=584.f;
             outH=ui.taskMonthView?204.f:176.f;
         }else{
@@ -18166,6 +18175,9 @@ static JunkiNotchTheme ResolveEffectiveTheme(const JunkiNotchUiController& ui, c
 
 static void HideHostCompositionUnderlay(JunkiNotchUiController& ui);
 
+// Native Magnification protection is not consistently established by owned synthetic tests.
+// Keep this capture-visible route disabled until a reliable guarantee is available.
+static constexpr bool kNativeClearLensSafetyVerified=false;
 struct CapturePolicyDecision {
     BackdropProviderKind provider = BackdropProviderKind::None;
     bool allowDxgiCapture = false;
@@ -18208,7 +18220,7 @@ static CapturePolicyDecision ResolveCapturePolicyDecision(
             dec.allowDxgiCapture=true;dec.desiredAffinity=WDA_EXCLUDEFROMCAPTURE;
         }else{
             dec.clearCaptureFreeSurface=true;
-            dec.allowNativeClearLens=!cfg.clearGlassRealOptics&&liveAllowed;
+            dec.allowNativeClearLens=kNativeClearLensSafetyVerified&&!cfg.clearGlassRealOptics&&liveAllowed;
         }
         return dec;
     }
@@ -18564,7 +18576,7 @@ static bool NativeLensRefreshContent(NativeClearLens& lens,const RECT& src){
 static bool SyncNativeClearLens(JunkiNotchUiController& ui,const ModSettings& cfg,const MaterialGeometry& g,
                                 const CapturePolicyDecision& policy,bool forceRefresh=false){
     auto& lens=ui.nativeClearLens;
-    const bool eligible=policy.allowNativeClearLens&&policy.clearCaptureFreeSurface&&
+    const bool eligible=kNativeClearLensSafetyVerified&&policy.allowNativeClearLens&&policy.clearCaptureFreeSurface&&
         !cfg.clearGlassRealOptics&&cfg.liveBackdrop&&cfg.appearanceGlass&&cfg.alternatePreset==AlternateMaterialPreset::ClearGlass&&
         !cfg.diagnosticBackdrop&&!ui.hasQuickTheme&&!ui.studioSample&&!ui.clearGpu.active&&ui.clearCpuSurface&&
         ui.systemTransparencyEnabled&&!ui.highContrastActive&&!ui.workstationLocked&&!ui.hiddenByFullscreen&&!ui.screenshotHiding&&
@@ -29922,7 +29934,7 @@ static bool ParseDockPrefs(JunkiNotchUiController& u,const std::string& text){
     std::string tag;unsigned mask=0,seen=0;
     auto order=kDockPages;
     if(in>>tag){
-        if(tag!="@pages"||!(in>>mask)||mask>=255)return false;
+        if(tag!="@pages"||!(in>>mask)||mask>255)return false;
         size_t slot=0;
         for(int i=0;i<8;++i){int id;
             if(!(in>>id)||id<0||id>=8||(seen&(1u<<id)))return false;
@@ -29932,18 +29944,30 @@ static bool ParseDockPrefs(JunkiNotchUiController& u,const std::string& text){
     }
     constexpr unsigned activeMask=255u&~(1u<<5);
     mask&=activeMask;
+    // Preserve legacy eight-number format and append a new page record.
+    // A rollback to an older mod ignores the trailing extension.
+    size_t pos=order.size()-1;
+    std::string extra;
+    if(in>>extra){
+        unsigned savedPos=0,hidden=0;
+        if(extra!="@resources"||!(in>>savedPos>>hidden)||savedPos>=order.size()||hidden>1)return false;
+        pos=savedPos;if(hidden)mask|=1u<<kResourcesPage;
+    }else if(mask==activeMask)mask&=~(1u<<2);
+    if(pos<order.size()-1)std::rotate(order.begin()+pos,order.end()-1,order.end());
+    mask&=activeMask|(1u<<kResourcesPage);
     if(left==1)left=right==2?3:2;
     if(right==1)right=left==2?3:2;
-    if(mask==activeMask)mask&=~(1u<<2);
+    if((mask&(activeMask|(1u<<kResourcesPage)))==(activeMask|(1u<<kResourcesPage)))mask&=~(1u<<2);
     u.dockOrder=order;u.hiddenPages=mask;
     u.widgetPair[0]=left;u.widgetPair[1]=right;
     return true;
 }
 static std::string EncodeDockPrefs(const JunkiNotchUiController& u){
     auto text=std::to_string(u.widgetPair[0])+" "+std::to_string(u.widgetPair[1])+" 0 0";
-    text+=" @pages "+std::to_string(u.hiddenPages|(1u<<5));
-    for(int id:u.dockOrder)text+=" "+std::to_string(id);
-    return text+" 5";
+    text+=" @pages "+std::to_string((u.hiddenPages&255u)|(1u<<5));
+    int pos=0;
+    for(size_t i=0;i<u.dockOrder.size();++i){int id=u.dockOrder[i];if(id==kResourcesPage)pos=int(i);else text+=" "+std::to_string(id);}
+    return text+" 5 @resources "+std::to_string(pos)+" "+std::to_string((u.hiddenPages>>kResourcesPage)&1u);
 }
 static void SaveDockPrefs(JunkiNotchUiController& u){
     if(u.studioSample)return;
@@ -30723,7 +30747,8 @@ static void DrawPanelPages(UiDrawCtx& c,float cx,float top,float bottom,float wi
                 const int i=slot==n?8:pages.ids[slot];
                 if(icons<=0.f)continue;
                 const float x=cx+center(slot)*spread;
-                const bool active=(i<kDockCount&&i==u.panelPage);
+                const bool active=(IsDockPage(i)&&i==u.panelPage);
+                const int inkIndex=i==kResourcesPage?5:i;
                 const bool hot=c.IsHovered(HitId::PanelPage,i);
                 const bool pressed=c.IsPressed(HitId::PanelPage,i);
                 const bool enabled=true;
@@ -30736,7 +30761,7 @@ static void DrawPanelPages(UiDrawCtx& c,float cx,float top,float bottom,float wi
                 const float btnR=pressed?8.2f:8.3f+1.2f*heat;
                 if(enabled&&icons>.85f&&(pressed||(!active&&heat>0.f))){
                     auto disc=pressed?c.pal.surfacePressed:c.pal.surfaceHover;
-                    disc.a*=t*(pressed?1.f:heat*(quietHover?discGain[i]:1.f));
+                    disc.a*=t*(pressed?1.f:heat*(quietHover?discGain[inkIndex]:1.f));
                     brush->SetColor(disc);
                     c.rt->FillEllipse(D2D1::Ellipse({x,y},btnR,btnR),brush);
                 }
@@ -30744,10 +30769,10 @@ static void DrawPanelPages(UiDrawCtx& c,float cx,float top,float bottom,float wi
                 if(active){
                     constexpr UINT32 dark[]={0xff375f,0x8254ff,0x1caaff,0xffbb26,0x25cc55,0x0ec6ae,0xff453a,0x168cff};
                     constexpr UINT32 light[]={0xc52656,0x763ac7,0x0077b5,0x9c6000,0x087934,0x007968,0xbb4622,0x315fd0};
-                    tint=D2D1::ColorF(lightDock?light[i]:dark[i],c.pal.textPrimary.a);
+                    tint=D2D1::ColorF(lightDock?light[inkIndex]:dark[inkIndex],c.pal.textPrimary.a);
                 }else if(!pressed){
                     const auto base=lightDock?c.pal.textSecondary:D2D1::ColorF(.60f,.60f,.62f,c.pal.textSecondary.a);
-                    const float gray=.60f+glyphGain[i];
+                    const float gray=.60f+glyphGain[inkIndex];
                     const auto goal=quietHover?D2D1::ColorF(gray,gray,gray+.02f,c.pal.textPrimary.a):c.pal.textPrimary;
                     tint=D2D1::ColorF(base.r+(goal.r-base.r)*heat,base.g+(goal.g-base.g)*heat,
                                       base.b+(goal.b-base.b)*heat,base.a+(goal.a-base.a)*heat);
@@ -30809,6 +30834,8 @@ static void DrawPanelPages(UiDrawCtx& c,float cx,float top,float bottom,float wi
                 }else if(i==7){
                     for(float a:{-3.f,3.f})for(float b:{-3.f,3.f})
                         c.rt->DrawRoundedRectangle(D2D1::RoundedRect({x+a-2.33f,y+b-2.33f,x+a+2.33f,y+b+2.33f},1.95f,1.95f),brush,emphasize?1.65f:1.33f);
+                }else if(i==kResourcesPage){
+                    line(-5,4,-5,0);line(0,4,0,-3);line(5,4,5,-6);
                 }else if(i==8){
                     // Two concentric scalloped contours keep the eight teeth distinct at small sizes.
                     if(!u.menuGear && u.d2dFactory){
@@ -30957,7 +30984,7 @@ static void CompositePageBody(UiDrawCtx& c, bool moving, float left,float top,
     const int page=u.panelPage;
     static_assert(kDockCount==8);
     const float scale=u.dpiScale;
-    if(!IsDockPage(page)){if(!prepare)paint(c);return;}
+    if(!IsDockPage(page)||page==kResourcesPage){if(!prepare)paint(c);return;}
     if(!moving || !u.flow.suppressHits ||
        u.highContrastActive || u.activeDragId!=HitId::None || u.keyboardModeActive ||
        (page==1 && (u.pomoTick || u.pomoTrackMoving || u.pomoFill.until || u.pomoScale!=1.f)) ||
@@ -31104,6 +31131,24 @@ static void DrawUtility(UiDrawCtx& c,float l,float t,const HwState& hw,float sli
     const bool dropping=u.mode==JunkiNotchVisualMode::DropTarget;
     const int pageIndex=dropping?3:u.panelPage;
     const bool vi=c.cfg.resolvedLang==UiLang::Vi;
+    if(pageIndex==kResourcesPage){
+        const float width=std::max(160.f,u.spW.x);
+        if(part==UtilityPart::Heading){
+            ResourceText(u,vi?L"Tài nguyên":L"Resources",u.tfTitle.Get(),ResourceRect(l+18,t+13,width-36,24),c.pal.textPrimary);
+        }else{
+            const D2D1_RECT_F body=ResourceRect(l+14,t+38,width-28,130);
+            if(c.cfg.sysMonExpandedStyle==ResourceExpandedStyle::Legacy){
+                ModSettings stock=c.cfg;stock.sysMonExpandedStyle=ResourceExpandedStyle::TriRings;
+                DrawResourceExpanded(u,stock,ResourceRect(l+14,t+38,width-28,108),c.pal);
+                std::wstring legacy;
+                if(c.cfg.sysMonShowNetwork)legacy=L"↓ "+std::to_wstring(int(u.netDownKbps))+L" KB/s  ↑ "+std::to_wstring(int(u.netUpKbps))+L" KB/s";
+                if(c.cfg.sysMonShowDisk){if(!legacy.empty())legacy+=L" · ";legacy+=L"Disk "+ResourcePercent(float(u.diskActivePct));}
+                if(hw.hasBattery){if(!legacy.empty())legacy+=L" · ";legacy+=L"Power "+std::to_wstring(hw.batteryPercent)+L"%";}
+                ResourceText(u,legacy,u.tfResourceMicro.Get(),ResourceRect(l+14,t+149,width-28,19),c.pal.textSecondary);
+            }else DrawResourceExpanded(u,c.cfg,body,c.pal);
+        }
+        return;
+    }
     auto rect=[&](float x,float y,float w,float h){return D2D1::RectF(l+x,t+y,l+x+w,t+y+h);};
     auto label=[&](float x,float y,float w,const std::wstring& text,int style=0){
         auto f=style==2?(pageIndex==1&&u.tfFocusNumber?u.tfFocusNumber.Get():u.tfPanelNumber.Get()):style==1?u.tfPanelTitle.Get():u.tfPanelSmall.Get();
@@ -35880,7 +35925,7 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
            !ui.waterStats && !IsReducedMotionActive(cfg)){
             int id=ui.hoveredParam;
             if(id==9 || id==11)id=VisiblePages(ui,cfg).adjacent(targetPage,id==9?-1:1);
-            if(id>0 && IsDockPage(id) && id!=targetPage)next=id;
+            if(id>0 && IsDockPage(id) && id!=targetPage&&id!=kResourcesPage)next=id;
         }
         auto& layers=ui.pageLayers;
         if(next!=layers.warm){
@@ -37001,10 +37046,11 @@ struct View : SettingsUI::SettingsBase {
  ULONGLONG switched=0;
  bool reduce=false;
  // Preserve page IDs used by dock shortcuts and detail views.
- static constexpr std::array<int,14> navIds{0,1,3,2,4,14,12,5,6,7,8,9,11,13};
+ static constexpr std::array<int,15> navIds{0,1,3,2,4,14,12,5,15,6,7,8,9,11,13};
+ static constexpr int navRowH=26;
   int slot(int i)const{auto it=std::find(navIds.begin(),navIds.end(),i);return it==navIds.end()?0:int(it-navIds.begin());}
  int adjacent(int dir)const{return navIds[std::clamp(slot(page)+dir,0,int(navIds.size())-1)];}
- int nav(int i)const{const int n=slot(i);return i==13?540:114+28*n+(n>=4?20:0)+(n>=7?20:0);}
+ int nav(int i)const{const int n=slot(i);return i==13?540:114+navRowH*n+(n>=4?20:0)+(n>=7?20:0);}
  int pageY[kDockPages.size()]{};
  int find(POINT pt){
   for(int i=int(targets.size())-1;i>=0;i--)if(PtInRect(&targets[i].r,pt))return i;
@@ -37090,7 +37136,7 @@ struct View : SettingsUI::SettingsBase {
    const auto cfg=GetSettingsCopy();const auto pages=VisiblePages(u,cfg);
    if(!IsDockPage(v))return;
    if(!PageAvailable(v,cfg)){
-    pending[v==0?L"media.enabled":v==1?L"timer.enabled":L"fileShelf.enabled"]=L"1";
+    pending[v==0?L"media.enabled":v==1?L"timer.enabled":v==kResourcesPage?L"systemMonitor.enabled":L"fileShelf.enabled"]=L"1";
     commit();u.hiddenPages&=~(1u<<v);
    }else if(pages.slot(v)<0)u.hiddenPages&=~(1u<<v);
    else if(pages.count>1)u.hiddenPages|=1u<<v;
@@ -37152,9 +37198,9 @@ struct View : SettingsUI::SettingsBase {
   box(dc,{split-px(14),edge,split,b.bottom-edge},side);
   int closeId=hit(rc(7,7,26,26),L"close");fill(14,14,12,12,RGB(255,95,87),6);
   if(hot==closeId)txt(11,10,18,19,L"×",12,RGB(96,12,12),600,DT_CENTER);
-  static const W names[][2]={{L"General",L"Chung"},{L"Display",L"Màn hình"},{L"Pages",L"Các trang"},{L"Appearance",L"Giao diện"},{L"Music and lyrics",L"Nhạc và lời"},{L"Widgets",L"Tiện ích"},{L"Ask JunkiNotch",L"Hỏi JunkiNotch"},{L"To-do",L"Việc cần làm"},{L"Pomodoro",L"Pomodoro"},{L"Water",L"Nước"},{L"",L""},{L"Shelf",L"Kệ tệp"},{L"HUD & popups",L"HUD và thông báo"},{L"About",L"Giới thiệu"},{L"Notifications",L"Thông báo"}};
-  static const wchar_t icons[]={0xe713,0xe7f4,0xe8fd,0xe790,0xe8d6,0xe80a,0xe945,0xe73e,0xe916,0xe9e9,0,0xe8b7,0xea8f,0xe946,0xea8f};
-  static const int colors[]={0x8e8e93,0x5956db,0x28afe6,0x48484d,0xff375f,0x0a84ff,0x7052ff,0x30c65e,0x7962ff,0x0789ff,0,0xffb32a,0x29add6,0x636366,0xff4035};
+  static const W names[][2]={{L"General",L"Chung"},{L"Display",L"Màn hình"},{L"Pages",L"Các trang"},{L"Appearance",L"Giao diện"},{L"Music and lyrics",L"Nhạc và lời"},{L"Widgets",L"Tiện ích"},{L"Ask JunkiNotch",L"Hỏi JunkiNotch"},{L"To-do",L"Việc cần làm"},{L"Pomodoro",L"Pomodoro"},{L"Water",L"Nước"},{L"",L""},{L"Shelf",L"Kệ tệp"},{L"HUD & popups",L"HUD và thông báo"},{L"About",L"Giới thiệu"},{L"Notifications",L"Thông báo"},{L"Resources",L"Tài nguyên"}};
+  static const wchar_t icons[]={0xe713,0xe7f4,0xe8fd,0xe790,0xe8d6,0xe80a,0xe945,0xe73e,0xe916,0xe9e9,0,0xe8b7,0xea8f,0xe946,0xea8f,0xe950};
+  static const int colors[]={0x8e8e93,0x5956db,0x28afe6,0x48484d,0xff375f,0x0a84ff,0x7052ff,0x30c65e,0x7962ff,0x0789ff,0,0xffb32a,0x29add6,0x636366,0xff4035,0x27bba8};
   fill(10,38,172,48,RGB(36,36,39),11);
   fill(18,44,36,36,RGB(36,113,238),10);
   fill(21,55,30,14,RGB(16,21,32),7);
@@ -37163,16 +37209,16 @@ struct View : SettingsUI::SettingsBase {
   txt(62,43,114,20,L"JunkiNotch",13,white,600);
   fill(63,70,6,6,accent,3);txt(74,64,102,18,SettingsVersionLabel(),11,accent);
   const int selectedY=int(std::lround(selectionY(now)));
-  fill(10,selectedY,172,28,RGB(48,48,51),8);
-  fill(10,selectedY+7,3,14,RGB(109,178,255),2);
+  fill(10,selectedY,172,navRowH,RGB(48,48,51),8);
+  fill(10,selectedY+6,3,14,RGB(109,178,255),2);
   txt(18,nav(0)-20,158,19,tr(L"NOTCH",L"JUNKINOTCH"),10,gray,600);
   txt(18,nav(4)-20,158,19,tr(L"MEDIA & ALERTS",L"NHẠC & THÔNG BÁO"),10,gray,600);
   txt(18,nav(5)-20,158,19,tr(L"TOOLS",L"TIỆN ÍCH"),10,gray,600);
   for(int i:navIds){
-   int y=nav(i),id=hit(rc(10,y,172,28),L"nav",std::to_wstring(i)),z=colors[i];
+   int y=nav(i),id=hit(rc(10,y,172,navRowH),L"nav",std::to_wstring(i)),z=colors[i];
    if(page!=i&&hover(id)>0&&progress(navStart,now,540.f)>=1)
-    fill(10,y,172,28,blend(RGB(21,21,23),held==id?RGB(37,37,39):RGB(34,34,36),hover(id)),8);
-   fill(18,y+3,22,22,RGB(z>>16,(z>>8)&255,z&255),6);
+    fill(10,y,172,navRowH,blend(RGB(21,21,23),held==id?RGB(37,37,39):RGB(34,34,36),hover(id)),8);
+   fill(18,y+2,22,22,RGB(z>>16,(z>>8)&255,z&255),6);
    const auto tile=RGB(z>>16,(z>>8)&255,z&255);
    auto dot=[&](int x,int dy,int d,COLORREF c){fill(x,y+dy,d,d,c,d/2);};
    switch(i){
@@ -37187,23 +37233,20 @@ struct View : SettingsUI::SettingsBase {
     case 11:fill(22,y+13,14,7,white,2);fill(24,y+10,10,5,white,2);fill(27,y+14,4,3,tile,1);break;
     case 12:case 14:dot(24,9,10,white);fill(24,y+13,10,5,white);fill(23,y+17,12,2,white,1);fill(28,y+20,2,2,white,1);break;
     case 13:dot(23,9,12,white);fill(28,y+11,2,2,tile,1);fill(28,y+14,2,5,tile,1);break;
+    // Distinct performance graph, rather than the Widgets grid icon.
+    case 15:fill(22,y+16,3,5,white,1);fill(27,y+10,3,11,white,1);fill(32,y+6,3,15,white,1);break;
     default:icon(dc,rc(18,y+4,22,22),icons[i],white,14);break;
    }
-   txt(50,y,132,28,names[i][vi],13,page==i?white:RGB(215,215,218),page==i?500:400);
+   txt(50,y,132,navRowH,names[i][vi],13,page==i?white:RGB(215,215,218),page==i?500:400);
   }
   fill(18,529,156,1,RGB(50,50,52));if(detail){
    int backId=hit(rc(210,12,36,36),L"back");
    if(hover(backId)>0)fill(210,12,36,36,blend(RGB(29,29,31),card,hover(backId)),10);
    icon(dc,rc(210,12,36,36),0xe76b,white,15);
-   txt(254,14,374,34,detail==18?tr(L"Resources",L"Tài nguyên"):detail==17?tr(L"Extra themes",L"Theme bổ sung"):detail==16?L"Lyrics Source":detail==15?tr(L"Weather",L"Thời tiết"):detail==14?tr(L"More indicators",L"Chỉ báo khác"):detail==11?tr(L"Dock and pages",L"Thanh điều hướng và trang"):detail==10?tr(L"Session options",L"Tùy chọn phiên"):detail==5?tr(L"Weather",L"Thời tiết"):detail==9?tr(L"JunkiNotch history",L"Lịch sử JunkiNotch"):detail==7?tr(L"Clock, battery and mascot",L"Đồng hồ, pin và linh vật"):detail==8?tr(L"Calendar and tasks",L"Lịch và công việc"):detail==2?L"Gemini API":detail==3?L"Google Calendar":tr(L"Keyboard shortcuts",L"Phím tắt"),18,white,600);
+   txt(254,14,374,34,detail==17?tr(L"Extra themes",L"Theme bổ sung"):detail==16?L"Lyrics Source":detail==15?tr(L"Weather",L"Thời tiết"):detail==14?tr(L"More indicators",L"Chỉ báo khác"):detail==11?tr(L"Dock and pages",L"Thanh điều hướng và trang"):detail==10?tr(L"Session options",L"Tùy chọn phiên"):detail==5?tr(L"Weather",L"Thời tiết"):detail==9?tr(L"JunkiNotch history",L"Lịch sử JunkiNotch"):detail==7?tr(L"Clock, battery and mascot",L"Đồng hồ, pin và linh vật"):detail==8?tr(L"Calendar and tasks",L"Lịch và công việc"):detail==2?L"Gemini API":detail==3?L"Google Calendar":tr(L"Keyboard shortcuts",L"Phím tắt"),18,white,600);
   }else{
    txt(214,14,418,34,names[page][vi],18,white,600);
-   if(page==5){
-    const int entry=hit(rc(484,14,148,34),L"detail",L"18");
-    fill(484,14,148,34,blend(card,RGB(64,64,68),hover(entry)),9);
-    txt(491,14,112,34,tr(L"Resources",L"Tài nguyên"),12,white,500,DT_CENTER);
-    icon(dc,rc(604,14,26,34),0xe76c,gray,12);
-   }else if(page==3){
+   if(page==3){
     const int entry=hit(rc(484,14,148,34),L"detail",L"17");
     fill(484,14,148,34,blend(card,RGB(64,64,68),hover(entry)),9);
     txt(491,14,112,34,tr(L"Extra themes",L"Theme bổ sung"),12,white,500,DT_CENTER);
@@ -37452,28 +37495,6 @@ struct View : SettingsUI::SettingsBase {
     }
     if(current==AlternateMaterialPreset::Frosted||current==AlternateMaterialPreset::ClearGlass)
      toggle(L"appearance.glass",tr(L"Glass effect",L"Hiệu ứng kính"),current==AlternateMaterialPreset::ClearGlass?L"":tr(L"Uses existing capture permissions",L"Dùng quyền nền hiện có"));
-   }else if(detail==18){
-    vals[L"systemMonitor.enabled"]=cfg.enableSystemMonitor?L"1":L"0";
-    vals[L"systemMonitor.showCpu"]=cfg.sysMonShowCpu?L"1":L"0";
-    vals[L"systemMonitor.showGpu"]=cfg.sysMonShowGpu?L"1":L"0";
-    vals[L"systemMonitor.showRam"]=cfg.sysMonShowRam?L"1":L"0";
-    vals[L"systemMonitor.showNetwork"]=cfg.sysMonShowNetwork?L"1":L"0";
-    vals[L"systemMonitor.showDisk"]=cfg.sysMonShowDisk?L"1":L"0";
-    vals[L"systemMonitor.compactStyle"]=std::to_wstring(int(cfg.sysMonCompactStyle));
-    vals[L"systemMonitor.expandedStyle"]=std::to_wstring(int(cfg.sysMonExpandedStyle));
-    toggle(L"systemMonitor.enabled",tr(L"Enable Resources",L"Bật tài nguyên"));
-    section(tr(L"Compact",L"Thu gọn"));
-    toggle(L"systemMonitor.showCpu",tr(L"Show CPU",L"Hiện CPU"));
-    toggle(L"systemMonitor.showGpu",tr(L"Show GPU",L"Hiện GPU"));
-    toggle(L"systemMonitor.showRam",tr(L"Show RAM",L"Hiện RAM"));
-    options(L"systemMonitor.compactStyle",tr(L"Compact style",L"Kiểu thu gọn"),tr(L"Core matrix and Pulse always show CPU",L"Ma trận và Sóng luôn hiện CPU"),
-     {{L"0",tr(L"Rings",L"Vòng")},{L"1",tr(L"Stack",L"Xếp")},{L"2",tr(L"Bars",L"Thanh")},{L"3",tr(L"Compact",L"Gọn")},{L"4",tr(L"Cores",L"Lõi")},{L"5",tr(L"Pulse",L"Sóng")}});
-    options(L"systemMonitor.expandedStyle",tr(L"Expanded style",L"Kiểu mở rộng"),tr(L"CPU / GPU / RAM; Legacy keeps network and disk",L"CPU / GPU / RAM; Cũ giữ mạng và đĩa"),
-     {{L"0",tr(L"Tri rings",L"Ba vòng")},{L"1",tr(L"Core wave",L"Sóng lõi")},{L"2",tr(L"Metric bars",L"Chỉ số")},{L"3",tr(L"Legacy",L"Cũ")}});
-    if(cfg.sysMonExpandedStyle==ResourceExpandedStyle::Legacy){
-     toggle(L"systemMonitor.showNetwork",tr(L"Network",L"Mạng"));
-     toggle(L"systemMonitor.showDisk",tr(L"Disk",L"Đĩa"));
-    }
    }else if(detail==16){
     section(tr(L"Lookup",L"Tra cứu"));
     toggle(L"lyrics.onlineAuto",tr(L"Automatic",L"Tự động"),tr(L"Send track metadata to enabled sources",L"Gửi thông tin bài hát đến các nguồn đã bật"));
@@ -37507,6 +37528,29 @@ struct View : SettingsUI::SettingsBase {
    txt(508,214,124,38,detail==5?tr(L"Search",L"Tìm"):tr(L"Save",L"Lưu"),13,white,600,DT_CENTER);
    txt(220,264,406,30,notice,12,gray);
   }else switch(page){
+  case 15:{
+    vals[L"systemMonitor.enabled"]=cfg.enableSystemMonitor?L"1":L"0";
+    vals[L"systemMonitor.showCpu"]=cfg.sysMonShowCpu?L"1":L"0";
+    vals[L"systemMonitor.showGpu"]=cfg.sysMonShowGpu?L"1":L"0";
+    vals[L"systemMonitor.showRam"]=cfg.sysMonShowRam?L"1":L"0";
+    vals[L"systemMonitor.showNetwork"]=cfg.sysMonShowNetwork?L"1":L"0";
+    vals[L"systemMonitor.showDisk"]=cfg.sysMonShowDisk?L"1":L"0";
+    vals[L"systemMonitor.compactStyle"]=std::to_wstring(int(cfg.sysMonCompactStyle));
+    vals[L"systemMonitor.expandedStyle"]=std::to_wstring(int(cfg.sysMonExpandedStyle));
+    toggle(L"systemMonitor.enabled",tr(L"Enable Resources",L"Bật tài nguyên"));
+    section(tr(L"Compact",L"Thu gọn"));
+    toggle(L"systemMonitor.showCpu",tr(L"Show CPU",L"Hiện CPU"));
+    toggle(L"systemMonitor.showGpu",tr(L"Show GPU",L"Hiện GPU"));
+    toggle(L"systemMonitor.showRam",tr(L"Show RAM",L"Hiện RAM"));
+    options(L"systemMonitor.compactStyle",tr(L"Compact style",L"Kiểu thu gọn"),tr(L"Core matrix and Pulse always show CPU",L"Ma trận và Sóng luôn hiện CPU"),
+     {{L"0",tr(L"Rings",L"Vòng")},{L"1",tr(L"Stack",L"Xếp")},{L"2",tr(L"Bars",L"Thanh")},{L"3",tr(L"Compact",L"Gọn")},{L"4",tr(L"Cores",L"Lõi")},{L"5",tr(L"Pulse",L"Sóng")}});
+    options(L"systemMonitor.expandedStyle",tr(L"Expanded style",L"Kiểu mở rộng"),tr(L"CPU / GPU / RAM; Legacy keeps network and disk",L"CPU / GPU / RAM; Cũ giữ mạng và đĩa"),
+     {{L"0",tr(L"Tri rings",L"Ba vòng")},{L"1",tr(L"Core wave",L"Sóng lõi")},{L"2",tr(L"Metric bars",L"Chỉ số")},{L"3",tr(L"Legacy",L"Cũ")}});
+    if(cfg.sysMonExpandedStyle==ResourceExpandedStyle::Legacy){
+     toggle(L"systemMonitor.showNetwork",tr(L"Network",L"Mạng"));
+     toggle(L"systemMonitor.showDisk",tr(L"Disk",L"Đĩa"));
+    }
+    break;}
   case 0:{
    section(tr(L"General",L"Chung"));
    int cy=row(tr(L"Start with Windows",L"Khởi động cùng Windows"));
@@ -37598,9 +37642,9 @@ struct View : SettingsUI::SettingsBase {
   case 2:{
    vals[L"workspace.dockEnabled"]=cfg.dockEnabled?L"1":L"0";
    section(tr(L"Drag to rearrange. Click a name for settings.",L"Kéo để đổi thứ tự. Bấm tên để cài đặt."));
-   const int links[]={4,8,9,11,7,-1,14,5};
+   const int links[]={4,8,9,11,7,-1,14,5,-1,-1,-1,-1,-1,-1,-1,15};
    y-=6;
-   const int tint[]={0xff4564,0xb596ff,0x50baff,0xffb54c,0x49d57c,0,0x66baff,0xa097ff};
+   const int tint[]={0xff4564,0xb596ff,0x50baff,0xffb54c,0x49d57c,0,0x66baff,0xa097ff,0,0,0,0,0,0,0,0x27bba8};
    const auto pages=VisiblePages(u,cfg);
    int visible=0;
    for(int group:{0,1}){
@@ -40459,7 +40503,7 @@ static void StepAllAnimations(JunkiNotchUiController& ui, bool forceRender = fal
 
     // Same Resources source in either selected compact or expanded view.
     const bool resourcesVisible=cfg.enableSystemMonitor&&!ui.workstationLocked&&!ui.hiddenByFullscreen&&!ui.screenshotHiding&&
-        ((ui.mode==JunkiNotchVisualMode::Expanded&&ui.expandedActivity==ActivityId::SystemMonitor)||
+        ((ui.mode==JunkiNotchVisualMode::Expanded&&(ui.expandedActivity==ActivityId::SystemMonitor||(ui.expandedActivity==ActivityId::Media&&ui.panelPage==kResourcesPage)))||
          (ui.mode==JunkiNotchVisualMode::Compact&&ui.compactPrimary==ActivityId::SystemMonitor));
     if(resourcesVisible){
         const auto before=ui.lastSysStatPollMs;PollSystemStats(ui,cfg);
@@ -41139,6 +41183,7 @@ static std::wstring ResolveTooltipText(const JunkiNotchUiController& ui,const Mo
             if (hr.param == 4) return vi ? L"Công việc" : L"TodoList";
             if (hr.param == 6) return vi ? L"Hôm nay" : L"Today";
             if (hr.param == 7) return vi ? L"Tiện ích" : L"Widgets";
+            if (hr.param == kResourcesPage) return vi ? L"Tài nguyên" : L"Resources";
             if (hr.param == 8) return vi ? L"Cài đặt" : L"Settings";
             if (hr.param == 13) return L"Ask";
             if (hr.param == 14) return vi ? L"Dịch" : L"Translate";

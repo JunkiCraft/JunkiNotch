@@ -107,3 +107,11 @@ Ordinary Clear Pill expansion uses the same WacIsland critical content spring: s
 JunkiNotch retains its own layout, panel dimensions, media controls, and specialized lyrics, page, OSD, and quick transitions. The source HLSL remains unchanged. Exact nonlinear refraction requires the explicit capture-excluded mode, which the original WacIsland also uses. Capture-visible Clear continues to use native linear magnification.
 
 The combined suite passed 452 checks on retry. The first run encountered a transient native magnifier initialization failure (error 31); the rerun passed and verified 122/122 stripe mappings. The content fixture verifies the analytic spring at 60, 120, and 144 Hz, reversal, opacity gates, and one-pass alpha. Run `tests/Test-LyricsProviders.ps1 -WacContent`.
+
+## Pro.233: mask recovery and capture cadence
+
+The worker announces mask changes immediately and still invalidates all previous captured and derived pixels. The first accepted packet of each new mask epoch now announces readiness again, using the existing coalesced notification flag. Normal same-epoch frames remain timer-driven. This reduces avoidable delay after readback without retaining old pixels or relaxing capture exclusion. The final GPU presentation also rechecks the epoch.
+
+While the Wac Pill's width, height, or radius spring is moving, capture uses the existing active power-profile interval instead of waiting for a prior pixel-change deadline. Mask changes mark recovery active even on an idle desktop. Low-power profiles retain their configured intervals. No shader, theme, layout or morph values change.
+
+The combined suite passed 476 checks, including 24 focused recovery checks for coalesced notifications, rejected/stopped packets, both mask directions, movement, and profile isolation. Run `tests/Test-LyricsProviders.ps1 -WacRecovery`.

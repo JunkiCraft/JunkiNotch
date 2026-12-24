@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.232
+// @version         3.9.0-rc.3-pro.233
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -9779,11 +9779,23 @@ public:
     void stop(){std::lock_guard<std::mutex> guard(mtx);stopped=true;latest.clear();ready=false;epoch.fetch_add(1,std::memory_order_acq_rel);}
 };
 struct ClearDxgiRequest { RECT roi{}; int originX=0,originY=0,canvasW=0,canvasH=0,interval=30; bool valid=false; };
+enum class ClearDxgiPublishResult { Rejected, Ordinary, EpochReady };
 struct ClearDxgiWorker {
     const HWND hwnd,visualHwnd; const HMONITOR monitor; const uint64_t generation;
     ClearDxgiMailbox mailbox; std::mutex mtx; ClearDxgiRequest request;
     HANDLE wake=nullptr,thread=nullptr; std::atomic<bool> cancelled{false},notified{false},failed{false};
     std::atomic<uint64_t> captured{0}; const wchar_t* failure=L"Desktop capture worker"; HRESULT error=E_FAIL;
+    // Only the capture producer owns this epoch. The mailbox remains the
+    // authoritative boundary for accepting or rejecting every packet.
+    uint64_t lastPublishedMaskEpoch=0;
+    ClearDxgiPublishResult publish(ClearDxgiPacket&& packet){
+        const auto e=packet.maskEpoch;
+        if(!mailbox.publish(std::move(packet)))return ClearDxgiPublishResult::Rejected;
+        captured.fetch_add(1,std::memory_order_relaxed);
+        const bool first=e!=lastPublishedMaskEpoch;lastPublishedMaskEpoch=e;
+        return first?ClearDxgiPublishResult::EpochReady:ClearDxgiPublishResult::Ordinary;
+    }
+    bool claimNotification(){return !cancelled.load(std::memory_order_acquire)&&!notified.exchange(true,std::memory_order_acq_rel);}
     explicit ClearDxgiWorker(HWND w,HMONITOR m,uint64_t gen,HWND visual=nullptr):hwnd(w),visualHwnd(visual),monitor(m),generation(gen),mailbox(gen){}
     ~ClearDxgiWorker(){if(thread)CloseHandle(thread);if(wake)CloseHandle(wake);}
 };
@@ -12660,6 +12672,8 @@ static bool NoteClearDxgiMaskState(JunkiNotchUiController& ui,bool masked){
     bp.maskStateKnown=true;bp.lastProtectedMaskedOut=masked;
     if(!changed)return false;
     bp.wacEnvelope={};++ui.clearGpu.wacMaskTransitions;
+    // A fresh epoch is recovery work even if the island was idle.
+    bp.activeUntilMs=std::max(bp.activeUntilMs,GetTickCount64()+450);
     if(ui.clearGpu.wacShader)ui.clearGpu.wacShader->invalidate();
     ui.clearGpu.wacShaderPresented=false;
     bp.hasFrame=false;bp.validCanvasPxRc=RECT{};
@@ -18507,7 +18521,7 @@ static ID2D1PathGeometry* GetCachedRimGeometry(JunkiNotchUiController& ui, const
 // ----------------------------------------------------------------------------
 
 static void NotifyClearDxgi(const std::shared_ptr<ClearDxgiWorker>& worker,const std::shared_ptr<ModRuntimeState>& rt){
-    if(!worker->cancelled.load(std::memory_order_acquire)&&!worker->notified.exchange(true,std::memory_order_acq_rel))PostToRuntimeOverlay(rt,WM_APP_DXGI_READY,0,0);
+    if(worker->claimNotification())PostToRuntimeOverlay(rt,WM_APP_DXGI_READY,0,0);
 }
 static bool InitClearDxgiGpu(ClearDxgiWorker& worker,ClearDxgiGpu& gpu,const wchar_t*& stage,HRESULT& hr){
     stage=L"DXGI factory";ComPtr<IDXGIFactory1> fac;
@@ -18592,7 +18606,13 @@ static DWORD WINAPI ClearDxgiWorkerProc(LPVOID param){
                 const bool same=!requestChanged&&!changed&&EqualRect(&last.roi,&packet.roi)&&last.pixels==packet.pixels;
                 previous=req;if(same)continue;
                 last.clear();last.roi=packet.roi;last.pixels=packet.pixels;
-                if(worker->mailbox.publish(std::move(packet)))worker->captured.fetch_add(1,std::memory_order_relaxed); // Timer adopts latest; do not wake UI on every capture.
+                // Epoch invalidation already wakes the UI as soon as Windows
+                // reports a mask change. Wake again for the first accepted
+                // sanitized packet: the invalidation message may have been
+                // consumed while readback was pending. Ordinary captures keep
+                // the phase-aligned timer and never enqueue an extra repaint.
+                if(worker->publish(std::move(packet))==ClearDxgiPublishResult::EpochReady)
+                    NotifyClearDxgi(worker,rt);
             }
         }else if(alive())fail(reason,hr);
         }catch(...){fail(L"Desktop capture worker exception",E_FAIL);}
@@ -18638,6 +18658,14 @@ static RECT RequiredWacBodyRegion(const JunkiNotchUiController& ui,const Materia
 }
 static bool ClearDxgiWacBodyCovers(const JunkiNotchUiController& ui,const MaterialGeometry& g){
     return ClearDxgiFrameIdentityValid(ui)&&ClearDxgiRegionContains(ui.backdrop.validCanvasPxRc,RequiredWacBodyRegion(ui,g));
+}
+static bool ClearDxgiCaptureActive(const JunkiNotchUiController& ui,ULONGLONG now){
+    if(now<ui.backdrop.activeUntilMs)return true;
+    // Geometry can move over a static desktop before a changed capture has
+    // extended activeUntilMs. Prefer the existing active profile while the
+    // advanced Wac Pill is moving; explicit low-power profile remains intact.
+    return ui.clearGpu.active&&ui.wacPillMotionActive&&
+        (!ui.spW.IsSettled(.12f)||!ui.spH.IsSettled(.12f)||!ui.spBotR.IsSettled(.12f));
 }
 static int ClearDxgiPollInterval(int profileInterval,bool active){
     // Quality and Balanced remain responsive; retain explicitly chosen low-power intervals.
@@ -18747,8 +18775,9 @@ static bool UpdateDxgiBackdrop(JunkiNotchUiController& ui,const ModSettings& cfg
         need=bp.wacEnvelope.choose(desired,worker->generation,worker->mailbox.maskEpoch(),ui.lastWinX,ui.lastWinY,
                                    ui.canvasPxW,ui.canvasPxH,compactSettled,GetTickCount64());
     }else bp.wacEnvelope={};
+    const bool captureActive=ClearDxgiCaptureActive(ui,GetTickCount64());
     ClearDxgiRequest req{need,ui.lastWinX,ui.lastWinY,ui.canvasPxW,ui.canvasPxH,
-        ClearDxgiPollInterval(GetTickCount64()<bp.activeUntilMs?bp.dxgiActiveMinMs:bp.dxgiIdleMinMs,GetTickCount64()<bp.activeUntilMs),!IsRectEmpty(&need)};
+        ClearDxgiPollInterval(captureActive?bp.dxgiActiveMinMs:bp.dxgiIdleMinMs,captureActive),!IsRectEmpty(&need)};
     bool changed=false;{std::lock_guard<std::mutex> guard(worker->mtx);changed=!SameClearDxgiRequest(req,worker->request)||req.interval!=worker->request.interval;worker->request=req;}
     if(changed)SetEvent(worker->wake);
     (void)pollAllowed;return bp.hasFrame&&bp.snapBmp;
@@ -34783,7 +34812,10 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
         if(ui.clearGpu.detached||ui.clearGpuFailed){ui.renderDirty=true;return;}
         if(!PositionClearGpuVisualWindow(ui)){ui.clearGpuFailed=true;ui.clearGpuError=E_FAIL;ui.surfaceDirty=true;ui.renderDirty=true;return;}
         if(!GrowClearGpuVisualClip(ui,ClearGpuVisualEnvelope(ui,geom),visualMoving)){ui.renderDirty=true;return;}
-        if(liveSourceBmp&&ui.activeBackdropKind==BackdropProviderKind::DesktopDuplication&&!VerifyClearDxgiExclusion(ui)){BackOffClearDxgi(ui,L"Window exclusion lost before GPU presentation",E_ACCESSDENIED);return;}
+        if(liveSourceBmp&&ui.activeBackdropKind==BackdropProviderKind::DesktopDuplication){
+            if(!VerifyClearDxgiExclusion(ui)){BackOffClearDxgi(ui,L"Window exclusion lost before GPU presentation",E_ACCESSDENIED);return;}
+            if(ui.backdrop.worker&&ui.backdrop.worker->mailbox.maskEpoch()!=ui.backdrop.workerEpoch){ui.renderDirty=true;return;}
+        }
         HRESULT hr=PresentClearGpu(ui);
         if(hr==DXGI_ERROR_WAS_STILL_DRAWING){ui.renderDirty=true;return;}
         if(FAILED(hr)){ui.clearGpuFailed=true;ui.clearGpuError=hr;if(g_whModContextActive.load(std::memory_order_acquire))Wh_Log(L"Clear GPU Present fallback: 0x%08X",static_cast<unsigned>(hr));DestroyRenderSurface(ui);return;}
@@ -39078,7 +39110,7 @@ static bool ArmFrameTimer(JunkiNotchUiController& ui, int cadenceMode) {
         ui.animationOriginQpc = 0;
         int interval=cadenceMode==1?33:200;
         if(ui.activeBackdropKind==BackdropProviderKind::DesktopDuplication){
-            const bool active=GetTickCount64()<ui.backdrop.activeUntilMs;
+            const bool active=ClearDxgiCaptureActive(ui,GetTickCount64());
             const int capture=ClearDxgiPollInterval(active?ui.backdrop.dxgiActiveMinMs:ui.backdrop.dxgiIdleMinMs,active);
             interval=std::min(interval,capture);
         }

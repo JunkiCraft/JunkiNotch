@@ -1,0 +1,53 @@
+#include "../junkinotch.wh.cpp"
+#include <cstdio>
+int main(){
+    int failures=0;
+    auto check=[&](bool ok,const char* label){std::printf("%s %s\n",ok?"PASS":"FAIL",label);failures+=!ok;};
+    ClearDxgiWorker worker(nullptr,nullptr,9);
+    auto packet=[&](uint64_t epoch,bool masked,uint8_t value){ClearDxgiPacket p;p.generation=9;p.maskEpoch=epoch;p.masked=masked;p.roi={0,0,2,2};p.pixels.assign(16,value);return p;};
+    auto publish=[&](uint64_t epoch,bool masked,uint8_t value){return worker.publish(packet(epoch,masked,value));};
+    ClearDxgiPacket got;
+    check(worker.claimNotification(),"initial invalidation claims one notification");
+    check(!worker.claimNotification(),"unconsumed invalidation coalesces a second notification");
+    worker.notified.store(false,std::memory_order_release);
+    check(publish(1,false,0x11)==ClearDxgiPublishResult::EpochReady&&worker.claimNotification(),"first sanitized epoch packet wakes a UI that consumed invalidation early");
+    check(worker.mailbox.take(got)&&got.maskEpoch==1&&got.pixels[0]==0x11,"ready wake corresponds to a real accepted packet");
+    worker.notified.store(false,std::memory_order_release);
+    check(publish(1,false,0x22)==ClearDxgiPublishResult::Ordinary&&!worker.notified.load(),"ordinary same-epoch capture stays on timer only");
+    const auto masked=worker.mailbox.advanceMask(true);
+    check(worker.claimNotification()&&!worker.mailbox.take(got),"mask transition posts invalidation and immediately purges pending previous pixels");
+    check(publish(1,false,0xAA)==ClearDxgiPublishResult::Rejected,"old epoch cannot trigger ready wake");
+    check(publish(masked,true,0x00)==ClearDxgiPublishResult::EpochReady&&!worker.claimNotification(),"fresh packet coalesces when invalidation message still pending");
+    check(worker.mailbox.take(got)&&got.maskEpoch==masked&&got.masked&&got.pixels[0]==0,"only sanitized current masked packet can be taken");
+    worker.notified.store(false,std::memory_order_release);
+    const auto unmasked=worker.mailbox.advanceMask(false);
+    check(worker.claimNotification(),"unmask invalidates before readback");
+    worker.notified.store(false,std::memory_order_release);
+    check(publish(masked,true,0)==ClearDxgiPublishResult::Rejected,"stale failed publish does not consume readiness for the next epoch");
+    check(publish(unmasked,false,0x33)==ClearDxgiPublishResult::EpochReady&&worker.claimNotification(),"first accepted unmask packet wakes after failed stale attempt");
+    check(worker.captured.load()==4,"capture count includes successful publications only");
+    worker.cancelled.store(true);worker.notified.store(false);
+    check(!worker.claimNotification(),"cancelled worker cannot post a ready notification");
+    worker.mailbox.stop();
+    check(publish(unmasked,false,0x44)==ClearDxgiPublishResult::Rejected,"stopped worker cannot publish stale pixels");
+    auto owner=std::make_unique<JunkiNotchUiController>();auto& u=*owner;
+    u.spW.Snap(150);u.spH.Snap(30);u.spBotR.Snap(15);u.backdrop.activeUntilMs=0;
+    const ULONGLONG now=1000;
+    check(!ClearDxgiCaptureActive(u,now),"settled idle uses idle capture profile");
+    u.backdrop.activeUntilMs=1100;
+    check(ClearDxgiCaptureActive(u,now),"recent sanitized publication keeps capture active");
+    u.backdrop.activeUntilMs=0;u.clearGpu.active=true;u.wacPillMotionActive=true;u.spW.t=396;
+    check(ClearDxgiCaptureActive(u,now),"opening Wac geometry uses active capture despite expired deadline");
+    check(ClearDxgiPollInterval(32,ClearDxgiCaptureActive(u,now))==14&&ClearDxgiPollInterval(80,ClearDxgiCaptureActive(u,now))==80,"active quality cadence improves responsiveness without overriding low power");
+    u.spW.Snap(150);u.spH.t=170;
+    check(ClearDxgiCaptureActive(u,now),"height-only morph activates capture");
+    u.spH.Snap(30);u.spBotR.v=1.f;
+    check(ClearDxgiCaptureActive(u,now),"corner velocity activates capture");
+    u.spBotR.Snap(15);
+    check(!ClearDxgiCaptureActive(u,now),"settling returns capture to idle profile");
+    u.wacPillMotionActive=false;u.spW.t=396;
+    check(!ClearDxgiCaptureActive(u,now),"unrelated renderer motion does not force Wac cadence");
+    u.clearGpu.active=false;
+    check(NoteClearDxgiMaskState(u,true)&&u.backdrop.activeUntilMs>=GetTickCount64(),"new mask epoch schedules recovery even when idle");
+    return failures?1:0;
+}

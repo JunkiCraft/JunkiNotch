@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.222
+// @version         3.9.0-rc.3-pro.223
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -9726,34 +9726,54 @@ struct RimSample {
     int8_t nyQ = 0;
 };
 
-struct AsyncDxgiInitResult {
-    ComPtr<ID3D11Device> d3dDev;
-    ComPtr<ID3D11DeviceContext> d3dCtx;
-    ComPtr<IDXGIOutputDuplication> dupl;
-    ComPtr<ID3D11Texture2D> stagingTex[2];
-    HMONITOR boundMon = nullptr;
-    RECT outRect{};
-    int stageW = 0;
-    int stageH = 0;
-    double d3dMs = 0.0;
-    double duplMs = 0.0;
-    uint64_t gen = 0;
-    bool ok = false;
-    const wchar_t* stage=L"Adapter/output selection";
-    HRESULT error=E_FAIL;
+struct ClearDxgiPacket {
+    RECT roi{}; uint64_t generation=1,maskEpoch=1; bool masked=false;
+    int originX=0,originY=0,canvasW=0,canvasH=0;
+    float luma=.25f; std::vector<uint8_t> pixels;
+    ClearDxgiPacket()=default;
+    ClearDxgiPacket(const ClearDxgiPacket&)=delete;
+    ClearDxgiPacket& operator=(const ClearDxgiPacket&)=delete;
+    ClearDxgiPacket(ClearDxgiPacket&& other) noexcept { *this=std::move(other); }
+    ClearDxgiPacket& operator=(ClearDxgiPacket&& other) noexcept {
+        if(this!=&other){clear();roi=other.roi;generation=other.generation;maskEpoch=other.maskEpoch;masked=other.masked;
+            originX=other.originX;originY=other.originY;canvasW=other.canvasW;canvasH=other.canvasH;luma=other.luma;pixels=std::move(other.pixels);}
+        return *this;
+    }
+    void clear(){if(!pixels.empty())SecureZeroMemory(pixels.data(),pixels.size());pixels.clear();}
+    ~ClearDxgiPacket(){clear();}
 };
-
-struct AsyncDxgiTaskCtx {
-    std::shared_ptr<ModRuntimeState> rt;
-    HMONITOR targetMon = nullptr;
-    int wantW = 0;
-    int wantH = 0;
-    uint64_t gen = 0;
-    uint64_t requestId = 0;
-    std::atomic<bool> cancelled{false};
-    std::atomic<bool> finished{false};
-    std::mutex mtx;
-    std::unique_ptr<AsyncDxgiInitResult> result;
+class ClearDxgiMailbox {
+    mutable std::mutex mtx; ClearDxgiPacket latest; bool ready=false,stopped=false;
+    const uint64_t generation; std::atomic<uint64_t> epoch{1}; std::atomic<bool> isMasked{false};
+public:
+    explicit ClearDxgiMailbox(uint64_t gen=1):generation(gen){}
+    bool publish(ClearDxgiPacket&& packet){
+        std::lock_guard<std::mutex> guard(mtx);
+        if(stopped||packet.generation!=generation||packet.maskEpoch!=epoch.load()||packet.masked!=isMasked.load()){
+            packet.clear();return false;}
+        latest=std::move(packet);ready=true;return true;
+    }
+    bool take(ClearDxgiPacket& packet){std::lock_guard<std::mutex> guard(mtx);if(stopped||!ready)return false;
+        packet=std::move(latest);ready=false;return true;}
+    uint64_t advanceMask(bool masked){std::lock_guard<std::mutex> guard(mtx);if(stopped)return epoch.load();
+        latest.clear();ready=false;isMasked.store(masked,std::memory_order_release);return epoch.fetch_add(1,std::memory_order_acq_rel)+1;}
+    uint64_t maskEpoch()const{return epoch.load(std::memory_order_acquire);}
+    bool masked()const{return isMasked.load(std::memory_order_acquire);}
+    std::pair<uint64_t,bool> state()const{std::lock_guard<std::mutex> guard(mtx);return {epoch.load(),isMasked.load()};}
+    void stop(){std::lock_guard<std::mutex> guard(mtx);stopped=true;latest.clear();ready=false;epoch.fetch_add(1,std::memory_order_acq_rel);}
+};
+struct ClearDxgiRequest { RECT roi{}; int originX=0,originY=0,canvasW=0,canvasH=0,interval=30; bool valid=false; };
+struct ClearDxgiWorker {
+    const HWND hwnd; const HMONITOR monitor; const uint64_t generation;
+    ClearDxgiMailbox mailbox; std::mutex mtx; ClearDxgiRequest request;
+    HANDLE wake=nullptr,thread=nullptr; std::atomic<bool> cancelled{false},notified{false},failed{false};
+    std::atomic<uint64_t> captured{0}; const wchar_t* failure=L"Desktop capture worker"; HRESULT error=E_FAIL;
+    explicit ClearDxgiWorker(HWND w,HMONITOR m,uint64_t gen):hwnd(w),monitor(m),generation(gen),mailbox(gen){}
+    ~ClearDxgiWorker(){if(thread)CloseHandle(thread);if(wake)CloseHandle(wake);}
+};
+struct ClearDxgiGpu {
+    ComPtr<ID3D11Device> dev; ComPtr<ID3D11DeviceContext> ctx; ComPtr<IDXGIOutputDuplication> dupl;
+    ComPtr<ID3D11Texture2D> staging; RECT output{}; int width=0,height=0;
 };
 
 struct MaterialPerfCounters {
@@ -9790,17 +9810,12 @@ struct MaterialPerfCounters {
 static std::atomic<uint64_t> g_backdropSnapGen{1};
 
 struct BackdropProvider {
-    ComPtr<ID3D11Device> d3dDev;
-    ComPtr<ID3D11DeviceContext> d3dCtx;
-    ComPtr<IDXGIOutputDuplication> dupl;
-    ComPtr<ID3D11Texture2D> stagingTex[2];
-    int writeSlot = 0;
-    int pendingSlot = -1;
-    RECT pendingRect{};
-    HMONITOR boundMon = nullptr;
+    HMONITOR boundMon=nullptr;
     RECT outRect{};
-    int stageW = 0;
-    int stageH = 0;
+    int stageW=0,stageH=0;
+    std::shared_ptr<ClearDxgiWorker> worker;
+    uint64_t workerEpoch=0,workerNextGeneration=1,workerAdopted=0;
+    int workerSnapX=0,workerSnapY=0;
     bool hasFrame = false;
     bool maskStateKnown = false;
     bool lastProtectedMaskedOut = false;
@@ -9813,9 +9828,6 @@ struct BackdropProvider {
     int dxgiActiveMinMs = 32;
     int dxgiIdleMinMs = 70;
 
-    std::shared_ptr<AsyncDxgiTaskCtx> asyncTask;
-    uint64_t activeAsyncReqId = 0;
-    uint64_t nextAsyncReqSeq = 1;
 
     std::vector<uint8_t> metaBuf;
     std::vector<uint8_t> rawSnapPixels;
@@ -12050,35 +12062,18 @@ static std::vector<ActivityId> ResolveControlCenterFavorites(const ModSettings& 
 // ============================================================================
 
 static void ReleaseDxgiCapture(BackdropProvider& bp) {
-    if(bp.asyncTask)bp.asyncTask->cancelled.store(true,std::memory_order_release);
-    bp.stagingTex[0].Reset();
-    bp.stagingTex[1].Reset();
-    bp.writeSlot = 0;
-    bp.pendingSlot = -1;
-    bp.pendingRect = RECT{};
-    bp.dupl.Reset();
-    bp.d3dCtx.Reset();
-    bp.d3dDev.Reset();
-    bp.boundMon = nullptr;
-    bp.stageW = 0;
-    bp.stageH = 0;
-    bp.hasFrame = false;
-    bp.maskStateKnown = false;
-    bp.lastProtectedMaskedOut = false;
-    bp.validCanvasPxRc = RECT{};
-    bp.captureSkipFrames = 0;
+    // Stop and join before any caller can clear WDA or destroy the window. Worker never waits on UI.
+    if(auto worker=std::move(bp.worker)){
+        worker->cancelled.store(true,std::memory_order_release);worker->mailbox.stop();
+        if(worker->wake)SetEvent(worker->wake);
+        if(worker->thread)WaitForSingleObject(worker->thread,INFINITE);
+    }
+    bp.boundMon=nullptr;bp.stageW=bp.stageH=0;bp.workerEpoch=0;bp.workerAdopted=0;bp.workerSnapX=bp.workerSnapY=0;
+    bp.hasFrame=false;bp.maskStateKnown=false;bp.lastProtectedMaskedOut=false;bp.validCanvasPxRc={};
     if(!bp.rawSnapPixels.empty())SecureZeroMemory(bp.rawSnapPixels.data(),bp.rawSnapPixels.size());
     if(!bp.snapPixels.empty())SecureZeroMemory(bp.snapPixels.data(),bp.snapPixels.size());
-    bp.rawSnapPixels.clear();
-    bp.snapPixels.clear();
-    bp.snapBmp.Reset();
-    bp.snapW = 0;
-    bp.snapH = 0;
-    // Advance monotonic snapGen rather than resetting to 0 so stale cached composites never collide
-    bp.snapGen = g_backdropSnapGen.fetch_add(1, std::memory_order_acq_rel);
-    bp.activeUntilMs = 0;
-    bp.activeAsyncReqId = 0;
-    bp.asyncTask.reset();
+    bp.rawSnapPixels.clear();bp.snapPixels.clear();bp.snapBmp.Reset();bp.snapW=bp.snapH=0;
+    bp.snapGen=g_backdropSnapGen.fetch_add(1,std::memory_order_acq_rel);bp.activeUntilMs=0;
 }
 
 static void InvalidateMaterialCaches(JunkiNotchUiController& ui, bool resetOptGeom = true) {
@@ -16796,11 +16791,11 @@ static bool ApplyCapturePolicy(JunkiNotchUiController& ui, const CapturePolicyDe
     }
     ui.activeBackdropKind = dec.provider;
     if (!dec.allowDxgiCapture && !dec.allowWindowCapture &&
-        (ui.backdrop.dupl || ui.backdrop.d3dDev || ui.backdrop.asyncTask || ui.backdrop.hasFrame)) {
+        (ui.backdrop.worker || ui.backdrop.hasFrame)) {
         ReleaseDxgiCapture(ui.backdrop);
     }
     if (!dec.allowDxgiCapture &&
-        (ui.backdrop.dupl || ui.backdrop.d3dDev || ui.backdrop.asyncTask)) {
+        ui.backdrop.worker) {
         ReleaseDxgiCapture(ui.backdrop);
     }
     if (!dec.allowHostComposition) {
@@ -17305,375 +17300,100 @@ static ID2D1PathGeometry* GetCachedRimGeometry(JunkiNotchUiController& ui, const
 // 1. BackdropProvider: DXGI Desktop Duplication (Double-Buffered & Dirty-Rect Filtered)
 // ----------------------------------------------------------------------------
 
-static DWORD WINAPI DxgiInitThreadProc(LPVOID param) {
+static void NotifyClearDxgi(const std::shared_ptr<ClearDxgiWorker>& worker,const std::shared_ptr<ModRuntimeState>& rt){
+    if(!worker->cancelled.load(std::memory_order_acquire)&&!worker->notified.exchange(true,std::memory_order_acq_rel))PostToRuntimeOverlay(rt,WM_APP_DXGI_READY,0,0);
+}
+static bool InitClearDxgiGpu(ClearDxgiWorker& worker,ClearDxgiGpu& gpu,const wchar_t*& stage,HRESULT& hr){
+    stage=L"DXGI factory";ComPtr<IDXGIFactory1> fac;
+    hr=CreateDXGIFactory1(__uuidof(IDXGIFactory1),reinterpret_cast<void**>(fac.Put()));if(FAILED(hr)||!fac)return false;
+    for(UINT ai=0;!worker.cancelled.load();++ai){
+        ComPtr<IDXGIAdapter1> adapter;hr=fac->EnumAdapters1(ai,adapter.Put());if(hr==DXGI_ERROR_NOT_FOUND)break;if(FAILED(hr)||!adapter)return false;
+        for(UINT oi=0;!worker.cancelled.load();++oi){
+            ComPtr<IDXGIOutput> output;hr=adapter->EnumOutputs(oi,output.Put());if(hr==DXGI_ERROR_NOT_FOUND)break;if(FAILED(hr)||!output)return false;
+            DXGI_OUTPUT_DESC desc{};if(FAILED(output->GetDesc(&desc))||!desc.AttachedToDesktop||desc.Monitor!=worker.monitor)continue;
+            stage=L"Monitor output rotation";if(desc.Rotation!=DXGI_MODE_ROTATION_IDENTITY){hr=E_NOTIMPL;return false;}
+            stage=L"Desktop D3D11 device";D3D_FEATURE_LEVEL fl{};
+            hr=D3D11CreateDevice(adapter.Get(),D3D_DRIVER_TYPE_UNKNOWN,nullptr,D3D11_CREATE_DEVICE_BGRA_SUPPORT,nullptr,0,D3D11_SDK_VERSION,gpu.dev.Put(),&fl,gpu.ctx.Put());if(FAILED(hr))return false;
+            if(worker.cancelled.load()||!VerifyDxgiExclusion(worker.hwnd)){stage=L"Window exclusion before initialization";hr=E_ACCESSDENIED;return false;}
+            stage=L"DXGI output interface";ComPtr<IDXGIOutput1> out;hr=output->QueryInterface(__uuidof(IDXGIOutput1),reinterpret_cast<void**>(out.Put()));if(FAILED(hr)||!out)return false;
+            stage=L"Desktop duplication";hr=out->DuplicateOutput(gpu.dev.Get(),gpu.dupl.Put());if(FAILED(hr)||!gpu.dupl)return false;
+            gpu.output=desc.DesktopCoordinates;return true;
+        }
+    }
+    stage=L"Monitor output selection";hr=DXGI_ERROR_NOT_FOUND;return false;
+}
+static bool SameClearDxgiRequest(const ClearDxgiRequest& a,const ClearDxgiRequest& b){return a.valid==b.valid&&a.originX==b.originX&&a.originY==b.originY&&a.canvasW==b.canvasW&&a.canvasH==b.canvasH&&EqualRect(&a.roi,&b.roi);}
+static bool ClearDxgiPacketMatches(const ClearDxgiPacket& p,uint64_t gen,uint64_t epoch,int x,int y,int w,int h){
+    auto rw=p.roi.right-p.roi.left,rh=p.roi.bottom-p.roi.top;
+    return p.generation==gen&&p.maskEpoch==epoch&&p.originX==x&&p.originY==y&&p.canvasW==w&&p.canvasH==h&&
+        p.roi.left>=0&&p.roi.top>=0&&p.roi.right<=w&&p.roi.bottom<=h&&rw>0&&rh>0&&p.pixels.size()==size_t(rw)*size_t(rh)*4;
+}
+static DWORD WINAPI ClearDxgiWorkerProc(LPVOID param){
     SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-    std::unique_ptr<SafeWorkerCtx> wctx(static_cast<SafeWorkerCtx*>(param));
-    auto rt = wctx ? wctx->rt : GetCurrentRuntimeState();
-    HMODULE hModRef = wctx ? wctx->hModRef : nullptr;
-    auto* holder = static_cast<std::shared_ptr<AsyncDxgiTaskCtx>*>(wctx ? wctx->userData : nullptr);
-    wctx.reset();
-    std::shared_ptr<AsyncDxgiTaskCtx> task;
-    if (holder) {
-        task = std::move(*holder);
-        delete holder;
-    }
-
-    if (task && rt && !task->cancelled.load(std::memory_order_acquire)&&!rt->shuttingDown.load(std::memory_order_acquire)) {
-        HRESULT comHr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-        auto res = std::make_unique<AsyncDxgiInitResult>();
-        res->boundMon = task->targetMon;
-        res->stageW = task->wantW;
-        res->stageH = task->wantH;
-        res->gen = task->gen;
-
-        LARGE_INTEGER freq{}, q0{}, q1{}, q2{};
-        QueryPerformanceFrequency(&freq);
-        QueryPerformanceCounter(&q0);
-
-        ComPtr<IDXGIFactory1> fac;
-        res->stage=L"Create DXGI factory";res->error=CreateDXGIFactory1(__uuidof(IDXGIFactory1),reinterpret_cast<void**>(fac.Put()));
-        if(SUCCEEDED(res->error)&&fac){
-            res->stage=L"Adapter/output selection";res->error=DXGI_ERROR_NOT_FOUND;
-            ComPtr<IDXGIAdapter1> matchedAdapter;
-            ComPtr<IDXGIOutput> matchedOutput;
-            DXGI_OUTPUT_DESC matchedDesc{};
-            for (UINT ai = 0; ; ++ai) {
-                ComPtr<IDXGIAdapter1> adapter;
-                if (fac->EnumAdapters1(ai, adapter.Put()) == DXGI_ERROR_NOT_FOUND) break;
-                for (UINT oi = 0; ; ++oi) {
-                    ComPtr<IDXGIOutput> out;
-                    if (adapter->EnumOutputs(oi, out.Put()) == DXGI_ERROR_NOT_FOUND) break;
-                    DXGI_OUTPUT_DESC od{};
-                    if (SUCCEEDED(out->GetDesc(&od)) && od.AttachedToDesktop && od.Monitor == task->targetMon) {
-                        matchedAdapter = adapter;
-                        matchedOutput = out;
-                        matchedDesc = od;
-                        break;
-                    }
-                }
-                if (matchedOutput) break;
-            }
-            if (matchedAdapter && matchedOutput && matchedDesc.Rotation==DXGI_MODE_ROTATION_IDENTITY&&!task->cancelled.load(std::memory_order_acquire)&&!rt->shuttingDown.load(std::memory_order_acquire)) {
-                D3D_FEATURE_LEVEL flOut{};
-                UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
-                res->stage=L"Create D3D device";
-                res->error=D3D11CreateDevice(matchedAdapter.Get(),D3D_DRIVER_TYPE_UNKNOWN,nullptr,flags,
-                    nullptr,0,D3D11_SDK_VERSION,res->d3dDev.Put(),&flOut,res->d3dCtx.Put());
-                if(SUCCEEDED(res->error)){
-                    QueryPerformanceCounter(&q1);
-                    if (freq.QuadPart > 0) {
-                        res->d3dMs = static_cast<double>(q1.QuadPart - q0.QuadPart) * 1000.0 / freq.QuadPart;
-                    }
-                    ComPtr<IDXGIOutput1> out1;
-                    res->stage=L"Duplicate selected monitor";
-                    res->error=matchedOutput->QueryInterface(__uuidof(IDXGIOutput1),reinterpret_cast<void**>(out1.Put()));
-                    if(!task->cancelled.load(std::memory_order_acquire)&&SUCCEEDED(res->error))
-                        res->error=out1->DuplicateOutput(res->d3dDev.Get(),res->dupl.Put());
-                    if(SUCCEEDED(res->error)&&res->dupl){
-                        QueryPerformanceCounter(&q2);
-                        if (freq.QuadPart > 0) {
-                            res->duplMs = static_cast<double>(q2.QuadPart - q1.QuadPart) * 1000.0 / freq.QuadPart;
-                        }
-                        D3D11_TEXTURE2D_DESC td{};
-                        td.Width = static_cast<UINT>(task->wantW);
-                        td.Height = static_cast<UINT>(task->wantH);
-                        td.MipLevels = 1;
-                        td.ArraySize = 1;
-                        td.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
-                        td.SampleDesc.Count = 1;
-                        td.Usage = D3D11_USAGE_STAGING;
-                        td.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-                        bool texOk = true;res->stage=L"Create readback textures";
-                        for(int i=0;i<2;++i){
-                            res->error=res->d3dDev->CreateTexture2D(&td,nullptr,res->stagingTex[i].Put());
-                            if(FAILED(res->error)||!res->stagingTex[i]){
-                                texOk = false;
-                                break;
-                            }
-                        }
-                        if (texOk) {
-                            res->outRect = matchedDesc.DesktopCoordinates;
-                            res->ok = true;
-                        }
-                    }
-                }
-            }
-        }
-        if (!res->ok) {
-            res->stagingTex[0].Reset();
-            res->stagingTex[1].Reset();
-            res->dupl.Reset();
-            res->d3dCtx.Reset();
-            res->d3dDev.Reset();
-        }
-        {
-            std::lock_guard<std::mutex> lock(task->mtx);
-            task->result = std::move(res);
-        }
-        task->finished.store(true, std::memory_order_release);
-        PostToRuntimeOverlay(rt, WM_APP_DXGI_READY, 0, 0);
-        if (SUCCEEDED(comHr)) CoUninitialize();
-    } else if (task) {
-        task->finished.store(true, std::memory_order_release);
-    }
-    task.reset();
-    rt.reset();
-    if (hModRef) FreeLibraryAndExitThread(hModRef, 0);
-    return 0;
-}
-
-static bool TryAdoptAsyncDxgiResult(JunkiNotchUiController& ui, bool allowAdoption = true) {
-    BackdropProvider& bp = ui.backdrop;
-    if (!bp.asyncTask || !bp.asyncTask->finished.load(std::memory_order_acquire)) return false;
-
-    const uint64_t taskReqId = bp.asyncTask->requestId;
-    std::unique_ptr<AsyncDxgiInitResult> res;
+    std::unique_ptr<SafeWorkerCtx> context(static_cast<SafeWorkerCtx*>(param));
+    auto rt=context->rt;HMODULE module=context->hModRef;
+    std::unique_ptr<std::shared_ptr<ClearDxgiWorker>> holder(static_cast<std::shared_ptr<ClearDxgiWorker>*>(context->userData));
+    auto worker=std::move(*holder);holder.reset();context.reset();
+    const HRESULT com=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
     {
-        std::lock_guard<std::mutex> lock(bp.asyncTask->mtx);
-        res = std::move(bp.asyncTask->result);
+        ClearDxgiGpu gpu;const wchar_t* reason=L"Desktop capture initialization";HRESULT hr=E_FAIL;
+        auto alive=[&]{return !worker->cancelled.load(std::memory_order_acquire)&&IsActiveRuntime(rt);};
+        auto fail=[&](const wchar_t* why,HRESULT error){if(!alive())return;worker->failure=why;worker->error=error;worker->failed.store(true,std::memory_order_release);NotifyClearDxgi(worker,rt);};
+        try{if(alive()&&InitClearDxgiGpu(*worker,gpu,reason,hr)){
+            bool known=false,masked=false;uint64_t epoch=worker->mailbox.maskEpoch();
+            ClearDxgiRequest previous{};ClearDxgiPacket last;ULONGLONG lastPoll=0;unsigned failures=0;
+            while(alive()){
+                ClearDxgiRequest req;{std::lock_guard<std::mutex> guard(worker->mtx);req=worker->request;}
+                const auto now=GetTickCount64();const int delay=std::max(14,req.interval);
+                if(!req.valid||now-lastPoll<static_cast<ULONGLONG>(delay)){
+                    DWORD wait=req.valid?static_cast<DWORD>(delay-(now-lastPoll)):200;WaitForSingleObject(worker->wake,wait);continue;}
+                lastPoll=now;
+                if(!VerifyDxgiExclusion(worker->hwnd)){fail(L"Window exclusion lost on worker",E_ACCESSDENIED);break;}
+                DXGI_OUTDUPL_FRAME_INFO info{};ComPtr<IDXGIResource> resource;
+                hr=gpu.dupl->AcquireNextFrame(0,&info,resource.Put());if(hr==DXGI_ERROR_WAIT_TIMEOUT)continue;
+                if(FAILED(hr)||!resource){if(SUCCEEDED(hr))gpu.dupl->ReleaseFrame();if(hr==DXGI_ERROR_ACCESS_LOST||hr==DXGI_ERROR_INVALID_CALL||++failures>=3){fail(L"Acquire desktop frame",hr);break;}continue;}
+                failures=0;
+                const bool nextMasked=info.ProtectedContentMaskedOut!=FALSE;
+                const bool changed=!known||nextMasked!=masked;
+                if(changed){known=true;masked=nextMasked;epoch=worker->mailbox.advanceMask(masked);last.clear();previous={};NotifyClearDxgi(worker,rt);}
+                // ROI is absolute on the requested monitor, clipped before touching GPU pixels.
+                RECT screen{req.originX+req.roi.left,req.originY+req.roi.top,req.originX+req.roi.right,req.originY+req.roi.bottom},boxRc{};
+                if(!alive()||!IntersectRect(&boxRc,&screen,&gpu.output)){gpu.dupl->ReleaseFrame();continue;}
+                const bool requestChanged=!SameClearDxgiRequest(req,previous);
+                if(!requestChanged&&!changed&&info.LastPresentTime.QuadPart==0&&info.TotalMetadataBufferSize==0){gpu.dupl->ReleaseFrame();continue;}
+                int w=boxRc.right-boxRc.left,h=boxRc.bottom-boxRc.top;
+                ComPtr<ID3D11Texture2D> desktop;hr=resource->QueryInterface(__uuidof(ID3D11Texture2D),reinterpret_cast<void**>(desktop.Put()));
+                if(FAILED(hr)||!desktop){gpu.dupl->ReleaseFrame();fail(L"Desktop texture",hr);break;}
+                if(!gpu.staging||gpu.width<w||gpu.height<h){
+                    gpu.staging.Reset();D3D11_TEXTURE2D_DESC desc{};desc.Width=std::max(w,gpu.width);desc.Height=std::max(h,gpu.height);desc.MipLevels=1;desc.ArraySize=1;desc.Format=DXGI_FORMAT_B8G8R8A8_UNORM;desc.SampleDesc.Count=1;desc.Usage=D3D11_USAGE_STAGING;desc.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
+                    hr=gpu.dev->CreateTexture2D(&desc,nullptr,gpu.staging.Put());if(FAILED(hr)||!gpu.staging){gpu.dupl->ReleaseFrame();fail(L"ROI staging texture",hr);break;}gpu.width=int(desc.Width);gpu.height=int(desc.Height);
+                }
+                D3D11_BOX src{UINT(boxRc.left-gpu.output.left),UINT(boxRc.top-gpu.output.top),0,UINT(boxRc.right-gpu.output.left),UINT(boxRc.bottom-gpu.output.top),1};
+                gpu.ctx->CopySubresourceRegion(gpu.staging.Get(),0,0,0,0,desktop.Get(),0,&src);gpu.ctx->Flush();gpu.dupl->ReleaseFrame();desktop.Reset();resource.Reset();
+                D3D11_MAPPED_SUBRESOURCE map{};const auto begin=GetTickCount64();
+                do{hr=gpu.ctx->Map(gpu.staging.Get(),0,D3D11_MAP_READ,D3D11_MAP_FLAG_DO_NOT_WAIT,&map);if(hr!=DXGI_ERROR_WAS_STILL_DRAWING)break;WaitForSingleObject(worker->wake,1);}while(alive()&&GetTickCount64()-begin<200);
+                if(FAILED(hr)||!map.pData){if(!alive())break;fail(L"ROI readback",hr);break;}
+                struct UnmapGuard{ID3D11DeviceContext* ctx;ID3D11Texture2D* texture;~UnmapGuard(){if(ctx)ctx->Unmap(texture,0);}} unmap{gpu.ctx.Get(),gpu.staging.Get()};
+                ClearDxgiPacket packet;packet.generation=worker->generation;packet.maskEpoch=epoch;packet.masked=masked;
+                packet.originX=req.originX;packet.originY=req.originY;packet.canvasW=req.canvasW;packet.canvasH=req.canvasH;
+                packet.roi={boxRc.left-req.originX,boxRc.top-req.originY,boxRc.right-req.originX,boxRc.bottom-req.originY};
+                packet.pixels.resize(size_t(w)*size_t(h)*4);double sum=0;int count=0;
+                for(int y=0;y<h;++y){auto* srcRow=reinterpret_cast<const uint32_t*>(static_cast<const uint8_t*>(map.pData)+size_t(y)*map.RowPitch);auto* dstRow=reinterpret_cast<uint32_t*>(packet.pixels.data()+size_t(y)*w*4);
+                    for(int x=0;x<w;++x){const auto px=srcRow[x]|0xFF000000u;dstRow[x]=px;if(((x|y)&7)==0){sum+=(.2126*((px>>16)&255)+.7152*((px>>8)&255)+.0722*(px&255))/255.;++count;}}}
+                gpu.ctx->Unmap(gpu.staging.Get(),0);unmap.ctx=nullptr;packet.luma=count?float(sum/count):.25f;
+                if(!alive())break;
+                if(!VerifyDxgiExclusion(worker->hwnd)){fail(L"Window exclusion lost before publication",E_ACCESSDENIED);break;}
+                const bool same=!requestChanged&&!changed&&EqualRect(&last.roi,&packet.roi)&&last.pixels==packet.pixels;
+                previous=req;if(same)continue;
+                last.clear();last.roi=packet.roi;last.pixels=packet.pixels;
+                if(worker->mailbox.publish(std::move(packet)))worker->captured.fetch_add(1,std::memory_order_relaxed); // Timer adopts latest; do not wake UI on every capture.
+            }
+        }else if(alive())fail(reason,hr);
+        }catch(...){fail(L"Desktop capture worker exception",E_FAIL);}
     }
-    bp.asyncTask.reset();
-
-    if(!allowAdoption||ui.workstationLocked||ui.hiddenByFullscreen||ui.screenshotHiding||taskReqId!=bp.activeAsyncReqId)return false;
-    if(!VerifyDxgiExclusion(ui.hwnd)){BackOffClearDxgi(ui,L"Window exclusion lost");return false;}
-    if(!res||!res->ok){RetryClearDxgi(ui,res?res->stage:L"Missing initialization result",res?res->error:E_FAIL);return false;}
-    auto rtNow = ui.runtimeState ? ui.runtimeState : GetCurrentRuntimeState();
-    if (!IsActiveRuntime(rtNow) || res->gen != rtNow->generation) {
-        return false;
-    }
-    if (res->boundMon != ui.hMon || res->stageW != ui.canvasPxW || res->stageH != ui.canvasPxH) {
-        return false;
-    }
-
-    bp.d3dDev = std::move(res->d3dDev);
-    bp.d3dCtx = std::move(res->d3dCtx);
-    bp.dupl = std::move(res->dupl);
-    bp.stagingTex[0] = std::move(res->stagingTex[0]);
-    bp.stagingTex[1] = std::move(res->stagingTex[1]);
-    bp.boundMon = res->boundMon;
-    bp.outRect = res->outRect;
-    bp.stageW = res->stageW;
-    bp.stageH = res->stageH;
-    bp.writeSlot = 0;
-    bp.pendingSlot = -1;
-    bp.pendingRect = RECT{};
-    bp.hasFrame = false;
-    bp.validCanvasPxRc = RECT{};
-    bp.dxgiConsecutiveFailures = 0;
-    bp.captureSkipFrames=1;
-    bp.activeAsyncReqId = 0;
-    ui.perfCounters.coldD3dCreateMs = res->d3dMs;
-    ui.perfCounters.coldDuplMs = res->duplMs;
-    return true;
+    if(SUCCEEDED(com))CoUninitialize();worker.reset();rt.reset();if(module)FreeLibraryAndExitThread(module,0);return 0;
 }
 
-static bool EnsureDxgiDuplication(JunkiNotchUiController& ui, bool& outAsyncPending) {
-    outAsyncPending = false;
-    BackdropProvider& bp = ui.backdrop;
-    if (ui.workstationLocked) return false;
-    if (bp.dupl && bp.d3dDev && bp.boundMon == ui.hMon &&
-        bp.stageW == ui.canvasPxW && bp.stageH == ui.canvasPxH) {
-        return true;
-    }
-    if (TryAdoptAsyncDxgiResult(ui, true)) return true;
-    if(ui.clearDxgiRetryAt&&GetTickCount64()<ui.clearDxgiRetryAt)return false;
-    if (bp.asyncTask && !bp.asyncTask->finished.load(std::memory_order_acquire)) {
-        outAsyncPending = true;
-        return false;
-    }
-
-    ULONGLONG now = GetTickCount64();
-    if (!bp.dupl && bp.lastRetryMs != 0 && (now - bp.lastRetryMs < 500)) {
-        outAsyncPending = true;
-        return false;
-    }
-    bp.lastRetryMs = now;
-    ReleaseDxgiCapture(bp);
-
-    auto task = std::make_shared<AsyncDxgiTaskCtx>();
-    task->rt = ui.runtimeState ? ui.runtimeState : GetCurrentRuntimeState();
-    if (!IsActiveRuntime(task->rt)) return false;
-    task->targetMon = ui.hMon;
-    task->wantW = ui.canvasPxW;
-    task->wantH = ui.canvasPxH;
-    task->gen = task->rt->generation;
-    task->requestId = bp.nextAsyncReqSeq++;
-    bp.activeAsyncReqId = task->requestId;
-    auto* holder = new std::shared_ptr<AsyncDxgiTaskCtx>(task);
-    HANDLE hThread = SpawnSafeWorkerThread(DxgiInitThreadProc, holder, task->rt);
-    if (hThread) {
-        CloseHandle(hThread);
-        bp.asyncTask = std::move(task);
-        outAsyncPending = true;
-    } else {
-        bp.activeAsyncReqId = 0;
-        delete holder;
-    }
-    return false;
-}
-
-static bool DoesRectOverlap(const RECT& a, const RECT& b) {
-    return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
-}
-
-static bool CheckDxgiJunkiNotchIntersection(BackdropProvider& bp, const DXGI_OUTDUPL_FRAME_INFO& fi, const RECT& monPatchRc) {
-    if (!bp.hasFrame) return true;
-    if (fi.LastPresentTime.QuadPart == 0 && fi.TotalMetadataBufferSize == 0) return false;
-    if (fi.TotalMetadataBufferSize == 0) return true;
-
-    bp.metaBuf.resize(fi.TotalMetadataBufferSize);
-
-    UINT moveBytes = 0;
-    if (SUCCEEDED(bp.dupl->GetFrameMoveRects(
-            static_cast<UINT>(bp.metaBuf.size()),
-            reinterpret_cast<DXGI_OUTDUPL_MOVE_RECT*>(bp.metaBuf.data()),
-            &moveBytes))) {
-        UINT count = moveBytes / sizeof(DXGI_OUTDUPL_MOVE_RECT);
-        const auto* moves = reinterpret_cast<const DXGI_OUTDUPL_MOVE_RECT*>(bp.metaBuf.data());
-        for (UINT i = 0; i < count; ++i) {
-            if (DoesRectOverlap(moves[i].DestinationRect, monPatchRc)) return true;
-        }
-    }
-
-    UINT dirtyBytes = 0;
-    if (SUCCEEDED(bp.dupl->GetFrameDirtyRects(
-            static_cast<UINT>(bp.metaBuf.size()),
-            reinterpret_cast<RECT*>(bp.metaBuf.data()),
-            &dirtyBytes))) {
-        UINT count = dirtyBytes / sizeof(RECT);
-        const auto* rects = reinterpret_cast<const RECT*>(bp.metaBuf.data());
-        for (UINT i = 0; i < count; ++i) {
-            if (DoesRectOverlap(rects[i], monPatchRc)) return true;
-        }
-        return false;
-    }
-    return true;
-}
-
-static void ReadStagingSlotToSnap(
-    JunkiNotchUiController& ui, BackdropProvider& bp, int slot, const MaterialGeometry& g) {
-
-    if (slot < 0 || slot > 1 || !bp.stagingTex[slot] || !bp.d3dCtx || !ui.rt) return;
-
-    LARGE_INTEGER t0{}, t1{};
-    QueryPerformanceCounter(&t0);
-
-    D3D11_MAPPED_SUBRESOURCE mapped{};
-    // Always non-blocking on UI thread: if GPU hasn't retired copy yet, keep pendingSlot so caller will NOT overwrite it!
-    HRESULT mapHr = bp.d3dCtx->Map(bp.stagingTex[slot].Get(), 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &mapped);
-    if (mapHr == DXGI_ERROR_WAS_STILL_DRAWING) {
-        return;
-    }
-    if (FAILED(mapHr) || !mapped.pData) {
-        bp.pendingSlot = -1;
-        return;
-    }
-
-    bp.pendingSlot = -1;
-    bool sizeChanged = (bp.snapW != bp.stageW || bp.snapH != bp.stageH ||
-                        bp.snapPixels.size() != static_cast<size_t>(bp.stageW) * bp.stageH * 4 ||
-                        bp.rawSnapPixels.size() != static_cast<size_t>(bp.stageW) * bp.stageH * 4);
-    if (sizeChanged) {
-        bp.snapW = bp.stageW;
-        bp.snapH = bp.stageH;
-        bp.snapPixels.assign(static_cast<size_t>(bp.stageW) * bp.stageH * 4, 0);
-        bp.rawSnapPixels.assign(static_cast<size_t>(bp.stageW) * bp.stageH * 4, 0);
-    }
-
-    int rx0 = ClampVal(static_cast<int>(bp.pendingRect.left), 0, bp.stageW - 1);
-    int ry0 = ClampVal(static_cast<int>(bp.pendingRect.top), 0, bp.stageH - 1);
-    int rx1 = ClampVal(static_cast<int>(bp.pendingRect.right), rx0 + 1, bp.stageW);
-    int ry1 = ClampVal(static_cast<int>(bp.pendingRect.bottom), ry0 + 1, bp.stageH);
-    RECT newRect{rx0, ry0, rx1, ry1};
-    bool rectChanged = !EqualRect(&newRect, &bp.validCanvasPxRc);
-    bool pixelsChanged = sizeChanged || rectChanged || !bp.hasFrame || !bp.snapBmp;
-
-    // Sample ambient luminance strictly inside the active JunkiNotch pixel silhouette bounds
-    int sx0 = ClampVal(static_cast<int>(std::floor((g.left - g.earR) * g.dpiScale)), rx0, rx1 - 1);
-    int sx1 = ClampVal(static_cast<int>(std::ceil((g.right + g.earR) * g.dpiScale)), sx0 + 1, rx1);
-    int sy0 = ClampVal(static_cast<int>(std::floor(g.topY * g.dpiScale)), ry0, ry1 - 1);
-    int sy1 = ClampVal(static_cast<int>(std::ceil(g.bottom * g.dpiScale)), sy0 + 1, ry1);
-
-    const size_t rowSpanBytes = static_cast<size_t>(rx1 - rx0) * 4;
-    for (int y = ry0; y < ry1; ++y) {
-        const uint8_t* srcRowBytes = static_cast<const uint8_t*>(mapped.pData) +
-                                     static_cast<size_t>(y) * mapped.RowPitch +
-                                     static_cast<size_t>(rx0) * 4;
-        uint8_t* rawDstBytes = bp.rawSnapPixels.data() + (static_cast<size_t>(y) * bp.stageW + rx0) * 4;
-        if (!sizeChanged && !rectChanged && memcmp(srcRowBytes, rawDstBytes, rowSpanBytes) == 0) {
-            continue;
-        }
-        memcpy(rawDstBytes, srcRowBytes, rowSpanBytes);
-        pixelsChanged = true;
-
-        const uint32_t* sRow = reinterpret_cast<const uint32_t*>(srcRowBytes);
-        uint32_t* dRow = reinterpret_cast<uint32_t*>(
-            bp.snapPixels.data() + (static_cast<size_t>(y) * bp.stageW + rx0) * 4);
-        int rowWidth = rx1 - rx0;
-        for (int i = 0; i < rowWidth; ++i) {
-            dRow[i] = sRow[i] | 0xFF000000u;
-        }
-    }
-    bp.d3dCtx->Unmap(bp.stagingTex[slot].Get(), 0);
-
-    if (!pixelsChanged) {
-        bp.dxgiConsecutiveFailures = 0;
-        QueryPerformanceCounter(&t1);
-        if (ui.qpcFreq.QuadPart > 0) {
-            ui.perfCounters.readbackUsSum += static_cast<double>(t1.QuadPart - t0.QuadPart) * 1e6 / ui.qpcFreq.QuadPart;
-        }
-        return;
-    }
-
-    double lumSum = 0.0;
-    int lumCount = 0;
-    for (int y = sy0; y < sy1; y += 8) {
-        const uint32_t* dRow = reinterpret_cast<const uint32_t*>(
-            bp.snapPixels.data() + static_cast<size_t>(y) * bp.stageW * 4);
-        for (int x = sx0; x < sx1; x += 8) {
-            uint32_t px = dRow[x];
-            float b = (px & 0xFF) / 255.0f;
-            float gCol = ((px >> 8) & 0xFF) / 255.0f;
-            float r = ((px >> 16) & 0xFF) / 255.0f;
-            lumSum += 0.2126 * r + 0.7152 * gCol + 0.0722 * b;
-            lumCount++;
-        }
-    }
-
-    if (lumCount > 0) {
-        float instLum = static_cast<float>(lumSum / lumCount);
-        bp.bgLuminance = bp.hasFrame ? (bp.bgLuminance * 0.70f + instLum * 0.30f) : instLum;
-    }
-
-    if (!bp.snapBmp || bp.snapBmp->GetPixelSize().width != static_cast<UINT32>(bp.stageW) ||
-        bp.snapBmp->GetPixelSize().height != static_cast<UINT32>(bp.stageH)) {
-        bp.snapBmp.Reset();
-        D2D1_BITMAP_PROPERTIES bprop = D2D1::BitmapProperties(
-            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
-        ui.rt->CreateBitmap(D2D1::SizeU(bp.stageW, bp.stageH), bp.snapPixels.data(), bp.stageW * 4, bprop, bp.snapBmp.Put());
-        bp.validCanvasPxRc = RECT{rx0, ry0, rx1, ry1};
-    } else {
-        D2D1_RECT_U ur{static_cast<UINT32>(rx0), static_cast<UINT32>(ry0), static_cast<UINT32>(rx1), static_cast<UINT32>(ry1)};
-        const uint8_t* ptr = bp.snapPixels.data() + (static_cast<size_t>(ry0) * bp.stageW + rx0) * 4;
-        bp.snapBmp->CopyFromMemory(&ur, ptr, bp.stageW * 4);
-        bp.validCanvasPxRc = RECT{rx0, ry0, rx1, ry1};
-    }
-
-    bp.hasFrame = static_cast<bool>(bp.snapBmp);
-    if (bp.hasFrame) {
-        bp.snapGen = g_backdropSnapGen.fetch_add(1, std::memory_order_acq_rel);
-        bp.dxgiConsecutiveFailures = 0;ui.clearDxgiRestarts=0;ui.clearDxgiFailure=nullptr;ui.clearDxgiError=S_OK;
-        bp.activeUntilMs = GetTickCount64() + 450;
-        ui.perfCounters.dxgiPixelChanges++;
-        ui.renderDirty = true;
-    }
-    QueryPerformanceCounter(&t1);
-    if (ui.qpcFreq.QuadPart > 0) {
-        ui.perfCounters.readbackUsSum += static_cast<double>(t1.QuadPart - t0.QuadPart) * 1e6 / ui.qpcFreq.QuadPart;
-    }
-}
-
-// Updates DXGI backdrop asynchronously via bounded-region double-buffered staging textures
 static RECT RequiredClearDxgiRegion(const JunkiNotchUiController& ui,const MaterialGeometry& g,bool includeTarget=true){
     const float width=includeTarget?std::max(ui.spW.t,g.w):g.w;
     const float height=includeTarget?std::max(ui.spH.t,g.h):g.h;
@@ -17695,162 +17415,79 @@ static bool ClearDxgiRegionContains(const RECT& v,const RECT& n){
     return n.right>n.left&&n.bottom>n.top&&n.left>=v.left&&n.top>=v.top&&n.right<=v.right&&n.bottom<=v.bottom;
 }
 static bool ClearDxgiFrameCovers(const JunkiNotchUiController& ui,const MaterialGeometry& g,bool includeTarget=false){
-    return ui.backdrop.hasFrame&&ui.backdrop.snapBmp&&
-        ClearDxgiRegionContains(ui.backdrop.validCanvasPxRc,RequiredClearDxgiRegion(ui,g,includeTarget));
+    const auto& bp=ui.backdrop;
+    return bp.worker&&bp.workerEpoch==bp.worker->mailbox.maskEpoch()&&bp.boundMon==ui.hMon&&
+        bp.workerSnapX==ui.lastWinX&&bp.workerSnapY==ui.lastWinY&&bp.stageW==ui.canvasPxW&&bp.stageH==ui.canvasPxH&&
+        bp.hasFrame&&bp.snapBmp&&ClearDxgiRegionContains(bp.validCanvasPxRc,RequiredClearDxgiRegion(ui,g,includeTarget));
 }
 static int ClearDxgiPollInterval(int profileInterval,bool active){
     // Quality and Balanced remain responsive; retain explicitly chosen low-power intervals.
     if(active)return profileInterval<=32?14:profileInterval<=45?24:profileInterval;
     return profileInterval<=70?30:profileInterval<=100?48:profileInterval;
 }
-static bool ClearDxgiRequiresFreshRoi(bool expanding,bool maskChanged,bool masked,const DXGI_OUTDUPL_FRAME_INFO& fi){
+[[maybe_unused]] static bool ClearDxgiRequiresFreshRoi(bool expanding,bool maskChanged,bool masked,const DXGI_OUTDUPL_FRAME_INFO& fi){
     // Never reuse pre-mask pixels; when Windows reports masked content, refresh on
     // each actual desktop presentation. Pointer-only frames carry no new pixels.
     return expanding||maskChanged||(masked&&(fi.LastPresentTime.QuadPart!=0||fi.TotalMetadataBufferSize!=0));
 }
-static bool UpdateDxgiBackdrop(
-    JunkiNotchUiController& ui, const MaterialGeometry& g, bool pollAllowed, bool& outGotUpdate) {
-
-    outGotUpdate = false;
-    BackdropProvider& bp = ui.backdrop;
-    if(ui.studioSample||ui.workstationLocked||ui.hiddenByFullscreen||ui.screenshotHiding||
-       ui.activeBackdropKind!=BackdropProviderKind::DesktopDuplication||!IsWindowVisible(ui.hwnd))return false;
+static bool NoteClearDxgiWorkerEpoch(JunkiNotchUiController& ui,uint64_t epoch,bool masked){
+    auto& bp=ui.backdrop;if(bp.workerEpoch==epoch)return false;
+    bp.workerEpoch=epoch;bp.maskStateKnown=false; // Rapid true/false round-trip still invalidates old pixels.
+    return NoteClearDxgiMaskState(ui,masked);
+}
+static bool RefreshClearDxgiWorkerEpoch(JunkiNotchUiController& ui){
+    auto worker=ui.backdrop.worker;if(!worker)return false;
+    const auto state=worker->mailbox.state();return NoteClearDxgiWorkerEpoch(ui,state.first,state.second);
+}
+static bool AdoptClearDxgiPacket(JunkiNotchUiController& ui){
+    auto& bp=ui.backdrop;auto worker=bp.worker;if(!worker)return false;
+    worker->notified.store(false,std::memory_order_release);
+    if(worker->failed.load(std::memory_order_acquire)){
+        const auto reason=worker->failure;const auto error=worker->error;
+        RetryClearDxgi(ui,reason,error);return true;
+    }
+    bool updated=RefreshClearDxgiWorkerEpoch(ui);
+    ClearDxgiPacket packet;if(!worker->mailbox.take(packet))return updated;
+    updated=RefreshClearDxgiWorkerEpoch(ui)||updated;
+    if(!ClearDxgiPacketMatches(packet,worker->generation,worker->mailbox.maskEpoch(),ui.lastWinX,ui.lastWinY,ui.canvasPxW,ui.canvasPxH)||
+       !VerifyDxgiExclusion(ui.hwnd))return updated;
+    const int w=ui.canvasPxW,h=ui.canvasPxH,pw=packet.roi.right-packet.roi.left;
+    if(!bp.snapBmp||bp.snapW!=w||bp.snapH!=h){
+        std::vector<uint32_t> blank(size_t(w)*h,0);D2D1_BITMAP_PROPERTIES props=D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED));
+        bp.snapBmp.Reset();if(!ui.rt||FAILED(ui.rt->CreateBitmap(D2D1::SizeU(w,h),blank.data(),w*4,props,bp.snapBmp.Put())))return updated;
+        bp.snapW=w;bp.snapH=h;
+    }
+    const D2D1_RECT_U rect{UINT(packet.roi.left),UINT(packet.roi.top),UINT(packet.roi.right),UINT(packet.roi.bottom)};
+    if(FAILED(bp.snapBmp->CopyFromMemory(&rect,packet.pixels.data(),pw*4)))return updated;
+    if(worker->mailbox.maskEpoch()!=packet.maskEpoch){RefreshClearDxgiWorkerEpoch(ui);return true;}
+    bp.bgLuminance=bp.hasFrame?.7f*bp.bgLuminance+.3f*packet.luma:packet.luma;
+    bp.hasFrame=true;bp.workerSnapX=packet.originX;bp.workerSnapY=packet.originY;bp.validCanvasPxRc=packet.roi;bp.snapGen=g_backdropSnapGen.fetch_add(1,std::memory_order_acq_rel);
+    bp.activeUntilMs=GetTickCount64()+450;bp.dxgiConsecutiveFailures=0;ui.clearDxgiRestarts=0;ui.clearDxgiFailure=nullptr;ui.clearDxgiError=S_OK;
+    ++bp.workerAdopted;++ui.perfCounters.dxgiPixelChanges;ui.renderDirty=true;return true;
+}
+static bool UpdateDxgiBackdrop(JunkiNotchUiController& ui,const MaterialGeometry& g,bool pollAllowed,bool& outGotUpdate){
+    outGotUpdate=false;auto& bp=ui.backdrop;
+    if(ui.studioSample||ui.workstationLocked||ui.hiddenByFullscreen||ui.screenshotHiding||ui.activeBackdropKind!=BackdropProviderKind::DesktopDuplication||!IsWindowVisible(ui.hwnd))return false;
     if(!ui.displayAffinityExcluded||!VerifyDxgiExclusion(ui.hwnd)){BackOffClearDxgi(ui,L"Window exclusion lost before capture");return false;}
-
-    // Circuit breaker: back off cleanly and fall back to wallpaper if DXGI keeps failing
-    ULONGLONG now = GetTickCount64();
-    if(bp.dxgiConsecutiveFailures>=3){BackOffClearDxgi(ui);return false;}
-
-    bool asyncPending = false;
-    if (!EnsureDxgiDuplication(ui, asyncPending)) {
-        if (!asyncPending) bp.dxgiConsecutiveFailures++;
-        return bp.hasFrame && bp.snapBmp;
+    if(bp.worker&&(bp.boundMon!=ui.hMon||bp.stageW!=ui.canvasPxW||bp.stageH!=ui.canvasPxH)){PurgeClearDxgiBackdrop(ui);}
+    if(!bp.worker){
+        const auto now=GetTickCount64();if(bp.lastRetryMs&&now-bp.lastRetryMs<500)return false;
+        bp.lastRetryMs=now;bp.outRect=ui.monRect;bp.boundMon=ui.hMon;bp.stageW=ui.canvasPxW;bp.stageH=ui.canvasPxH;
+        auto worker=std::make_shared<ClearDxgiWorker>(ui.hwnd,ui.hMon,bp.workerNextGeneration++);worker->wake=CreateEventW(nullptr,FALSE,FALSE,nullptr);
+        if(!worker->wake){RetryClearDxgi(ui,L"Desktop worker wake event",HRESULT_FROM_WIN32(GetLastError()));return false;}
+        auto* holder=new std::shared_ptr<ClearDxgiWorker>(worker);worker->thread=SpawnSafeWorkerThread(ClearDxgiWorkerProc,holder,ui.runtimeState);
+        if(!worker->thread){delete holder;RetryClearDxgi(ui,L"Desktop worker start",HRESULT_FROM_WIN32(GetLastError()));return false;}
+        bp.worker=std::move(worker);
     }
-
-    if (bp.captureSkipFrames > 0) {
-        bp.captureSkipFrames--;
-        return bp.hasFrame && bp.snapBmp;
-    }
-
-    // 1. Drain any previously queued non-blocking GPU readback first
-    if (bp.pendingSlot >= 0) {
-        uint64_t beforeGen = bp.snapGen;
-        ReadStagingSlotToSnap(ui, bp, bp.pendingSlot, g);
-        if (bp.snapGen != beforeGen) outGotUpdate = true;
-        // Strict ownership guard: never overwrite or start a new copy while previous GPU readback is still in flight
-        if (bp.pendingSlot >= 0) {
-            return bp.hasFrame && bp.snapBmp;
-        }
-    }
-
-    // Read back only the island and its optical margin from the selected monitor.
-    const RECT need=RequiredClearDxgiRegion(ui,g);
-    if(IsRectEmpty(&need))return false;
-    const int needL=need.left,needT=need.top,needR=need.right,needB=need.bottom;
-    const bool needRegionExpand=!ClearDxgiFrameCovers(ui,g,true);
-
-    if (!pollAllowed && !needRegionExpand && bp.hasFrame && bp.snapBmp) {
-        return true;
-    }
-
-    const bool active=now<bp.activeUntilMs;
-    const ULONGLONG minInt=needRegionExpand?14:static_cast<ULONGLONG>(
-        ClearDxgiPollInterval(active?bp.dxgiActiveMinMs:bp.dxgiIdleMinMs,active));
-    if (bp.lastGrabMs && now-bp.lastGrabMs<minInt) {
-        return true;
-    }
-    bp.lastGrabMs = now;
-
-    LARGE_INTEGER cap0{}, cap1{};
-    QueryPerformanceCounter(&cap0);
-    ui.perfCounters.dxgiPolls++;
-
-    DXGI_OUTDUPL_FRAME_INFO fi{};
-    ComPtr<IDXGIResource> res;
-    if(!VerifyDxgiExclusion(ui.hwnd)){BackOffClearDxgi(ui,L"Window exclusion lost before frame");return false;}
-    HRESULT hr = bp.dupl->AcquireNextFrame(0, &fi, res.Put());
-    if (hr == DXGI_ERROR_WAIT_TIMEOUT) {
-        QueryPerformanceCounter(&cap1);
-        if (ui.qpcFreq.QuadPart > 0) {
-            ui.perfCounters.captureUsSum += static_cast<double>(cap1.QuadPart - cap0.QuadPart) * 1e6 / ui.qpcFreq.QuadPart;
-        }
-        return bp.hasFrame && bp.snapBmp;
-    }
-    if (hr == DXGI_ERROR_ACCESS_LOST || hr == DXGI_ERROR_INVALID_CALL) {
-        RetryClearDxgi(ui,L"Desktop duplication reset",hr);return false;
-    }
-    if(FAILED(hr)||!res){
-        if(SUCCEEDED(hr))bp.dupl->ReleaseFrame();
-        if(++bp.dxgiConsecutiveFailures>=3)BackOffClearDxgi(ui,L"Acquire desktop frame",hr);
-        return false;
-    }
-    // Windows already masks protected regions in this returned texture. Consume ONLY
-    // its sanitized ROI; never seek another API or restore obscured pixels.
-    const bool masked=fi.ProtectedContentMaskedOut!=FALSE;
-    const bool maskChanged=NoteClearDxgiMaskState(ui,masked);
-    const bool forceRegion=ClearDxgiRequiresFreshRoi(needRegionExpand,maskChanged,masked,fi);
-
-    // Fast skip when desktop compositor accumulated 0 frames and no region expand is required
-    if (!forceRegion && bp.hasFrame && fi.AccumulatedFrames == 0 && fi.LastPresentTime.QuadPart == 0) {
-        bp.dupl->ReleaseFrame();
-        QueryPerformanceCounter(&cap1);
-        if (ui.qpcFreq.QuadPart > 0) {
-            ui.perfCounters.captureUsSum += static_cast<double>(cap1.QuadPart - cap0.QuadPart) * 1e6 / ui.qpcFreq.QuadPart;
-        }
-        return true;
-    }
-
-    int relX = ui.lastWinX - bp.outRect.left;
-    int relY = ui.lastWinY - bp.outRect.top;
-    int outW = bp.outRect.right - bp.outRect.left;
-    int outH = bp.outRect.bottom - bp.outRect.top;
-
-    RECT monJunkiNotchRc{
-        ClampVal(relX + needL, 0, outW),
-        ClampVal(relY + needT, 0, outH),
-        ClampVal(relX + needR, 0, outW),
-        ClampVal(relY + needB, 0, outH)
-    };
-
-    if (forceRegion || CheckDxgiJunkiNotchIntersection(bp, fi, monJunkiNotchRc)) {
-        ComPtr<ID3D11Texture2D> desktopTex;
-        if (SUCCEEDED(res->QueryInterface(__uuidof(ID3D11Texture2D), reinterpret_cast<void**>(desktopTex.Put()))) && desktopTex) {
-            int srcL = ClampVal(relX + needL, 0, std::max(0, outW - 1));
-            int srcT = ClampVal(relY + needT, 0, std::max(0, outH - 1));
-            int srcR = ClampVal(relX + needR, srcL + 1, outW);
-            int srcB = ClampVal(relY + needB, srcT + 1, outH);
-            int copyL = std::max(0, srcL - relX);
-            int copyT = std::max(0, srcT - relY);
-            int copyR = copyL + (srcR - srcL);
-            int copyB = copyT + (srcB - srcT);
-
-            if (copyR > copyL && copyB > copyT && copyR <= ui.canvasPxW && copyB <= ui.canvasPxH) {
-                D3D11_BOX box{
-                    static_cast<UINT>(srcL), static_cast<UINT>(srcT), 0,
-                    static_cast<UINT>(srcR), static_cast<UINT>(srcB), 1
-                };
-                int slot = bp.writeSlot;
-                bp.d3dCtx->CopySubresourceRegion(
-                    bp.stagingTex[slot].Get(), 0,
-                    static_cast<UINT>(copyL), static_cast<UINT>(copyT), 0,
-                    desktopTex.Get(), 0, &box);
-                bp.writeSlot = 1 - slot;
-                bp.pendingSlot = slot;
-                bp.pendingRect = RECT{copyL, copyT, copyR, copyB};
-
-                uint64_t beforeGen = bp.snapGen;
-                ReadStagingSlotToSnap(ui, bp, slot, g);
-                if (bp.snapGen != beforeGen) outGotUpdate = true;
-            }
-        }
-    }
-
-    bp.dupl->ReleaseFrame();
-    QueryPerformanceCounter(&cap1);
-    if (ui.qpcFreq.QuadPart > 0) {
-        ui.perfCounters.captureUsSum += static_cast<double>(cap1.QuadPart - cap0.QuadPart) * 1e6 / ui.qpcFreq.QuadPart;
-    }
-    return bp.hasFrame && bp.snapBmp;
+    if(ui.rt)outGotUpdate=AdoptClearDxgiPacket(ui);
+    auto worker=bp.worker;if(!worker)return false;
+    // Request latest target ROI but retain prior actual coverage until a fresh packet arrives.
+    const RECT need=RequiredClearDxgiRegion(ui,g,true);
+    ClearDxgiRequest req{need,ui.lastWinX,ui.lastWinY,ui.canvasPxW,ui.canvasPxH,
+        ClearDxgiPollInterval(GetTickCount64()<bp.activeUntilMs?bp.dxgiActiveMinMs:bp.dxgiIdleMinMs,GetTickCount64()<bp.activeUntilMs),!IsRectEmpty(&need)};
+    bool changed=false;{std::lock_guard<std::mutex> guard(worker->mtx);changed=!SameClearDxgiRequest(req,worker->request)||req.interval!=worker->request.interval;worker->request=req;}
+    if(changed)SetEvent(worker->wake);
+    (void)pollAllowed;return bp.hasFrame&&bp.snapBmp;
 }
 
 // ----------------------------------------------------------------------------
@@ -30457,6 +30094,7 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
             ui.perfCounters.backdropSource = L"Wallpaper";
         }
     } else if (!ui.studioSample && capDec.allowDxgiCapture && ui.displayAffinityExcluded) {
+        RefreshClearDxgiWorkerEpoch(ui);
         bool dummyUpd = false;
         if (allowDxgiPoll) {
             dxgiReady = UpdateDxgiBackdrop(ui, geom, true, dummyUpd);
@@ -30476,7 +30114,7 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
         }else if (dxgiReady && ClearDxgiFrameCovers(ui,geom)) {
             liveSourceBmp = ui.backdrop.snapBmp.Get();
             liveSourceGen = ui.backdrop.snapGen;
-            ui.perfCounters.backdropSource = L"DXGI";
+            ui.perfCounters.backdropSource = L"DXGI worker";
             mp = ResolveMaterialParameters(
                 activeTheme, cfg, effectiveTrans, ui.systemLightTheme, ui.backdrop.bgLuminance, geom.h, &ui);
         }
@@ -33644,6 +33282,8 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
     ui.pageTiming.Mark(7);
     QueryPerformanceCounter(&presStartQpc);
 
+    if(liveSourceBmp&&ui.activeBackdropKind==BackdropProviderKind::DesktopDuplication&&ui.backdrop.worker&&
+       (ui.backdrop.worker->mailbox.maskEpoch()!=ui.backdrop.workerEpoch||!VerifyDxgiExclusion(ui.hwnd))){ui.renderDirty=true;return;}
     // Stage 8: Present Premultiplied-Alpha Surface (verify UpdateLayeredWindow success)
     BOOL ulwOk = FALSE;
     if (ui.hwnd) {
@@ -35126,7 +34766,7 @@ struct View : SettingsUI::SettingsBase {
     else{
      S status=tr(L"Sheer tint and bright top/bottom highlights",L"Kính trong nhẹ, ánh viền trên và dưới");
      if(cfg.clearGlassRealOptics){
-      if(u.activeBackdropKind==BackdropProviderKind::DesktopDuplication&&u.backdrop.hasFrame)status=u.backdrop.lastProtectedMaskedOut?tr(L"Real refraction active · Windows masks protected content",L"Khúc xạ thật · Windows che nội dung bảo vệ"):tr(L"Real refraction active",L"Khúc xạ thật đang hoạt động");
+      if(u.activeBackdropKind==BackdropProviderKind::DesktopDuplication&&u.backdrop.hasFrame)status=u.backdrop.lastProtectedMaskedOut?tr(L"Real refraction active · worker · Windows masks protected content",L"Khúc xạ thật · worker · Windows che nội dung bảo vệ"):tr(L"Real refraction active · worker",L"Khúc xạ thật đang hoạt động · worker");
       else if(u.clearDxgiFailure){
        wchar_t code[16]{};swprintf_s(code,L"0x%08X",static_cast<unsigned>(u.clearDxgiError));
        status=S(u.clearDxgiFailure)+L" · "+code;
@@ -40414,11 +40054,8 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
             return TRUE;
 
         case WM_APP_DXGI_READY: {
-            ModSettings cfg = GetSettingsCopy();
-            CapturePolicyDecision dec = ResolveCurrentCapturePolicyDecision(*ui, cfg);
-            if (TryAdoptAsyncDxgiResult(*ui, dec.allowDxgiCapture) || (dec.allowDxgiCapture&&ui->clearDxgiRetryAt>GetTickCount64())) {
-                ui->renderDirty = true;
-                StepAllAnimations(*ui, true);
+            if(ui->activeBackdropKind==BackdropProviderKind::DesktopDuplication&&ui->backdrop.worker&&!ui->hiddenByFullscreen&&!ui->screenshotHiding&&!ui->workstationLocked){
+                ui->renderDirty=true;StepAllAnimations(*ui,true);
             }
             return 0;
         }

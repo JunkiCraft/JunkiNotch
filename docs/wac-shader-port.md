@@ -153,3 +153,13 @@ The outgoing clock and resting eyes use the cached compact height instead of the
 Custom sizes, enlarged text, compact lyrics, secondary activities, other widgets, Pomodoro, reduced motion, high contrast, and legacy material paths retain their prior layout.
 
 The combined suite passed 681 checks, including 62 focused checks for measured DirectWrite clock runs, centered spacing, rest-height continuity, and eligibility. Run `tests/Test-LyricsProviders.ps1 -CompactLayout`.
+
+## Pro.239: fixed expanded media dock lane
+
+Live Pro.238 telemetry reproduced the reported zoom during pointer movement within the expanded Classic shape. The input width stayed at 416 px while height repeatedly moved between 172 and 203 px. The dock hover band had a stable anchor, but its reveal still added up to 30 DIP to the shell target.
+
+Stock-size exact Clear Classic and Floating now reserve a fixed 30 DIP navigation lane when expanded Media navigation is enabled and unlocked. Dock reveal animates only its local dots, pill, icons, and hit regions. The pager center remains 15 DIP above the outer bottom and the hover band uses the same reserved height as geometry. The target does not depend on hover progress. The lane is hidden while entering or exiting until 26 DIP of clearance is available. The music transport keeps its existing viewport; inactive media and other pager content exclude the visible reserved lane.
+
+Lyrics navigation lock, disabled page icons/dock, custom compact dimensions, enlarged text, short monitors, reduced motion, high contrast, and legacy materials retain their previous geometry. Source shaders, capture policy, and GPU presentation are unchanged. This addresses the observed shell resize, not unrelated Windows mask transitions.
+
+The combined suite passed 779 checks, including 98 targeted checks. Actual geometry targets remain 202 DIP at all sampled reveal values for both shapes, active/inactive media, and ordinary pager contents; 61 reveal/reversal poses and 120 stationary cursor samples per scenario verify that the dock no longer retargets the shell. Run `tests/Test-LyricsProviders.ps1 -StableDock`.

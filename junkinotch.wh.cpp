@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.238
+// @version         3.9.0-rc.3-pro.239
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -17034,6 +17034,30 @@ static bool IsAskPanel(const JunkiNotchUiController& ui) {
 }
 
 // Dock slots and page IDs are distinct from commands (gear, arrows, assistant).
+// Wac's expanded shell is invariant under ordinary pointer hover. Keep a
+// reserved pager lane for the stock exact Clear layouts; only the dock's own
+// pill, dots and hit targets animate inside it.
+static bool WacStableMediaDockStyle(const JunkiNotchUiController& ui,const ModSettings& cfg){
+    const float monH=(ui.monRect.bottom>ui.monRect.top&&ui.dpiScale>.1f)?
+        (ui.monRect.bottom-ui.monRect.top)/ui.dpiScale:720.f;
+    return WacCompactPolishEligible(ui,cfg)&&cfg.compactWidth==204&&cfg.compactHeight==34&&
+        ui.textScaleFactor<=1.01f&&!IsReducedMotionActive(cfg)&&monH>=400.f&&
+        cfg.dockEnabled&&cfg.appearancePageIcons&&ui.expandedActivity==ActivityId::Media&&
+        !ui.mediaShowLyrics&&!ui.LyricsNavigationLocked();
+}
+static bool UsesStableWacMediaDock(const JunkiNotchUiController& ui,const ModSettings& cfg){
+    return ui.mode==JunkiNotchVisualMode::Expanded&&WacStableMediaDockStyle(ui,cfg);
+}
+static float MediaDockHeightReserve(const JunkiNotchUiController& ui,const ModSettings& cfg){
+    if(!cfg.dockEnabled||ui.expandedActivity!=ActivityId::Media||ui.mediaShowLyrics||ui.LyricsNavigationLocked())return 0.f;
+    return UsesStableWacMediaDock(ui,cfg)?30.f:30.f*ui.DockReveal(ui.panelMenuProgress);
+}
+static float MediaDockCenterY(float bottom,float reveal,bool stable){
+    return stable?bottom-15.f:bottom-7.f-15.f*reveal;
+}
+static float MediaDockVisibleReserve(float visibleHeight,float targetHeight,bool stable){
+    return stable?ClampVal(visibleHeight-(targetHeight-30.f),0.f,30.f):0.f;
+}
 static void ComputeAdaptiveActivitySize(
     const JunkiNotchUiController& ui, const ModSettings& cfg, const MediaState& media,
     float& outW, float& outH, std::optional<bool> inlinePaneOverride=std::nullopt) {
@@ -17399,9 +17423,7 @@ static void ComputeAdaptiveActivitySize(
     }
     outW = ClampVal(outW, desc.minW, std::max(desc.minW, monW - 32.0f));
     if(cfg.dockEnabled&&ui.expandedActivity!=ActivityId::Media&&!isAsk&&!IsTranslation(ui))outH+=36.f;
-    if(cfg.dockEnabled&&ui.expandedActivity==ActivityId::Media&&!ui.mediaShowLyrics&&
-       !ui.LyricsNavigationLocked())
-        outH+=30.f*ui.DockReveal(ui.panelMenuProgress);
+    outH+=MediaDockHeightReserve(ui,cfg);
     const float hCap = cfg.dockEnabled ? 352.0f : 310.0f;
     const float minH = isAsk ? 54.f : desc.minH;
     outH = ClampVal(outH, minH, std::max(minH, std::min(hCap, monH * 0.62f)));
@@ -29833,8 +29855,15 @@ static void DrawPanelPages(UiDrawCtx& c,float cx,float top,float bottom,float wi
     if(!dropping&&(u.LyricsNavigationLocked()||
        (u.mode==JunkiNotchVisualMode::Compact&&u.expandedActivity==ActivityId::Media&&
         !u.panelPage&&(u.mediaInlineLyrics||u.mediaShowLyrics||u.mediaPaneReveal.x>.05f))))return;
+    const bool stableDock=!dropping&&WacStableMediaDockStyle(u,c.cfg)&&
+        (u.mode==JunkiNotchVisualMode::Expanded||u.mode==JunkiNotchVisualMode::Compact);
+    // Keep the same centre during the outgoing compact transition; the
+    // shrinking body removes the lane before it can overlap content.
+    const float dockTarget=u.mode==JunkiNotchVisualMode::Expanded?u.spH.t:
+        ((u.panelPage==4&&u.taskAgenda)?(u.taskMonthView?204.f:176.f):172.f)+30.f;
+    if(stableDock&&MediaDockVisibleReserve(bottom-top,dockTarget,true)<26.f)return;
     const float t=dropping?0.f:u.DockReveal(u.panelMenuProgress);
-    const float y=bottom-7.f-15.f*t;
+    const float y=MediaDockCenterY(bottom,t,stableDock);
     // At 100% scale the reference pill spans 268 x 22, with 28-DIP tab centers.
     static constexpr float centers[]={-116,-88,-60,-32,-4,24,52,80,116};
     const auto pages=VisiblePages(u,c.cfg);
@@ -32845,7 +32874,8 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
             // Dock reveal adds 30 DIP below the transport, including in Reduced Motion.
             const bool playerLayout=!ui.panelPage&&ui.expandedActivity==ActivityId::Media&&
                 media.active&&!ui.mediaShowLyrics;
-            const float contentBottom=playerLayout?topY+musicH:bottom;
+            const float stableDockReserve=MediaDockVisibleReserve(h,ui.spH.t,UsesStableWacMediaDock(ui,cfg));
+            const float contentBottom=playerLayout?topY+musicH:bottom-stableDockReserve;
             D2D1_RECT_F contentRc{left + padX, topY + 10.0f, right - padX, contentBottom - 12.0f};
             UiDrawCtx ctx{ui, cfg, mc, fgPal, ui.rt.Get()};
 
@@ -40846,8 +40876,9 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
             if(GetCapture()!=hwnd && !PtInInteractiveShapeDip(*ui,dipX,dipY))return 0;
             const float localY=dipY-ui->lastGeom.topY;
             const ModSettings liveCfg=GetSettingsCopy();
-            const float baseH=ui->spH.t-(liveCfg.dockEnabled?30.f*ui->DockReveal(ui->panelMenuProgress):0.f);
-            const bool nearBottom=liveCfg.appearancePageIcons&&ui->mode==JunkiNotchVisualMode::Expanded&&ui->expandedActivity==ActivityId::Media&&
+            const ModSettings dockCfg=ResolveEffectiveSettings(*ui,liveCfg);
+            const float baseH=ui->spH.t-MediaDockHeightReserve(*ui,dockCfg);
+            const bool nearBottom=dockCfg.appearancePageIcons&&ui->mode==JunkiNotchVisualMode::Expanded&&ui->expandedActivity==ActivityId::Media&&
                 !ui->LyricsNavigationLocked()&&InStableMediaDockHoverBand(dipX-ui->lastGeom.cx,localY,baseH,ui->lastGeom.h,ui->panelHover);
             const bool dockHoverChanged=nearBottom!=ui->panelHover;
             if(dockHoverChanged){ui->panelHover=nearBottom;ui->renderDirty=true;}

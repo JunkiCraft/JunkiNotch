@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.218
+// @version         3.9.0-rc.3-pro.219
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -44,6 +44,8 @@ Select the lyrics icon to open the lyrics panel. Open **Music and lyrics > Lyric
 Windows app notifications require the separate JunkiNotch Notifications Bridge. Local reminders do not. Settings allow you to hide notification previews and configure local history.
 
 Online lyrics lookup sends track metadata to enabled providers. It is off by default on a new configuration. Weather uses Open-Meteo and location search. Ask JunkiNotch sends your prompts to Google Gemini when enabled. Gemini credentials and the optional private Google Calendar iCal address are stored in Windows Credential Manager. Calendar access is read-only.
+
+**Clear Liquid Glass / Real refraction:** optional, off by default. The selected monitor frame is acquired transiently; the Island region is processed locally in memory and not saved or uploaded. The Island is excluded from screen capture while active. If exclusion or capture fails, the mod uses ordinary glass instead. Real refraction stops when locked or hidden by fullscreen/screenshot workflows. Other themes retain the original capture policy.
 
 Find the project and Bridge source in the [JunkiNotch repository](https://github.com/JunkiCraft/JunkiNotch). External providers have their own terms; Megalobiz is personal, non-commercial use only. Weather data is from Open-Meteo (CC BY 4.0) and GeoNames.
 */
@@ -801,6 +803,7 @@ struct ModSettings {
     // materials
     JunkiNotchTheme theme = JunkiNotchTheme::LiquidGlass;
     AlternateMaterialPreset alternatePreset = AlternateMaterialPreset::Original;
+    bool clearGlassRealOptics=false; // Explicit opt-in; all existing materials remain capturable.
     int clearGlassTint=15,clearGlassSpecular=70,clearGlassRefraction=80,clearGlassMagnify=112;
     int appearanceTint = -1;
     bool appearanceGlass = true, appearancePageIcons = true, appearanceMotionBlur = true;
@@ -3533,6 +3536,7 @@ StudioData::begin();
 
         s.blurStrength = ClampVal(ReadIntMig(hKey, L"materials.blurStrength", L"blurStrength", 100), 40, 200);
         s.alternatePreset = ParseAlternateMaterialPreset(ReadStrMig(hKey,L"materials.alternatePreset",nullptr,L"original"));
+        s.clearGlassRealOptics=ReadBoolMig(hKey,L"materials.clearGlassRealOptics",nullptr,false);
         s.clearGlassTint=ClampVal(ReadIntMig(hKey,L"materials.clearGlassTint",nullptr,15),0,80);
         s.clearGlassSpecular=ClampVal(ReadIntMig(hKey,L"materials.clearGlassSpecular",nullptr,70),0,100);
         s.clearGlassRefraction=ClampVal(ReadIntMig(hKey,L"materials.clearGlassRefraction",nullptr,80),0,100);
@@ -5542,7 +5546,7 @@ static HttpFetchResult HttpGetHttpsUtf8Ex(
 
     HttpFetchResult res = HttpFetchResult::NetworkUnavailable;
     if (pOpen && pConn && pReq && pSend && pRecv && pQryHdr && pRead && pClose) {
-        const wchar_t* agent=options.userAgent?options.userAgent:L"JunkiNotch/3.9.0-rc.3-pro.218 (Windhawk)";
+        const wchar_t* agent=options.userAgent?options.userAgent:L"JunkiNotch/3.9.0-rc.3-pro.219 (Windhawk)";
         HINTERNET_WH hSess = pOpen(agent, 4, nullptr, nullptr, 0);
         if (!hSess) hSess = pOpen(agent, 0, nullptr, nullptr, 0);
         if (hSess) {
@@ -9744,6 +9748,7 @@ struct AsyncDxgiTaskCtx {
     int wantH = 0;
     uint64_t gen = 0;
     uint64_t requestId = 0;
+    std::atomic<bool> cancelled{false};
     std::atomic<bool> finished{false};
     std::mutex mtx;
     std::unique_ptr<AsyncDxgiInitResult> result;
@@ -11173,6 +11178,10 @@ struct JunkiNotchUiController {
     uint64_t settingsVerCaptureApplied = 0;
     DWORD appliedDisplayAffinity = WDA_NONE;
     bool displayAffinityExcluded = false;
+    ULONGLONG clearDxgiRetryAt=0;
+    bool clearDxgiFramePresented=false;
+    bool clearDxgiReleaseAffinityPending=false;
+    bool clearDxgiRestoreVisible=false;
     bool surfaceDirty = true;
     bool renderDirty = true;
     bool systemPrefsDirty = true;
@@ -12034,6 +12043,7 @@ static std::vector<ActivityId> ResolveControlCenterFavorites(const ModSettings& 
 // ============================================================================
 
 static void ReleaseDxgiCapture(BackdropProvider& bp) {
+    if(bp.asyncTask)bp.asyncTask->cancelled.store(true,std::memory_order_release);
     bp.stagingTex[0].Reset();
     bp.stagingTex[1].Reset();
     bp.writeSlot = 0;
@@ -12048,6 +12058,8 @@ static void ReleaseDxgiCapture(BackdropProvider& bp) {
     bp.hasFrame = false;
     bp.validCanvasPxRc = RECT{};
     bp.captureSkipFrames = 0;
+    if(!bp.rawSnapPixels.empty())SecureZeroMemory(bp.rawSnapPixels.data(),bp.rawSnapPixels.size());
+    if(!bp.snapPixels.empty())SecureZeroMemory(bp.snapPixels.data(),bp.snapPixels.size());
     bp.rawSnapPixels.clear();
     bp.snapPixels.clear();
     bp.snapBmp.Reset();
@@ -12097,6 +12109,16 @@ static void ResetMaterialEffects(MaterialResourceCache& mc) {
     mc.effDisp.Reset();
     mc.effColor.Reset();
     mc.effectsReady = false;
+}
+
+// Real-optics pixels and derived render targets are transient; never retain them
+// across a capture-policy transition, monitor change, lock or screenshot.
+static void PurgeClearDxgiBackdrop(JunkiNotchUiController& ui){
+    ReleaseDxgiCapture(ui.backdrop);
+    InvalidateMaterialCaches(ui,true);
+    ResetMaterialEffects(ui.matCache);
+    ui.matCache.liquidBaseBrt.Reset();ui.matCache.liquidFinalBrt.Reset();
+    ui.morph.reset();ui.pageLayers.reset();ui.pageShadow.Reset();
 }
 
 static void DestroyHostCompositionUnderlay(JunkiNotchUiController& ui);
@@ -16583,6 +16605,7 @@ static void RepositionOverlayWindow(JunkiNotchUiController& ui, const ModSetting
     int x = monCx - ui.canvasPxW / 2;
     int y = ui.monRect.top;
     if (x != ui.lastWinX || y != ui.lastWinY) {
+        if(ui.activeBackdropKind==BackdropProviderKind::DesktopDuplication)PurgeClearDxgiBackdrop(ui);
         ui.lastWinX = x;
         ui.lastWinY = y;
         ui.matCache.wallpaperMetaDirty = true;
@@ -16647,8 +16670,8 @@ static CapturePolicyDecision ResolveCapturePolicyDecision(
     const JunkiNotchUiController& ui, const ModSettings& cfg, const MaterialParameters& mp, bool useDiag) {
 
     CapturePolicyDecision dec;
-    // Normal desktop capture behavior: WDA_NONE keeps the JunkiNotch capturable everywhere;
-    // never enable full-monitor DXGI desktop duplication while WDA_NONE is active.
+    // Only the explicitly enabled Clear preset may request temporary monitor frames.
+    // All original materials use the existing capturable native compositor policy.
     dec.desiredAffinity = WDA_NONE;
     dec.allowDxgiCapture = false;
 
@@ -16658,6 +16681,11 @@ static CapturePolicyDecision ResolveCapturePolicyDecision(
     }
 
     if (cfg.liveBackdrop && !ui.hiddenByFullscreen && !ui.screenshotHiding && !ui.workstationLocked) {
+        if(mp.clearGlass()&&cfg.clearGlassRealOptics&&(!ui.clearDxgiRetryAt||GetTickCount64()>=ui.clearDxgiRetryAt)){
+            dec.provider=BackdropProviderKind::DesktopDuplication;
+            dec.allowDxgiCapture=true;dec.desiredAffinity=WDA_EXCLUDEFROMCAPTURE;
+            return dec;
+        }
         const bool recoverGlass = mp.theme == JunkiNotchTheme::LiquidGlass &&
             (!ui.hostComp.glassRequested || GlassHostRetryDue(ui.hostComp, GetTickCount64()));
         if (!ui.hostComp.unavailable || recoverGlass) {
@@ -16665,7 +16693,11 @@ static CapturePolicyDecision ResolveCapturePolicyDecision(
             dec.provider = BackdropProviderKind::HostComposition;
             return dec;
         }
-        // Compositor unavailable fallback: keep transparent live WGC if active or wallpaper material
+        // A failed or protected real-optics frame must not be retried through another capture API.
+        if(mp.clearGlass()&&cfg.clearGlassRealOptics){
+            dec.useWallpaperBackdrop=true;dec.provider=BackdropProviderKind::Wallpaper;return dec;
+        }
+        // Preserve the pre-existing WGC fallback for all other materials.
         dec.allowWindowCapture = true;
         dec.provider = BackdropProviderKind::WindowCapture;
         return dec;
@@ -16676,7 +16708,46 @@ static CapturePolicyDecision ResolveCapturePolicyDecision(
     return dec;
 }
 
+static bool VerifyDxgiExclusion(HWND hwnd){
+    DWORD actual{};
+    return hwnd&&GetWindowDisplayAffinity(hwnd,&actual)&&actual==WDA_EXCLUDEFROMCAPTURE;
+}
+// A rendered optical frame may contain desktop pixels. Keep exclusion until a
+// fresh non-DXGI layer is presented, or hide the window first if exclusion is lost.
+static void PrepareClearDxgiExit(JunkiNotchUiController& ui){
+    if(!ui.clearDxgiFramePresented||!ui.hwnd)return;
+    if(VerifyDxgiExclusion(ui.hwnd)){
+        // Even if hidden now, retain exclusion until the old layered bitmap has been replaced.
+        ui.clearDxgiReleaseAffinityPending=true;
+    }else{
+        if(IsWindowVisible(ui.hwnd)){
+            ShowWindow(ui.hwnd,SW_HIDE);ui.clearDxgiRestoreVisible=true;
+            HideInteractiveInputWindow(ui);
+        }
+        // If the OS unexpectedly removed exclusion, blank the old published layer before any show.
+        if(ui.dibBits&&ui.memDC&&ui.canvasPxW>0&&ui.canvasPxH>0){
+            SecureZeroMemory(ui.dibBits,size_t(ui.canvasPxW)*ui.canvasPxH*4);
+            POINT origin{};SIZE size{ui.canvasPxW,ui.canvasPxH};BLENDFUNCTION blend{AC_SRC_OVER,0,255,AC_SRC_ALPHA};
+            HDC screen=GetDC(nullptr);
+            if(screen){UpdateLayeredWindow(ui.hwnd,screen,nullptr,&size,ui.memDC,&origin,0,&blend,ULW_ALPHA);ReleaseDC(nullptr,screen);}
+        }
+    }
+}
+static void BackOffClearDxgi(JunkiNotchUiController& ui){
+    PrepareClearDxgiExit(ui);
+    PurgeClearDxgiBackdrop(ui);ui.clearDxgiRetryAt=GetTickCount64()+15000;
+    ui.activeBackdropKind=BackdropProviderKind::None;
+    ui.displayAffinityExcluded=false;
+    // Mark affinity unknown/possibly excluded until restoring it has actually succeeded.
+    ui.appliedDisplayAffinity=WDA_EXCLUDEFROMCAPTURE;
+    if(ui.hwnd&&!ui.clearDxgiReleaseAffinityPending&&SetWindowDisplayAffinity(ui.hwnd,WDA_NONE)){
+        ui.appliedDisplayAffinity=WDA_NONE;ui.clearDxgiReleaseAffinityPending=false;
+    }
+}
 static bool ApplyCapturePolicy(JunkiNotchUiController& ui, const CapturePolicyDecision& dec) {
+    if(ui.activeBackdropKind==BackdropProviderKind::DesktopDuplication&&!dec.allowDxgiCapture){
+        PrepareClearDxgiExit(ui);PurgeClearDxgiBackdrop(ui);
+    }
     if(ui.activeBackdropKind!=dec.provider && (dec.allowWindowCapture || ui.activeBackdropKind==BackdropProviderKind::WindowCapture)){
         ui.backdrop.hasFrame=false;
         ui.backdrop.snapBmp.Reset();
@@ -16704,20 +16775,20 @@ static bool ApplyCapturePolicy(JunkiNotchUiController& ui, const CapturePolicyDe
     if (!dec.allowWindowCapture) {
         DestroyWindowCaptureProvider(ui);
     }
-    if(ui.hwnd && dec.allowDxgiCapture && ui.displayAffinityExcluded) {
-        DWORD actual{};
-        if(!GetWindowDisplayAffinity(ui.hwnd,&actual) || actual!=WDA_EXCLUDEFROMCAPTURE){
-            ui.appliedDisplayAffinity=WDA_NONE;ui.displayAffinityExcluded=false;
-            ReleaseDxgiCapture(ui.backdrop);
-        }
-    }
-    if (ui.hwnd && ui.appliedDisplayAffinity != dec.desiredAffinity) {
-        if (SetWindowDisplayAffinity(ui.hwnd, dec.desiredAffinity)) {
-            ui.appliedDisplayAffinity = dec.desiredAffinity;
-            ui.displayAffinityExcluded = (dec.desiredAffinity == WDA_EXCLUDEFROMCAPTURE);
-            if (ui.displayAffinityExcluded) {
-                ui.backdrop.captureSkipFrames = 1;
+    if(dec.allowDxgiCapture){
+        // Set AND read back the exact affinity (older Windows may substitute WDA_MONITOR).
+        if(!VerifyDxgiExclusion(ui.hwnd)){
+            if(!ui.hwnd||!SetWindowDisplayAffinity(ui.hwnd,WDA_EXCLUDEFROMCAPTURE)||!VerifyDxgiExclusion(ui.hwnd)){
+                BackOffClearDxgi(ui);return false;
             }
+        }
+        if(!ui.displayAffinityExcluded)ui.backdrop.captureSkipFrames=1;
+        ui.displayAffinityExcluded=true;ui.appliedDisplayAffinity=WDA_EXCLUDEFROMCAPTURE;ui.clearDxgiReleaseAffinityPending=false;
+    }else{
+        ui.displayAffinityExcluded=false;
+        if(ui.hwnd&&!ui.clearDxgiReleaseAffinityPending&&
+           ui.appliedDisplayAffinity!=dec.desiredAffinity&&SetWindowDisplayAffinity(ui.hwnd,dec.desiredAffinity)){
+            ui.appliedDisplayAffinity=dec.desiredAffinity;ui.clearDxgiReleaseAffinityPending=false;
         }
     }
     return ui.displayAffinityExcluded;
@@ -17205,7 +17276,7 @@ static DWORD WINAPI DxgiInitThreadProc(LPVOID param) {
         delete holder;
     }
 
-    if (task && rt && !rt->shuttingDown.load(std::memory_order_acquire)) {
+    if (task && rt && !task->cancelled.load(std::memory_order_acquire)&&!rt->shuttingDown.load(std::memory_order_acquire)) {
         HRESULT comHr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
         auto res = std::make_unique<AsyncDxgiInitResult>();
         res->boundMon = task->targetMon;
@@ -17238,7 +17309,7 @@ static DWORD WINAPI DxgiInitThreadProc(LPVOID param) {
                 }
                 if (matchedOutput) break;
             }
-            if (matchedAdapter && matchedOutput && !rt->shuttingDown.load(std::memory_order_acquire)) {
+            if (matchedAdapter && matchedOutput && matchedDesc.Rotation==DXGI_MODE_ROTATION_IDENTITY&&!task->cancelled.load(std::memory_order_acquire)&&!rt->shuttingDown.load(std::memory_order_acquire)) {
                 D3D_FEATURE_LEVEL flOut{};
                 UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
                 if (SUCCEEDED(D3D11CreateDevice(
@@ -17249,7 +17320,7 @@ static DWORD WINAPI DxgiInitThreadProc(LPVOID param) {
                         res->d3dMs = static_cast<double>(q1.QuadPart - q0.QuadPart) * 1000.0 / freq.QuadPart;
                     }
                     ComPtr<IDXGIOutput1> out1;
-                    if (SUCCEEDED(matchedOutput->QueryInterface(__uuidof(IDXGIOutput1), reinterpret_cast<void**>(out1.Put()))) &&
+                    if (!task->cancelled.load(std::memory_order_acquire)&&SUCCEEDED(matchedOutput->QueryInterface(__uuidof(IDXGIOutput1), reinterpret_cast<void**>(out1.Put()))) &&
                         SUCCEEDED(out1->DuplicateOutput(res->d3dDev.Get(), res->dupl.Put()))) {
                         QueryPerformanceCounter(&q2);
                         if (freq.QuadPart > 0) {
@@ -17314,9 +17385,8 @@ static bool TryAdoptAsyncDxgiResult(JunkiNotchUiController& ui, bool allowAdopti
     }
     bp.asyncTask.reset();
 
-    if (!allowAdoption || ui.workstationLocked || taskReqId != bp.activeAsyncReqId || !res || !res->ok) {
-        return false;
-    }
+    if(!allowAdoption||ui.workstationLocked||ui.hiddenByFullscreen||ui.screenshotHiding||taskReqId!=bp.activeAsyncReqId)return false;
+    if(!VerifyDxgiExclusion(ui.hwnd)||!res||!res->ok){BackOffClearDxgi(ui);return false;}
     auto rtNow = ui.runtimeState ? ui.runtimeState : GetCurrentRuntimeState();
     if (!IsActiveRuntime(rtNow) || res->gen != rtNow->generation) {
         return false;
@@ -17340,6 +17410,7 @@ static bool TryAdoptAsyncDxgiResult(JunkiNotchUiController& ui, bool allowAdopti
     bp.hasFrame = false;
     bp.validCanvasPxRc = RECT{};
     bp.dxgiConsecutiveFailures = 0;
+    bp.captureSkipFrames=1;
     bp.activeAsyncReqId = 0;
     ui.perfCounters.coldD3dCreateMs = res->d3dMs;
     ui.perfCounters.coldDuplMs = res->duplMs;
@@ -17354,9 +17425,8 @@ static bool EnsureDxgiDuplication(JunkiNotchUiController& ui, bool& outAsyncPend
         bp.stageW == ui.canvasPxW && bp.stageH == ui.canvasPxH) {
         return true;
     }
-    if (TryAdoptAsyncDxgiResult(ui, true)) {
-        return true;
-    }
+    if (TryAdoptAsyncDxgiResult(ui, true)) return true;
+    if(ui.clearDxgiRetryAt&&GetTickCount64()<ui.clearDxgiRetryAt)return false;
     if (bp.asyncTask && !bp.asyncTask->finished.load(std::memory_order_acquire)) {
         outAsyncPending = true;
         return false;
@@ -17554,23 +17624,38 @@ static void ReadStagingSlotToSnap(
 }
 
 // Updates DXGI backdrop asynchronously via bounded-region double-buffered staging textures
+static RECT RequiredClearDxgiRegion(const JunkiNotchUiController& ui,const MaterialGeometry& g){
+    float targetLeft=g.cx-std::max(ui.spW.t,g.w)*.5f-16.f;
+    float targetRight=g.cx+std::max(ui.spW.t,g.w)*.5f+16.f;
+    float targetBot=g.topY+std::max(ui.spH.t,g.h);
+    const int pad=static_cast<int>(std::ceil(48.f*g.dpiScale));
+    RECT need{
+        std::clamp(int(std::floor(std::min(g.left-g.earR,targetLeft)*g.dpiScale))-pad,0,ui.canvasPxW),
+        std::clamp(int(std::floor(g.topY*g.dpiScale))-pad,0,ui.canvasPxH),
+        std::clamp(int(std::ceil(std::max(g.right+g.earR,targetRight)*g.dpiScale))+pad,0,ui.canvasPxW),
+        std::clamp(int(std::ceil(std::max(g.bottom,targetBot)*g.dpiScale))+pad,0,ui.canvasPxH)};
+    const auto& out=ui.backdrop.outRect;
+    RECT monitor{out.left-ui.lastWinX,out.top-ui.lastWinY,out.right-ui.lastWinX,out.bottom-ui.lastWinY},clipped{};
+    IntersectRect(&clipped,&need,&monitor);
+    return clipped;
+}
+static bool ClearDxgiFrameCovers(const JunkiNotchUiController& ui,const MaterialGeometry& g){
+    if(!ui.backdrop.hasFrame||!ui.backdrop.snapBmp)return false;
+    const RECT n=RequiredClearDxgiRegion(ui,g),v=ui.backdrop.validCanvasPxRc;
+    return n.right>n.left&&n.bottom>n.top&&n.left>=v.left&&n.top>=v.top&&n.right<=v.right&&n.bottom<=v.bottom;
+}
 static bool UpdateDxgiBackdrop(
     JunkiNotchUiController& ui, const MaterialGeometry& g, bool pollAllowed, bool& outGotUpdate) {
 
     outGotUpdate = false;
     BackdropProvider& bp = ui.backdrop;
-    if (!ui.displayAffinityExcluded) {
-        return false; // Refuse capture unless overlay is confirmed excluded from desktop capture!
-    }
+    if(ui.studioSample||ui.workstationLocked||ui.hiddenByFullscreen||ui.screenshotHiding||
+       ui.activeBackdropKind!=BackdropProviderKind::DesktopDuplication||!IsWindowVisible(ui.hwnd))return false;
+    if(!ui.displayAffinityExcluded||!VerifyDxgiExclusion(ui.hwnd)){BackOffClearDxgi(ui);return false;}
 
     // Circuit breaker: back off cleanly and fall back to wallpaper if DXGI keeps failing
     ULONGLONG now = GetTickCount64();
-    if (bp.dxgiConsecutiveFailures >= 3) {
-        if (now - bp.lastRetryMs < 10000) {
-            return bp.hasFrame && bp.snapBmp;
-        }
-        bp.dxgiConsecutiveFailures = 0;
-    }
+    if(bp.dxgiConsecutiveFailures>=3){BackOffClearDxgi(ui);return false;}
 
     bool asyncPending = false;
     if (!EnsureDxgiDuplication(ui, asyncPending)) {
@@ -17594,20 +17679,11 @@ static bool UpdateDxgiBackdrop(
         }
     }
 
-    // Compute active bounded region (union of current & target JunkiNotch + blur margin)
-    float targetLeft = g.cx - std::max(ui.spW.t, g.w) * 0.5f - 16.0f;
-    float targetRight = g.cx + std::max(ui.spW.t, g.w) * 0.5f + 16.0f;
-    float targetBot = g.topY + std::max(ui.spH.t, g.h);
-    int padPx = static_cast<int>(std::ceil(40.0f * g.dpiScale));
-
-    int needL = ClampVal(static_cast<int>(std::floor(std::min(g.left - g.earR, targetLeft) * g.dpiScale)) - padPx, 0, ui.canvasPxW - 1);
-    int needT = ClampVal(static_cast<int>(std::floor(g.topY * g.dpiScale)) - padPx, 0, ui.canvasPxH - 1);
-    int needR = ClampVal(static_cast<int>(std::ceil(std::max(g.right + g.earR, targetRight) * g.dpiScale)) + padPx, needL + 1, ui.canvasPxW);
-    int needB = ClampVal(static_cast<int>(std::ceil(std::max(g.bottom, targetBot) * g.dpiScale)) + padPx, needT + 1, ui.canvasPxH);
-
-    bool needRegionExpand = !bp.hasFrame ||
-                            needL < bp.validCanvasPxRc.left || needT < bp.validCanvasPxRc.top ||
-                            needR > bp.validCanvasPxRc.right || needB > bp.validCanvasPxRc.bottom;
+    // Read back only the island and its optical margin from the selected monitor.
+    const RECT need=RequiredClearDxgiRegion(ui,g);
+    if(IsRectEmpty(&need))return false;
+    const int needL=need.left,needT=need.top,needR=need.right,needB=need.bottom;
+    const bool needRegionExpand=!ClearDxgiFrameCovers(ui,g);
 
     if (!pollAllowed && !needRegionExpand && bp.hasFrame && bp.snapBmp) {
         return true;
@@ -17626,6 +17702,7 @@ static bool UpdateDxgiBackdrop(
 
     DXGI_OUTDUPL_FRAME_INFO fi{};
     ComPtr<IDXGIResource> res;
+    if(!VerifyDxgiExclusion(ui.hwnd)){BackOffClearDxgi(ui);return false;}
     HRESULT hr = bp.dupl->AcquireNextFrame(0, &fi, res.Put());
     if (hr == DXGI_ERROR_WAIT_TIMEOUT) {
         QueryPerformanceCounter(&cap1);
@@ -17635,14 +17712,15 @@ static bool UpdateDxgiBackdrop(
         return bp.hasFrame && bp.snapBmp;
     }
     if (hr == DXGI_ERROR_ACCESS_LOST || hr == DXGI_ERROR_INVALID_CALL) {
-        bp.dxgiConsecutiveFailures++;
-        ReleaseDxgiCapture(bp);
+        BackOffClearDxgi(ui);return false;
+    }
+    if(FAILED(hr)||!res){
+        if(SUCCEEDED(hr))bp.dupl->ReleaseFrame();
+        if(++bp.dxgiConsecutiveFailures>=3)BackOffClearDxgi(ui);
         return false;
     }
-    if (FAILED(hr) || !res) {
-        bp.dxgiConsecutiveFailures++;
-        return bp.hasFrame && bp.snapBmp;
-    }
+    // Do not attempt to recover pixels that Windows intentionally masks.
+    if(fi.ProtectedContentMaskedOut){bp.dupl->ReleaseFrame();BackOffClearDxgi(ui);return false;}
 
     // Fast skip when desktop compositor accumulated 0 frames and no region expand is required
     if (!needRegionExpand && bp.hasFrame && fi.AccumulatedFrames == 0 && fi.LastPresentTime.QuadPart == 0) {
@@ -18557,6 +18635,7 @@ static void RenderAcrylicSurface(
 
 struct LiquidOpticalLuts {
     float refract[256];
+    float clearRefract[256];
     float fresnelTop[256];
     float fresnelBot[256];
     float fresnelIso[256];
@@ -18569,6 +18648,8 @@ static const LiquidOpticalLuts& GetLiquidOpticalLuts() {
         for (int i = 0; i < 256; ++i) {
             float s = i / 255.0f;
             L.refract[i] = std::pow(s, 1.95f);
+            const float theta=std::asin(s),transmitted=std::asin(s/1.56f);
+            L.clearRefract[i]=ClampVal(std::tan(theta-transmitted)/1.20f,0.f,1.f);
             float sinT = ClampVal(s * s * 0.85f, 0.0f, 0.85f);
             float cosT = std::sqrt(std::max(0.0f, 1.0f - sinT * sinT));
             float fresnel = std::pow(1.0f - cosT, 3.4f);
@@ -18752,13 +18833,15 @@ static bool EnsureLiquidBaseBaked(
         mc.effBorder->GetOutput(curImg.Put());
     }
 
-    float sigmaPx = ClampVal(mp.blurRadiusDip * ui.dpiScale, 0.8f, 16.0f);
-    mc.effBlur->SetInput(0, curImg.Get());
-    mc.effBlur->SetValue(D2D1_GAUSSIANBLUR_PROP_STANDARD_DEVIATION, sigmaPx);
     ComPtr<ID2D1Image> blurred;
-    mc.effBlur->GetOutput(blurred.Put());
-
-    float sat = mp.isLight ? 0.96f : 1.04f;
+    if(mp.clearGlass())blurred=curImg;
+    else{
+        float sigmaPx=ClampVal(mp.blurRadiusDip*ui.dpiScale,.8f,16.f);
+        mc.effBlur->SetInput(0,curImg.Get());
+        mc.effBlur->SetValue(D2D1_GAUSSIANBLUR_PROP_STANDARD_DEVIATION,sigmaPx);
+        mc.effBlur->GetOutput(blurred.Put());
+    }
+    float sat = mp.clearGlass()?1.f:(mp.isLight?0.96f:1.04f);
     const float lw[3] = {0.2126f, 0.7152f, 0.0722f};
     D2D1_MATRIX_5X4_F cm{};
     for (int i = 0; i < 3; ++i) {
@@ -18826,8 +18909,8 @@ static bool UpdateLiquidOpticalMaps(
     outMaxDispDip = ClampVal(outBevelDip * 0.62f, 4.0f, 9.0f);
 
     if(mp.clearGlass()){
-        outBevelDip=ClampVal(std::min(g.w,g.h)*.20f,6.f,16.f);
-        outMaxDispDip=ClampVal(outBevelDip*.80f,4.f,12.f)*mp.refractionStrength;
+        outBevelDip=ClampVal(std::min(g.w,g.h)*.50f,6.f,26.f);
+        outMaxDispDip=std::min(40.f,outBevelDip*1.70f)*mp.refractionStrength;
     }
     uint64_t geomKey = ComputeGeometryCacheKey(g) ^ (static_cast<uint64_t>(div) << 61) ^ (mp.clearOpticsKey()*1099511628211ULL);
     uint64_t lumQuant = static_cast<uint64_t>(std::lround(mp.bgLuminance * 20.0f)) & 0x3FULL;
@@ -18952,7 +19035,8 @@ static bool UpdateLiquidOpticalMaps(
 
             float s = ClampVal(1.0f + dist * invBevel, 0.0f, 1.0f);
             uint8_t sIdx = static_cast<uint8_t>(ClampVal(static_cast<int>(s * 255.0f + 0.5f), 0, 255));
-            float refract = luts.refract[sIdx];
+            // Clear lenses pull source pixels toward the optical center.
+            float refract = mp.clearGlass()?-luts.clearRefract[sIdx]:luts.refract[sIdx];
 
             int R = ClampVal(static_cast<int>(128.0f + nx * refract * 127.0f + 0.5f), 0, 255);
             int G = ClampVal(static_cast<int>(128.0f + ny * refract * 127.0f + 0.5f), 0, 255);
@@ -20050,6 +20134,12 @@ static void DestroyWindowCaptureProvider(JunkiNotchUiController& ui) {
 static bool AdoptLatestWgcFrame(JunkiNotchUiController& ui) {
     if (!ui.rt || !ui.runtimeState || !ui.runtimeState->wgc) return false;
     std::shared_ptr<WgcSharedState> st = ui.runtimeState->wgc;
+    {
+        std::lock_guard<std::mutex> lock(st->cfgMtx);
+        if(ui.activeBackdropKind!=BackdropProviderKind::WindowCapture||!st->enabled){
+            st->framePending.store(false,std::memory_order_release);return false;
+        }
+    }
     if (!st->active.load(std::memory_order_acquire)) {
         st->framePending.store(false, std::memory_order_release);
         return false;
@@ -30240,8 +30330,13 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
     // Stage 4: Authoritative Capture Policy & Backdrop Provider Acquisition
     const bool useDiag = cfg.diagnosticBackdrop && mp.transparencyEnabled &&
                          (activeTheme == JunkiNotchTheme::Acrylic || activeTheme == JunkiNotchTheme::LiquidGlass);
-    const CapturePolicyDecision capDec = ResolveCapturePolicyDecision(ui, cfg, mp, useDiag);
-    if(!ui.studioSample)ApplyCapturePolicy(ui, capDec);
+    CapturePolicyDecision capDec = ResolveCapturePolicyDecision(ui, cfg, mp, useDiag);
+    if(!ui.studioSample){
+        const bool ready=ApplyCapturePolicy(ui,capDec);
+        if(capDec.allowDxgiCapture&&!ready){
+            capDec=ResolveCapturePolicyDecision(ui,cfg,mp,useDiag);ApplyCapturePolicy(ui,capDec);
+        }
+    }
 
     bool dxgiReady = false;
     bool usingHostComposition = false;
@@ -30285,10 +30380,16 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
         } else {
             dxgiReady = true;
         }
-        if (ui.backdrop.dxgiConsecutiveFailures >= 3) {
-            const CapturePolicyDecision fallbackDec = ResolveCapturePolicyDecision(ui, cfg, mp, useDiag);
-            ApplyCapturePolicy(ui, fallbackDec);
-        } else if (dxgiReady && ui.backdrop.snapBmp) {
+        if (ui.backdrop.dxgiConsecutiveFailures >= 3){BackOffClearDxgi(ui);}
+        if(ui.activeBackdropKind!=BackdropProviderKind::DesktopDuplication){
+            const auto fallbackDec=ResolveCapturePolicyDecision(ui,cfg,mp,useDiag);ApplyCapturePolicy(ui,fallbackDec);
+            if(fallbackDec.allowHostComposition){
+                auto* hcBody=GetCachedBodyGeometry(ui,geom);
+                if(hcBody&&EnsureHostCompositionUnderlay(ui,geom,hcBody,mp)){
+                    usingHostComposition=true;ui.perfCounters.backdropSource=L"HostComposition (real optics fallback)";
+                }
+            }
+        }else if (dxgiReady && ClearDxgiFrameCovers(ui,geom)) {
             liveSourceBmp = ui.backdrop.snapBmp.Get();
             liveSourceGen = ui.backdrop.snapGen;
             ui.perfCounters.backdropSource = L"DXGI";
@@ -30300,6 +30401,7 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
     }
 
     if (!usingHostComposition &&
+        ui.activeBackdropKind!=BackdropProviderKind::DesktopDuplication &&
         !liveSourceBmp && geom.h >= 12.0f &&
         (activeTheme == JunkiNotchTheme::Acrylic || activeTheme == JunkiNotchTheme::LiquidGlass) &&
         mp.transparencyEnabled) {
@@ -33473,6 +33575,18 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
     ui.pageTiming.Mark(8);
     if(ulwOk)prepareDockPage();
     if (!ulwOk) { morph.reset();ui.renderDirty=true; return; }
+    ui.clearDxgiFramePresented=ui.activeBackdropKind==BackdropProviderKind::DesktopDuplication&&dxgiReady&&liveSourceBmp;
+    if(!ui.clearDxgiFramePresented&&ui.activeBackdropKind!=BackdropProviderKind::DesktopDuplication){
+        if(ui.clearDxgiReleaseAffinityPending){
+            // Flush the fresh fallback surface before making the overlay capturable.
+            if(SUCCEEDED(DwmFlush())&&SetWindowDisplayAffinity(ui.hwnd,WDA_NONE)){
+                ui.appliedDisplayAffinity=WDA_NONE;ui.clearDxgiReleaseAffinityPending=false;
+            }
+        }
+        if(ui.clearDxgiRestoreVisible&&!ui.hiddenByFullscreen&&!ui.screenshotHiding&&!ui.workstationLocked){
+            ShowWindow(ui.hwnd,SW_SHOWNOACTIVATE);ui.clearDxgiRestoreVisible=false;
+        }
+    }
     morph.shown=destination;
     morph.sliding=pageDual;
     morph.valid=allowMorph;
@@ -34116,6 +34230,9 @@ static void StartScreenshotWorkflow(JunkiNotchUiController& ui) {
     EnsureCameraThreadState(false);
     ui.preScreenshotMode = ui.mode;
     ui.appBurst.clear();ui.screenshotHiding = true;
+    if(ui.activeBackdropKind==BackdropProviderKind::DesktopDuplication){
+        ShowWindow(ui.hwnd,SW_HIDE);SyncCapturePolicyForUi(ui,GetSettingsCopy());
+    }
     HideDesktopWidgets();
     ui.pinned = false;
     ui.mode = JunkiNotchVisualMode::Compact;
@@ -34923,12 +35040,17 @@ struct View : SettingsUI::SettingsBase {
     else if(current==AlternateMaterialPreset::Frosted)
      row(L"Frosted Acrylic",tr(L"Lighter blur, subdued grain and a thin edge",L"Mờ nhẹ, ít hạt và viền mảnh"),388);
     else{
-     row(L"Clear Liquid Glass",tr(L"Sheer tint and bright top/bottom highlights",L"Kính trong nhẹ, ánh viền trên và dưới"),388);
+     row(L"Clear Liquid Glass",cfg.clearGlassRealOptics?
+         (u.activeBackdropKind==BackdropProviderKind::DesktopDuplication&&u.backdrop.hasFrame?
+          tr(L"Real refraction active",L"Khúc xạ thật đang hoạt động"):
+          tr(L"Preparing / native fallback",L"Đang chuẩn bị / dự phòng kính Windows")):
+         tr(L"Sheer tint and bright top/bottom highlights",L"Kính trong nhẹ, ánh viền trên và dưới"),388);
      step(L"materials.clearGlassTint",tr(L"Background tint",L"Sắc độ nền"),cfg.clearGlassTint,0,80,5,L"%");
      step(L"materials.clearGlassSpecular",tr(L"Top and bottom highlights",L"Ánh viền trên và dưới"),cfg.clearGlassSpecular,0,100,5,L"%");
      step(L"materials.clearGlassRefraction",tr(L"Edge refraction",L"Khúc xạ viền"),cfg.clearGlassRefraction,0,100,5,L"%");
      step(L"materials.clearGlassMagnify",tr(L"Magnification",L"Phóng đại"),cfg.clearGlassMagnify,100,150,2,L"%");
-     row(tr(L"Backdrop optics",L"Quang học nền"),tr(L"Refraction and magnify use an available sampled backdrop",L"Khúc xạ và phóng đại dùng ảnh nền khi có sẵn"),388);
+     toggle(L"materials.clearGlassRealOptics",tr(L"Real refraction (local GPU)",L"Khúc xạ thật (GPU cục bộ)"),
+        tr(L"Monitor frames local only; Island omitted from capture",L"Ảnh màn hình chỉ cục bộ; Island ẩn khi capture"));
     }
     if(current==AlternateMaterialPreset::Frosted||current==AlternateMaterialPreset::ClearGlass)
      toggle(L"appearance.glass",tr(L"Glass effect",L"Hiệu ứng kính"),tr(L"Uses existing capture permissions",L"Dùng quyền nền hiện có"));
@@ -37886,6 +38008,9 @@ static void StepAllAnimations(JunkiNotchUiController& ui, bool forceRender = fal
         if (full != ui.hiddenByFullscreen) {
             ui.hiddenByFullscreen = full;
             if (full) {
+                if(ui.activeBackdropKind==BackdropProviderKind::DesktopDuplication){
+                    ShowWindow(ui.hwnd,SW_HIDE);SyncCapturePolicyForUi(ui,cfg);
+                }
                 if (!cfg.widgetsEnabled) HideDesktopWidgets();
                 else SyncDesktopWidget(ui, cfg);
                 HideHostCompositionUnderlay(ui);
@@ -39905,6 +40030,7 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
         case WM_APP_SETTINGS_CHANGED: {
             ui->pageLayers.reset();
             ui->pageShadow.Reset();
+            ui->clearDxgiRetryAt=0; // Explicit settings change permits a fresh attempt.
             HideDesktopWidgets();
             ModSettings baseCfg = GetSettingsCopy();
             ui->weatherCelsiusOverride=-1; 
@@ -40196,7 +40322,7 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
         case WM_APP_DXGI_READY: {
             ModSettings cfg = GetSettingsCopy();
             CapturePolicyDecision dec = ResolveCurrentCapturePolicyDecision(*ui, cfg);
-            if (TryAdoptAsyncDxgiResult(*ui, dec.allowDxgiCapture)) {
+            if (TryAdoptAsyncDxgiResult(*ui, dec.allowDxgiCapture) || (dec.allowDxgiCapture&&ui->clearDxgiRetryAt>GetTickCount64())) {
                 ui->renderDirty = true;
                 StepAllAnimations(*ui, true);
             }
@@ -40391,6 +40517,7 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
 
         case WM_DISPLAYCHANGE:
         case WM_DPICHANGED: {
+            if(ui->activeBackdropKind==BackdropProviderKind::DesktopDuplication)PurgeClearDxgiBackdrop(*ui);
             if (ui->hostComp.glassRequested) SetTimer(hwnd, kTimerGlassRefreshId, 400, nullptr);
             HideInteractiveInputWindow(*ui);
             ui->hits.clear(); ui->lastGeom={};

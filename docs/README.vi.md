@@ -13,7 +13,7 @@ JunkiNotch là mod Windhawk dành cho Windows 11 x64, giúp điều khiển nh�
 
 - **Chung:** ngôn ngữ, phím tắt, kích thước, trạng thái nghỉ, linh vật, đồng hồ, chuông nhắc, ẩn khi toàn màn hình.
 - **Màn hình:** chọn màn hình hiển thị, vòng trạng thái, định dạng giờ và linh vật.
-- **Giao diện:** Classic/Floating, Glass, sắc độ kính, **Theme bổ sung** (Matte Solid, Frosted Acrylic và Clear Liquid Glass), rê chuột hoặc bấm để mở, chuyển động và chế độ giảm chuyển động.
+- **Giao diện:** Classic/Floating, Glass, sắc độ kính, **Theme bổ sung** (Matte Solid, Frosted Acrylic và Clear Liquid Glass); Clear có tùy chọn **Khúc xạ thật (GPU cục bộ)** mặc định tắt, rê chuột hoặc bấm để mở, chuyển động và chế độ giảm chuyển động.
 - **Các trang:** kéo để sắp xếp lại và bật/tắt các trang.
 - **Nhạc và lời:** điều khiển nhạc, ảnh bìa, sóng nhạc, lời thu gọn, độ lệch, karaoke và **Lyrics Source**.
 - **Thông báo, HUD:** xem trước, Today, lịch sử và các chỉ báo hệ thống.
@@ -31,3 +31,7 @@ Phát nhạc trong ứng dụng hỗ trợ phiên đa phương tiện Windows (S
 - Thông báo ứng dụng Windows cần Bridge riêng. Nhắc việc nội bộ hoạt động không cần Bridge.
 
 Xem [README tiếng Anh](../README.md) để biết cách biên dịch Bridge, quyền riêng tư và cách xử lý lỗi. Bản phát triển cục bộ không đồng nghĩa với việc bản gửi Windhawk đã được công bố.
+
+### Khúc xạ thật và quyền riêng tư
+
+Chỉ dành cho Clear Liquid Glass. Khi bật, GPU nhận khung hình màn hình đang chọn tạm thời và chỉ đọc vùng Island cùng biên quang học để dựng kính. Không lưu hoặc gửi hình ảnh. Island được loại khỏi ảnh chụp/ghi hình khi hoạt động. Nếu không xác minh được loại trừ hoặc capture lỗi, mod quay về kính Windows; tắt capture khi khóa máy, ẩn toàn màn hình hoặc chụp màn hình. Tắt tùy chọn để Island hiện lại trong OBS/ảnh chụp; theme khác không thay đổi.

@@ -209,6 +209,8 @@ int main(){
             auto t=std::find_if(v.targets.begin(),v.targets.end(),[&](const auto& target){return target.key==key;});
             valid&=t!=v.targets.end()&&t->r.bottom<=v.px(584)&&t->r.top>=0;
         }
+        auto realControl=std::find_if(v.targets.begin(),v.targets.end(),[](const auto& t){return t.key==L"materials.clearGlassRealOptics";});
+        valid&=realControl!=v.targets.end()&&realControl->r.bottom<=v.px(584)&&realControl->r.top>=0;
         auto glassControl=std::find_if(v.targets.begin(),v.targets.end(),[](const auto& t){return t.key==L"appearance.glass";});
         valid&=glassControl!=v.targets.end()&&glassControl->r.bottom<=v.px(584);
         cfg.alternatePreset=P::Frosted;g_settings=cfg;v.draw();

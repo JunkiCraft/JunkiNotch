@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.216
+// @version         3.9.0-rc.3-pro.217
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -751,6 +751,17 @@ static const UiStrings& GetStrings(UiLang lang) {
 enum class JunkiNotchStyle { Notch = 0, Pill = 1 };
 enum class IdleBehavior { Notch = 0, Minimal = 1, Autohide = 2 };
 enum class JunkiNotchTheme { Solid = 0, Acrylic = 1, LiquidGlass = 2, Mica = 3 };
+enum class AlternateMaterialPreset { Original, Matte, Frosted };
+static AlternateMaterialPreset ParseAlternateMaterialPreset(std::wstring_view name) {
+    if(name==L"wac_matte")return AlternateMaterialPreset::Matte;
+    if(name==L"wac_frosted")return AlternateMaterialPreset::Frosted;
+    return AlternateMaterialPreset::Original;
+}
+static JunkiNotchTheme AlternatePresetBase(AlternateMaterialPreset preset,JunkiNotchTheme original,bool glassEnabled) {
+    if(preset==AlternateMaterialPreset::Matte)return JunkiNotchTheme::Solid;
+    if(preset==AlternateMaterialPreset::Frosted)return glassEnabled?JunkiNotchTheme::Acrylic:JunkiNotchTheme::Solid;
+    return glassEnabled?original:JunkiNotchTheme::Solid;
+}
 enum class BackdropProviderKind { None = 0, Wallpaper = 1, DesktopDuplication = 2, HostComposition = 3, WindowCapture = 4 };
 enum class ThemeAppearance { Dark = 0, Light = 1, Auto = 2 };
 enum class LanguageSetting { Auto = 0, En = 1, Vi = 2 };
@@ -787,6 +798,7 @@ struct ModSettings {
     D2D1_COLOR_F accentColor = D2D1::ColorF(0.04f, 0.52f, 1.0f, 1.0f);
     // materials
     JunkiNotchTheme theme = JunkiNotchTheme::LiquidGlass;
+    AlternateMaterialPreset alternatePreset = AlternateMaterialPreset::Original;
     int appearanceTint = -1;
     bool appearanceGlass = true, appearancePageIcons = true, appearanceMotionBlur = true;
     int blurStrength = 100;
@@ -3517,6 +3529,7 @@ StudioData::begin();
         else s.theme = JunkiNotchTheme::LiquidGlass;
 
         s.blurStrength = ClampVal(ReadIntMig(hKey, L"materials.blurStrength", L"blurStrength", 100), 40, 200);
+        s.alternatePreset = ParseAlternateMaterialPreset(ReadStrMig(hKey,L"materials.alternatePreset",nullptr,L"original"));
         s.appearanceTint = ClampVal(ReadIntMig(hKey,L"appearance.glassTint",nullptr,-1),-1,100);
         s.appearanceGlass = ReadBoolMig(hKey,L"appearance.glass",nullptr,true);
         s.appearancePageIcons = ReadBoolMig(hKey,L"appearance.pageIcons",nullptr,true);
@@ -5522,7 +5535,7 @@ static HttpFetchResult HttpGetHttpsUtf8Ex(
 
     HttpFetchResult res = HttpFetchResult::NetworkUnavailable;
     if (pOpen && pConn && pReq && pSend && pRecv && pQryHdr && pRead && pClose) {
-        const wchar_t* agent=options.userAgent?options.userAgent:L"JunkiNotch/3.9.0-rc.3-pro.216 (Windhawk)";
+        const wchar_t* agent=options.userAgent?options.userAgent:L"JunkiNotch/3.9.0-rc.3-pro.217 (Windhawk)";
         HINTERNET_WH hSess = pOpen(agent, 4, nullptr, nullptr, 0);
         if (!hSess) hSess = pOpen(agent, 0, nullptr, nullptr, 0);
         if (hSess) {
@@ -9591,6 +9604,7 @@ struct MaterialGeometry {
 
 struct MaterialParameters {
     JunkiNotchTheme theme = JunkiNotchTheme::LiquidGlass;
+    AlternateMaterialPreset alternatePreset = AlternateMaterialPreset::Original;
     bool isLight = false;
     bool transparencyEnabled = true;
     bool useLiveBackdrop = false;
@@ -16596,7 +16610,7 @@ static SizingMode ResolveEffectiveSizingMode(const JunkiNotchUiController& ui, c
 
 static JunkiNotchTheme ResolveEffectiveTheme(const JunkiNotchUiController& ui, const ModSettings& cfg) {
     if(ui.hasQuickTheme)return ui.quickTheme;
-    return cfg.appearanceGlass?cfg.theme:JunkiNotchTheme::Solid;
+    return AlternatePresetBase(cfg.alternatePreset,cfg.theme,cfg.appearanceGlass);
 }
 
 static void HideHostCompositionUnderlay(JunkiNotchUiController& ui);
@@ -16831,6 +16845,26 @@ static bool ResolveAutoLightWithHysteresis(JunkiNotchUiController& ui, float bgL
     return ui.autoResolvedLight;
 }
 
+// Optional looks over the existing native material and capture paths.
+static void ApplyAlternateMaterialPreset(MaterialParameters& mp,AlternateMaterialPreset preset) {
+    if(preset==AlternateMaterialPreset::Matte && mp.theme==JunkiNotchTheme::Solid){
+        mp.alternatePreset=preset;
+        mp.tintColor=mp.isLight?ColorFromRGB(0xEE,0xEF,0xF1):ColorFromRGB(0x1A,0x1B,0x1D);
+        mp.borderAlpha=0.f;mp.borderColor.a=0.f;
+        mp.showShadow=mp.isLight;
+    }else if(preset==AlternateMaterialPreset::Frosted && mp.theme==JunkiNotchTheme::Acrylic){
+        mp.alternatePreset=preset;
+        mp.blurRadiusDip=ClampVal(mp.blurRadiusDip*.55f,8.f,26.f);
+        mp.luminosityOpacity=mp.isLight?.32f:.27f;
+        mp.tintOpacity=mp.transparencyEnabled?(mp.isLight?.29f:.39f):1.f;
+        mp.tintColor=mp.isLight?ColorFromRGB(0xF4,0xF5,0xF7):ColorFromRGB(0x17,0x18,0x1B);
+        mp.noiseOpacity=mp.transparencyEnabled?.14f:0.f;
+        mp.borderAlpha=mp.isLight?.13f:.17f;
+        mp.borderColor=mp.isLight?D2D1::ColorF(0.f,0.f,0.f,mp.borderAlpha):D2D1::ColorF(1.f,1.f,1.f,mp.borderAlpha);
+        mp.shadowIntensity=mp.isLight?.09f:.12f;
+    }
+}
+
 static MaterialParameters ResolveMaterialParameters(
     JunkiNotchTheme theme, const ModSettings& cfg, bool transparencyEnabled,
     bool sysLight, float bgLuminance, float islandHeightDip, JunkiNotchUiController* uiForHyst = nullptr) {
@@ -16961,6 +16995,9 @@ static MaterialParameters ResolveMaterialParameters(
             mp.tintOpacity=.42f+.34f*tint+.16f*tint*tint+.047f*openGlass*extra;
         }
     }
+    if((!uiForHyst||(!uiForHyst->hasQuickTheme&&!uiForHyst->highContrastActive)) &&
+       (cfg.alternatePreset!=AlternateMaterialPreset::Frosted||cfg.appearanceGlass))
+        ApplyAlternateMaterialPreset(mp,cfg.alternatePreset);
     return mp;
 }
 
@@ -18473,7 +18510,7 @@ static void RenderAcrylicSurface(
         ui.rt->DrawBitmap(mc.acrylicBackdropBmp.Get(), canvasRc, mp.materialOpacity, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
     } else if (mc.brScratch) {
         D2D1_COLOR_F col = mp.tintColor;
-        col.a = 0.94f * mp.materialOpacity;
+        col.a = (mp.alternatePreset==AlternateMaterialPreset::Frosted?.85f:.94f) * mp.materialOpacity;
         mc.brScratch->SetColor(col);
         ui.rt->FillRectangle(canvasRc, mc.brScratch.Get());
     }
@@ -20096,12 +20133,14 @@ static void RenderHostCompositionGlassSurface(
     if (activeTheme == JunkiNotchTheme::Acrylic) {
         // Luminous frosted diffusion veil over deep DWM HostBackdrop blur + subtle fine grain
         D2D1_COLOR_F lumCol = mp.luminosityColor;
-        lumCol.a = mp.isLight ? 0.69f : 0.67f;
+        lumCol.a = mp.alternatePreset==AlternateMaterialPreset::Frosted?
+            (mp.isLight?.39f:.46f):(mp.isLight?0.69f:0.67f);
         mc.brScratch->SetColor(lumCol);
         ui.rt->FillRectangle(canvasRc, mc.brScratch.Get());
 
         D2D1_COLOR_F tintCol = mp.tintColor;
-        tintCol.a = mp.isLight ? 0.34f : 0.36f;
+        tintCol.a = mp.alternatePreset==AlternateMaterialPreset::Frosted?
+            (mp.isLight?.24f:.26f):(mp.isLight?0.34f:0.36f);
         mc.brScratch->SetColor(tintCol);
         ui.rt->FillRectangle(canvasRc, mc.brScratch.Get());
 
@@ -30335,7 +30374,8 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
 
     if(clipped&&!mp.isLight&&!ui.highContrastActive&&activeTheme!=JunkiNotchTheme::LiquidGlass&&
        ui.mode==JunkiNotchVisualMode::Expanded&&ui.expandedActivity==ActivityId::Media&&!ui.mediaShowLyrics){
-        const float playerShade=.985f;
+        const float playerShade=mp.alternatePreset==AlternateMaterialPreset::Frosted?.22f:
+            mp.alternatePreset==AlternateMaterialPreset::Matte?0.f:.985f;
         mc.brScratch->SetColor(D2D1::ColorF(0.f,0.f,0.f,playerShade*ClampVal(ui.spContentFade.x,0.f,1.f)));
         ui.rt->FillRectangle(fullCanvasRc,mc.brScratch.Get());
     }
@@ -34515,8 +34555,8 @@ struct View : SettingsUI::SettingsBase {
    if(k==L"timer.clock24Hour")owner->hasClock24Override=false;
    if(k==L"workspace.dockEnabled"&&a.value==L"1"&&vals[L"workspace.dockStyle"]==L"hidden")
     pending[L"workspace.dockStyle"]=L"adaptive";
-   if(k==L"appearance.glass")owner->hasQuickTheme=false;
-   if(k==L"appearance.glass"&&a.value==L"1"){
+   if(k==L"appearance.glass"||k==L"materials.alternatePreset")owner->hasQuickTheme=false;
+   if(k==L"appearance.glass"&&a.value==L"1"&&GetSettingsCopy().alternatePreset==AlternateMaterialPreset::Original){
     pending[L"materials.theme"]=L"liquid_glass";
     pending[L"materials.liveBackdrop"]=L"1";
    }
@@ -34600,8 +34640,16 @@ struct View : SettingsUI::SettingsBase {
    int backId=hit(rc(210,12,36,36),L"back");
    if(hover(backId)>0)fill(210,12,36,36,blend(RGB(29,29,31),card,hover(backId)),10);
    icon(dc,rc(210,12,36,36),0xe76b,white,15);
-   txt(254,14,374,34,detail==16?L"Lyrics Source":detail==15?tr(L"Weather",L"Thời tiết"):detail==14?tr(L"More indicators",L"Chỉ báo khác"):detail==11?tr(L"Dock and pages",L"Thanh điều hướng và trang"):detail==10?tr(L"Session options",L"Tùy chọn phiên"):detail==5?tr(L"Weather",L"Thời tiết"):detail==9?tr(L"JunkiNotch history",L"Lịch sử JunkiNotch"):detail==7?tr(L"Clock, battery and mascot",L"Đồng hồ, pin và linh vật"):detail==8?tr(L"Calendar and tasks",L"Lịch và công việc"):detail==2?L"Gemini API":detail==3?L"Google Calendar":tr(L"Keyboard shortcuts",L"Phím tắt"),18,white,600);
-  }else txt(214,14,418,34,names[page][vi],18,white,600);
+   txt(254,14,374,34,detail==17?tr(L"Extra themes",L"Theme bổ sung"):detail==16?L"Lyrics Source":detail==15?tr(L"Weather",L"Thời tiết"):detail==14?tr(L"More indicators",L"Chỉ báo khác"):detail==11?tr(L"Dock and pages",L"Thanh điều hướng và trang"):detail==10?tr(L"Session options",L"Tùy chọn phiên"):detail==5?tr(L"Weather",L"Thời tiết"):detail==9?tr(L"JunkiNotch history",L"Lịch sử JunkiNotch"):detail==7?tr(L"Clock, battery and mascot",L"Đồng hồ, pin và linh vật"):detail==8?tr(L"Calendar and tasks",L"Lịch và công việc"):detail==2?L"Gemini API":detail==3?L"Google Calendar":tr(L"Keyboard shortcuts",L"Phím tắt"),18,white,600);
+  }else{
+   txt(214,14,418,34,names[page][vi],18,white,600);
+   if(page==3){
+    const int entry=hit(rc(484,14,148,34),L"detail",L"17");
+    fill(484,14,148,34,blend(card,RGB(64,64,68),hover(entry)),9);
+    txt(491,14,112,34,tr(L"Extra themes",L"Theme bổ sung"),12,white,500,DT_CENTER);
+    icon(dc,rc(604,14,26,34),0xe76c,gray,12);
+   }
+  }
   int y=60;
   int previousBottom=-100;
   COLORREF previousColor=card;
@@ -34761,6 +34809,46 @@ struct View : SettingsUI::SettingsBase {
    for(int d:{-1,1}){if((d<0&&taskStart)||(d>0&&taskStart+7<total)){
     int x=d<0?214:545;hit(rc(x,y,87,32),L"list",std::to_wstring(taskStart+7*d));icon(dc,rc(x,y,87,32),d<0?0xe76b:0xe76c,white);
    }}
+   }else if(detail==17){
+    section(tr(L"Material previews",L"Xem trước vật liệu"));
+    const wchar_t* ids[]={L"original",L"wac_matte",L"wac_frosted"};
+    const wchar_t* names[]={L"Original",L"Matte Solid",L"Frosted Acrylic"};
+    const auto current=cfg.alternatePreset;
+    const AlternateMaterialPreset presets[]={AlternateMaterialPreset::Original,AlternateMaterialPreset::Matte,AlternateMaterialPreset::Frosted};
+    groupRow(y,120,card);y+=8;
+    for(int i=0;i<3;++i){
+     const int x=225+i*135;const bool active=current==presets[i];
+     const int target=hit(rc(x,y,128,104),L"materials.alternatePreset",ids[i]);
+     fill(x,y,128,104,active?RGB(39,137,224):card,11);
+     fill(x+2,y+2,124,100,active?RGB(57,57,61):blend(RGB(49,49,53),RGB(64,64,68),hover(target)),9);
+     fill(x+8,y+9,112,57,RGB(40,44,57),7);
+     // Stylized mini backdrop and pill, not a live/captured desktop thumbnail.
+     fill(x+17,y+19,25,36,RGB(76,112,183),12);
+     fill(x+50,y+16,32,36,RGB(200,146,65),12);
+     fill(x+89,y+21,22,30,RGB(61,163,140),11);
+     const bool translucent=i==2||(i==0&&cfg.appearanceGlass&&cfg.theme!=JunkiNotchTheme::Solid);
+     const COLORREF shell=i==1?RGB(26,27,29):i==2?RGB(45,49,58):RGB(12,14,19);
+     fill(x+14,y+30,100,22,i==2?RGB(123,130,143):shell,11);
+     fill(x+15,y+31,98,20,shell,10);
+     if(translucent){
+      fill(x+16,y+33,23,16,blend(shell,RGB(76,112,183),.32f),7);
+      fill(x+51,y+33,30,16,blend(shell,RGB(200,146,65),.32f),5);
+      fill(x+88,y+33,20,16,blend(shell,RGB(61,163,140),.32f),7);
+     }
+     fill(x+21,y+36,10,10,RGB(124,163,237),3);
+     fill(x+36,y+38,37,2,white,1);fill(x+36,y+42,25,2,gray,1);
+     for(int j=0;j<4;j++)fill(x+87+j*4,y+39-j%2*3,2,5+j%2*6,RGB(80,200,170),1);
+     txt(x+4,y+69,120,23,names[i],12,white,600,DT_CENTER);
+     if(active)icon(dc,rc(x+104,y+7,17,17),0xe73e,white,10);
+    }
+    y+=120;
+    row(tr(L"Original",L"Gốc"),tr(L"Restores your saved material, tint and appearance",L"Khôi phục vật liệu, sắc độ và giao diện đã lưu"),388);
+    row(L"Matte Solid",tr(L"Opaque neutral graphite with no decorative border",L"Nền than chì lì, không viền trang trí"),388);
+    row(L"Frosted Acrylic",tr(L"Lighter blur, subdued grain and a thin edge",L"Mờ nhẹ hơn, ít hạt và viền mảnh"),388);
+    if(current==AlternateMaterialPreset::Frosted){
+     section(tr(L"Glass",L"Kính"));
+     toggle(L"appearance.glass",tr(L"Glass effect",L"Hiệu ứng kính"),tr(L"Uses existing capture permissions and fallback",L"Dùng quyền nền và chế độ dự phòng hiện có"));
+    }
    }else if(detail==16){
     section(tr(L"Lookup",L"Tra cứu"));
     toggle(L"lyrics.onlineAuto",tr(L"Automatic",L"Tự động"),tr(L"Send track metadata to enabled sources",L"Gửi thông tin bài hát đến các nguồn đã bật"));

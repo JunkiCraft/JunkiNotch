@@ -1,0 +1,113 @@
+#include "../junkinotch.wh.cpp"
+#include <cstdio>
+int main(){
+    SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    winrt::init_apartment(winrt::apartment_type::single_threaded);
+    auto owner=std::make_unique<JunkiNotchUiController>();auto& u=*owner;u.studioSample=true;
+    u.mode=JunkiNotchVisualMode::Expanded;u.expandedActivity=ActivityId::Media;
+    ModSettings cfg;cfg.appearanceGlass=true;cfg.appearanceTint=20;cfg.liveBackdrop=true;
+    int count=0;
+    for(auto theme:{JunkiNotchTheme::Solid,JunkiNotchTheme::Acrylic,JunkiNotchTheme::LiquidGlass,JunkiNotchTheme::Mica})
+      for(auto app:{ThemeAppearance::Light,ThemeAppearance::Dark,ThemeAppearance::Auto})
+        for(bool trans:{false,true})for(bool glass:{false,true}){
+          cfg.theme=theme;cfg.themeAppearance=app;cfg.appearanceGlass=glass;
+          auto effective=ResolveEffectiveTheme(u,cfg);
+          auto mp=ResolveMaterialParameters(effective,cfg,trans,false,.45f,172.f,&u);
+          auto cap=ResolveCapturePolicyDecision(u,cfg,mp,false);
+          const auto& c=mp.tintColor;
+          printf("LEGACY %d %d %d %d %d %d %.6f %.6f %.6f %.6f %.6f %.6f %.6f %.6f %.6f %.6f %.6f %d %d %d %d\n",int(theme),int(app),trans,glass,int(effective),mp.isLight,mp.blurRadiusDip,mp.luminosityOpacity,mp.tintOpacity,c.r,c.g,c.b,mp.noiseOpacity,mp.borderAlpha,mp.materialOpacity,mp.specularStrength,mp.refractionStrength,int(cap.provider),cap.allowHostComposition,cap.allowWindowCapture,cap.allowDxgiCapture);
+          ++count;
+        }
+    printf("PASS %d legacy material configurations\n",count);
+    int fail=0;
+    auto test=[&](bool ok,const char* name){printf("%s %s\n",ok?"PASS":"FAIL",name);fail+=!ok;};
+    using P=AlternateMaterialPreset;using T=JunkiNotchTheme;
+    test(ParseAlternateMaterialPreset(L"missing")==P::Original&&ParseAlternateMaterialPreset(L"wac_matte")==P::Matte&&ParseAlternateMaterialPreset(L"wac_frosted")==P::Frosted,"stable IDs and default fallback");
+    cfg.theme=T::Mica;cfg.appearanceGlass=true;cfg.themeAppearance=ThemeAppearance::Dark;cfg.islandOpacity=100;
+    cfg.alternatePreset=P::Matte;auto matte=ResolveMaterialParameters(ResolveEffectiveTheme(u,cfg),cfg,true,false,.45f,172.f,&u);
+    test(matte.theme==T::Solid&&matte.alternatePreset==P::Matte&&matte.borderAlpha==0&&matte.tintColor.r>.06f&&!matte.useLiveBackdrop,"Matte is distinct borderless graphite, no capture");
+    cfg.alternatePreset=P::Frosted;auto frost=ResolveMaterialParameters(ResolveEffectiveTheme(u,cfg),cfg,true,false,.45f,172.f,&u);
+    test(frost.theme==T::Acrylic&&frost.alternatePreset==P::Frosted&&frost.blurRadiusDip<24.f&&frost.borderAlpha>.055f,"Frosted is distinct lighter blur and defined rim");
+    auto dec=ResolveCapturePolicyDecision(u,cfg,frost,false);
+    test(dec.allowHostComposition&&!dec.allowDxgiCapture,"Frosted reuses native acrylic policy");
+    cfg.liveBackdrop=false;dec=ResolveCapturePolicyDecision(u,cfg,frost,false);
+    test(!dec.allowWindowCapture&&!dec.allowDxgiCapture&&!dec.allowHostComposition,"disabled capture remains disabled");
+    cfg.liveBackdrop=true;auto noTrans=ResolveMaterialParameters(ResolveEffectiveTheme(u,cfg),cfg,false,false,.45f,172.f,&u);
+    dec=ResolveCapturePolicyDecision(u,cfg,noTrans,false);
+    test(noTrans.tintOpacity==1.f&&noTrans.noiseOpacity==0.f&&!dec.allowHostComposition&&!dec.allowWindowCapture&&!dec.allowDxgiCapture,"transparency off becomes opaque without capture");
+    u.highContrastActive=true;auto high=ResolveMaterialParameters(ResolveEffectiveTheme(u,cfg),cfg,false,false,.45f,172.f,&u);
+    test(high.alternatePreset==P::Original,"high contrast disables alternate styling");u.highContrastActive=false;
+    u.hasQuickTheme=true;u.quickTheme=T::Mica;
+    auto quick=ResolveMaterialParameters(ResolveEffectiveTheme(u,cfg),cfg,true,false,.45f,172.f,&u);
+    test(quick.theme==T::Mica&&quick.alternatePreset==P::Original,"legacy quick theme remains functional");u.hasQuickTheme=false;
+    cfg.appearanceGlass=false;auto off=ResolveMaterialParameters(ResolveEffectiveTheme(u,cfg),cfg,true,false,.45f,172.f,&u);
+    test(off.theme==T::Solid&&off.alternatePreset==P::Original,"Frosted respects Glass off");
+    cfg.appearanceGlass=true;cfg.alternatePreset=P::Original;test(ResolveEffectiveTheme(u,cfg)==T::Mica&&cfg.appearanceTint==20,"Original restores saved base and tint");
+    // Render actual native material primitives into the test surface, with no desktop capture.
+    cfg.liveBackdrop=false;cfg.diagnosticBackdrop=false;u.studioRasterScale=1;
+    g_rtState=u.runtimeState=std::make_shared<ModRuntimeState>();g_settings=cfg;
+    QueryPerformanceFrequency(&u.qpcFreq);
+    if(!InitD2DResources(u)||!EnsureRenderSurface(u,cfg))return 3;
+    u.spW.Snap(430);u.spH.Snap(172);u.spBotR.Snap(24);u.spAlpha.Snap(1);
+    auto geo=ComputeMaterialGeometry(u,cfg);
+    const auto rc=D2D1::RectF(0,0,float(u.canvasDipW),float(u.canvasDipH));
+    auto body=BuildMaterialPathGeometry(u.d2dFactory.Get(),geo,true);
+    auto sample=[&](const MaterialParameters& m,bool host){
+        u.rt->BeginDraw();u.rt->SetTransform(D2D1::Matrix3x2F::Identity());u.rt->Clear(D2D1::ColorF(0,0,0,0));
+        if(m.theme==T::Solid)RenderSolidSurface(u,body.Get(),m);
+        else if(host)RenderHostCompositionGlassSurface(u,geo,m,T::Acrylic,rc);
+        else RenderAcrylicSurface(u,cfg,m,nullptr,0,rc);
+        if(FAILED(u.rt->EndDraw()))return uint32_t(0);
+        GdiFlush();auto* px=static_cast<const uint32_t*>(u.dibBits);
+        return px[int(geo.topY+geo.h*.5f)*u.canvasPxW+int(geo.cx)];
+    };
+    auto solid=ResolveMaterialParameters(T::Solid,cfg,true,false,.45f,172.f,&u);
+    auto acrylic=ResolveMaterialParameters(T::Acrylic,cfg,true,false,.45f,172.f,&u);
+    auto pSolid=sample(solid,false),pMatte=sample(matte,false),pAcrylic=sample(acrylic,true),pFrost=sample(frost,true);
+    test((pSolid>>24)>250&&(pMatte>>24)>250&&pMatte!=pSolid,"native Solid and Matte pixels differ");
+    test((pFrost>>24)>60&&(pFrost>>24)<(pAcrylic>>24),"native host Frosted transmits more than legacy Acrylic");
+    auto pFallback=sample(frost,false),pOff=sample(noTrans,false);
+    test((pFallback>>24)>180&&(pFallback>>24)<250&&(pOff>>24)>=252,"Frosted no-frame fallback retained and transparency off opaque");
+    printf("PIXELS legacy-solid=%08x matte=%08x legacy-acrylic=%08x frost=%08x fallback=%08x disabled=%08x\n",pSolid,pMatte,pAcrylic,pFrost,pFallback,pOff);
+    // Settings menu: real hit targets, including the existing reduced motion controls.
+    using namespace GearSettings;
+    view=std::make_unique<View>();auto& v=*view;v.owner=&u;v.page=3;v.focusIndex=1;
+    WNDCLASSW wc{};wc.lpfnWndProc=GearSettings::proc;wc.hInstance=GetModuleHandleW(nullptr);wc.lpszClassName=L"JunkiMaterialPresetQA";
+    if(!RegisterClassW(&wc))return 4;
+    HWND h=CreateWindowExW(0,wc.lpszClassName,L"QA",WS_POPUP,0,0,654,584,nullptr,nullptr,wc.hInstance,nullptr);
+    if(!h)return 5;
+    StudioData::current[L"appearance.glass"]=L"1";StudioData::current[L"appearance.islandStyle"]=L"notch";
+    StudioData::current[L"appearance.reducedMotion"]=L"auto";StudioData::current[L"materials.alternatePreset"]=L"original";
+    for(float scale:{1.f,1.25f,1.5f})for(auto lang:{UiLang::En,UiLang::Vi}){
+        cfg.resolvedLang=lang;g_settings=cfg;v.dpi=scale;
+        SetWindowPos(h,nullptr,0,0,v.px(654),v.px(584),SWP_NOZORDER|SWP_NOACTIVATE);
+        v.go(3);v.draw();
+        auto findTarget=[&](const wchar_t* key,const wchar_t* val){
+            return std::find_if(v.targets.begin(),v.targets.end(),[&](const auto& t){return t.key==key&&t.value==val;});
+        };
+        const auto entry=findTarget(L"detail",L"17");
+        const auto reduced=findTarget(L"appearance.reducedMotion",L"auto");
+        bool valid=entry!=v.targets.end()&&reduced!=v.targets.end()&&reduced->r.bottom<=v.px(584);
+        if(entry!=v.targets.end()){auto target=*entry;v.apply(target);Sleep(350);v.draw();}
+        valid&=v.detail==17;
+        for(auto key:{L"original",L"wac_matte",L"wac_frosted"}){
+            auto t=findTarget(L"materials.alternatePreset",key);
+            if(t==v.targets.end()){valid=false;continue;}
+            const RECT r=t->r;const auto idx=v.find({(r.left+r.right)/2,(r.top+r.bottom)/2});
+            valid&=r.left>=0&&r.right<=v.px(654)&&r.top>=0&&r.bottom<=v.px(584)&&idx>=0&&v.targets[idx].key==L"materials.alternatePreset"&&v.targets[idx].value==key;
+        }
+        if(scale==1.f&&lang==UiLang::En){
+            HBITMAP bmp=(HBITMAP)GetCurrentObject(v.frame.dc,OBJ_BITMAP);BITMAP bm{};GetObjectW(bmp,sizeof bm,&bm);GdiFlush();
+            BITMAPINFO bi{};bi.bmiHeader={40,bm.bmWidth,-bm.bmHeight,1,32,BI_RGB,0,0,0,0,0};
+            std::vector<BYTE> data(4*bm.bmWidth*bm.bmHeight);
+            if(GetDIBits(v.frame.dc,bmp,0,bm.bmHeight,data.data(),&bi,DIB_RGB_COLORS)){
+                BITMAPFILEHEADER fh{0x4d42,DWORD(54+data.size()),0,0,54};auto f=fopen("material-presets.bmp","wb");
+                if(f){fwrite(&fh,14,1,f);fwrite(&bi.bmiHeader,40,1,f);fwrite(data.data(),data.size(),1,f);fclose(f);}
+            }
+        }
+        v.back();valid&=v.detail==0&&v.page==3;
+        printf("%s settings presets and old controls at %d%% %s\n",valid?"PASS":"FAIL",int(scale*100),lang==UiLang::En?"EN":"VI");fail+=!valid;
+    }
+    DestroyWindow(h);
+    return count==48&&fail==0?0:1;
+}

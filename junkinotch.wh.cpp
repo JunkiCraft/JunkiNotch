@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.229
+// @version         3.9.0-rc.3-pro.230
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -45,7 +45,7 @@ Windows app notifications require the separate JunkiNotch Notifications Bridge. 
 
 Online lyrics lookup sends track metadata to enabled providers. It is off by default on a new configuration. Weather uses Open-Meteo and location search. Ask JunkiNotch sends your prompts to Google Gemini when enabled. Gemini credentials and the optional private Google Calendar iCal address are stored in Windows Credential Manager. Calendar access is read-only.
 
-**Clear Liquid Glass:** capture-visible transparent tint and geometry-only directional rims by default, with no monitor/window/wallpaper sampling or native blur. It can appear in desktop capture; application-window capture may omit independent overlays. **Advanced real refraction:** explicit opt-in, excluded from capture while active. Windows-protected areas remain masked; transient monitor pixels are processed locally in memory and never saved or uploaded. If capture is denied or fails, Clear retains the capture-free look. Real refraction stops when locked or hidden by fullscreen/screenshot workflows. Other themes retain their original capture policy.
+**Clear Liquid Glass:** capture-visible transparent tint and geometry-only directional rims. Floating Pill may use a bounded native Windows linear magnification lens through the system control, with no monitor/window pixel readback by the mod, wallpaper or native blur. The lens retires to tint/rims if unsupported or unsafe; it is not the nonlinear real-refraction shader. It can appear in desktop capture; application-window capture may omit independent overlays. **Advanced real refraction:** explicit opt-in, excluded from capture while active. Windows-protected areas remain masked; transient monitor pixels are processed locally in memory and never saved or uploaded. If capture is denied or fails, Clear retains the capture-free look. Real refraction stops when locked or hidden by fullscreen/screenshot workflows. Other themes retain their original capture policy.
 
 Find the project and Bridge source in the [JunkiNotch repository](https://github.com/JunkiCraft/JunkiNotch). External providers have their own terms; Megalobiz is personal, non-commercial use only. Weather data is from Open-Meteo (CC BY 4.0) and GeoNames.
 */
@@ -287,6 +287,7 @@ constexpr UINT_PTR kTimerScreenshotStepId  = 5;
 constexpr UINT_PTR kTimerScreenshotRestId  = 6;
 constexpr UINT_PTR kTimerTooltipId         = 7;
 constexpr UINT_PTR kTimerGlassRefreshId = 192;
+constexpr UINT_PTR kTimerNativeClearLensId = 193;
 constexpr UINT_PTR kTimerAppBurstId        = 168;
 
 constexpr int kCanvasPaddingX = 64;
@@ -10178,6 +10179,34 @@ static const std::wstring& SettingsVersionLabel() {
     return label;
 }
 
+// Capture-visible native window lens. The system Magnification control
+// composites underlying pixels; the mod never acquires or reads its texture.
+// Only window-scoped APIs are used, not full-screen/input/accessibility settings.
+struct NativeMagTransform {float v[3][3];};
+struct NativeClearLensPlan {
+    RECT destination{},source{};
+    float zoom=1.f;
+    int cornerDiameter=0;
+};
+struct NativeClearLens {
+    using FnInit=BOOL(WINAPI*)();
+    using FnSetTransform=BOOL(WINAPI*)(HWND,NativeMagTransform*);
+    using FnGetTransform=BOOL(WINAPI*)(HWND,NativeMagTransform*);
+    using FnSetFilter=BOOL(WINAPI*)(HWND,DWORD,int,HWND*);
+    using FnGetFilter=int(WINAPI*)(HWND,DWORD*,int,HWND*);
+    using FnSetSource=BOOL(WINAPI*)(HWND,RECT);
+    using FnGetSource=BOOL(WINAPI*)(HWND,RECT*);
+    FnSetTransform setTransform=nullptr;FnGetTransform getTransform=nullptr;
+    FnSetFilter setFilter=nullptr;FnGetFilter getFilter=nullptr;
+    FnSetSource setSource=nullptr;FnGetSource getSource=nullptr;
+    HWND host=nullptr,control=nullptr;
+    HWND foreground=nullptr,input=nullptr;
+    HMONITOR monitor=nullptr;NativeClearLensPlan plan{};
+    bool initialized=false,classAcquired=false,visible=false,failed=false;
+    DWORD error=ERROR_SUCCESS;
+    ULONGLONG lastRefresh=0;
+    uint64_t successfulRefreshes=0;
+};
 struct HostCompositionUnderlay {
     bool refreshGlass = false;
     bool glassRequested = false;
@@ -11745,6 +11774,7 @@ struct JunkiNotchUiController {
 
     BackdropProvider backdrop;
     HostCompositionUnderlay hostComp;
+    NativeClearLens nativeClearLens;
     WindowCaptureState wgcCap;
     BackdropProviderKind activeBackdropKind = BackdropProviderKind::None;
     MaterialResourceCache matCache;
@@ -12652,8 +12682,89 @@ static void PurgeClearDxgiBackdrop(JunkiNotchUiController& ui){
 
 static void DestroyHostCompositionUnderlay(JunkiNotchUiController& ui);
 static void DestroyWindowCaptureProvider(JunkiNotchUiController& ui);
+static constexpr wchar_t kNativeClearLensClass[]=L"JunkiNotchNativeClearLensHostV1";
+// Process-local leases serialize initialization and avoid uninitializing the
+// system magnifier while another same-process controller still has a host.
+struct SharedNativeLensRuntime {
+    std::mutex mutex;HMODULE dll=nullptr;NativeClearLens::FnInit uninit=nullptr;
+    unsigned users=0,classUsers=0;bool unavailable=false;
+};
+static SharedNativeLensRuntime g_nativeLensRuntime;
+static LRESULT CALLBACK NativeClearLensWndProc(HWND,UINT,WPARAM,LPARAM);
+static bool AcquireNativeMagRuntime(NativeClearLens& lens){
+    auto& rt=g_nativeLensRuntime;std::lock_guard<std::mutex> guard(rt.mutex);
+    if(rt.unavailable)return false;
+    const bool first=rt.users==0;
+    HMODULE dll=first?LoadLibraryExW(L"Magnification.dll",nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32):rt.dll;
+    if(!dll)return false;
+    auto init=reinterpret_cast<NativeClearLens::FnInit>(GetProcAddress(dll,"MagInitialize"));
+    auto uninit=reinterpret_cast<NativeClearLens::FnInit>(GetProcAddress(dll,"MagUninitialize"));
+    lens.setTransform=reinterpret_cast<NativeClearLens::FnSetTransform>(GetProcAddress(dll,"MagSetWindowTransform"));
+    lens.getTransform=reinterpret_cast<NativeClearLens::FnGetTransform>(GetProcAddress(dll,"MagGetWindowTransform"));
+    lens.setFilter=reinterpret_cast<NativeClearLens::FnSetFilter>(GetProcAddress(dll,"MagSetWindowFilterList"));
+    lens.getFilter=reinterpret_cast<NativeClearLens::FnGetFilter>(GetProcAddress(dll,"MagGetWindowFilterList"));
+    lens.setSource=reinterpret_cast<NativeClearLens::FnSetSource>(GetProcAddress(dll,"MagSetWindowSource"));
+    lens.getSource=reinterpret_cast<NativeClearLens::FnGetSource>(GetProcAddress(dll,"MagGetWindowSource"));
+    if(!init||!uninit||!lens.setTransform||!lens.getTransform||!lens.setFilter||!lens.getFilter||!lens.setSource||!lens.getSource||
+       (first&&!init())){if(first)FreeLibrary(dll);return false;}
+    if(first){rt.dll=dll;rt.uninit=uninit;}
+    ++rt.users;lens.initialized=true;return true;
+}
+static void ReleaseNativeMagRuntime(NativeClearLens& lens){
+    if(!lens.initialized)return;
+    auto& rt=g_nativeLensRuntime;std::lock_guard<std::mutex> guard(rt.mutex);
+    lens.initialized=false;
+    if(!rt.users||--rt.users)return;
+    // If the OS refuses uninitialization, do not unload an uncertain live
+    // runtime or attempt new native lenses. All our hosts are already gone.
+    if(!rt.uninit||!rt.uninit()){rt.unavailable=true;return;}
+    if(rt.dll)FreeLibrary(rt.dll);
+    rt.dll=nullptr;rt.uninit=nullptr;
+}
+static bool AcquireNativeLensClass(NativeClearLens& lens){
+    auto& rt=g_nativeLensRuntime;std::lock_guard<std::mutex> guard(rt.mutex);
+    const HINSTANCE inst=GetModuleHandleW(nullptr);WNDCLASSW wc{};
+    if(GetClassInfoW(inst,kNativeClearLensClass,&wc)){
+        if(wc.lpfnWndProc!=NativeClearLensWndProc)return false;
+    }else{
+        wc={};wc.lpfnWndProc=NativeClearLensWndProc;wc.hInstance=inst;wc.lpszClassName=kNativeClearLensClass;
+        if(!RegisterClassW(&wc))return false;
+    }
+    ++rt.classUsers;lens.classAcquired=true;return true;
+}
+static void ReleaseNativeLensClass(NativeClearLens& lens){
+    if(!lens.classAcquired)return;
+    auto& rt=g_nativeLensRuntime;std::lock_guard<std::mutex> guard(rt.mutex);
+    lens.classAcquired=false;
+    if(!rt.classUsers||--rt.classUsers)return;
+    const HINSTANCE inst=GetModuleHandleW(nullptr);WNDCLASSW wc{};
+    if(GetClassInfoW(inst,kNativeClearLensClass,&wc)&&wc.lpfnWndProc==NativeClearLensWndProc)
+        UnregisterClassW(kNativeClearLensClass,inst); // last tracked host is gone
+}
+static void DestroyNativeClearLens(JunkiNotchUiController& ui,bool resetFailure=true){
+    auto& lens=ui.nativeClearLens;
+    if(ui.hwnd&&IsWindow(ui.hwnd))KillTimer(ui.hwnd,kTimerNativeClearLensId);
+    if(lens.host&&IsWindow(lens.host)){
+        ShowWindow(lens.host,SW_HIDE); // no captured surface may outlive the owned UI
+        if(HRGN empty=CreateRectRgn(0,0,0,0)){if(!SetWindowRgn(lens.host,empty,FALSE))DeleteObject(empty);}
+    }
+    // Destroying the owned top-level host also destroys its child control.
+    // On an unexpected destruction error keep the empty/hidden host and
+    // runtime lease for later teardown; do not uninitialize a live control.
+    if(lens.host&&IsWindow(lens.host)&&!DestroyWindow(lens.host)){
+        lens.failed=true;lens.error=GetLastError();lens.visible=false;return;
+    }
+    if(lens.control&&IsWindow(lens.control)&&!DestroyWindow(lens.control)){
+        lens.failed=true;lens.error=GetLastError();lens.visible=false;return;
+    }
+    ReleaseNativeLensClass(lens);
+    ReleaseNativeMagRuntime(lens);
+    const bool failed=!resetFailure&&lens.failed;const DWORD error=failed?lens.error:ERROR_SUCCESS;
+    lens={};lens.failed=failed;lens.error=error;
+}
 
 static void DestroyBackdropResources(JunkiNotchUiController& ui) {
+    DestroyNativeClearLens(ui);
     if(ui.clearGpu.wacShader)ui.clearGpu.wacShader->invalidate();
     ui.clearGpu.wacShaderPresented=false;
     MaterialResourceCache& mc = ui.matCache;
@@ -12927,7 +13038,7 @@ static void NoteWacShaderPresented(JunkiNotchUiController& ui,bool shader){
     auto fill=[&](WacShaderQaRecord& record,DWORD version){
         record.version=version;record.shaderFrames=gpu.wacShaderFramesPresented;
         record.fallbackFrames=gpu.wacFallbackFramesPresented;record.lastTick=now;
-        record.path=shader?1u:gpu.active?2u:0u;record.reserved=shader?0u:static_cast<DWORD>(gpu.wacLastReject);
+        record.path=shader?1u:gpu.active?2u:ui.nativeClearLens.visible?3u:0u;record.reserved=shader?0u:static_cast<DWORD>(gpu.wacLastReject);
     };
     if(HANDLE mapping=OpenFileMappingW(FILE_MAP_WRITE,FALSE,L"Local\\JunkiNotch_WacShaderQA_v1")){
         if(auto* r=static_cast<WacShaderQaRecord*>(MapViewOfFile(mapping,FILE_MAP_WRITE,0,0,sizeof(WacShaderQaRecord)))){
@@ -17211,6 +17322,7 @@ static void MirrorInputRegionToUnderlay(JunkiNotchUiController& ui) {
 }
 
 static void HideInteractiveInputWindow(JunkiNotchUiController& ui) {
+    if(ui.nativeClearLens.host)DestroyNativeClearLens(ui);
     if (!ui.inputHwnd || !IsWindow(ui.inputHwnd)) return;
     if (GetCapture() == ui.inputHwnd) {
         ReleaseCapture();
@@ -17367,6 +17479,7 @@ static void RepositionOverlayWindow(JunkiNotchUiController& ui, const ModSetting
     int x = monCx - ui.canvasPxW / 2;
     int y = ui.monRect.top;
     if (x != ui.lastWinX || y != ui.lastWinY) {
+        DestroyNativeClearLens(ui);
         if(ui.activeBackdropKind==BackdropProviderKind::DesktopDuplication)PurgeClearDxgiBackdrop(ui);
         ui.lastWinX = x;
         ui.lastWinY = y;
@@ -17425,6 +17538,7 @@ struct CapturePolicyDecision {
     // No native backdrop, wallpaper or screen/window sampling. Direct tint
     // and geometry-only rim maintain the Clear look without captured pixels.
     bool clearCaptureFreeSurface=false;
+    bool allowNativeClearLens=false; // only visible Clear, never advanced cooldown
 };
 
 static bool GlassHostRetryDue(const HostCompositionUnderlay& hc, ULONGLONG now) {
@@ -17454,7 +17568,10 @@ static CapturePolicyDecision ResolveCapturePolicyDecision(
         if(cfg.clearGlassRealOptics&&liveAllowed&&(!ui.clearDxgiRetryAt||GetTickCount64()>=ui.clearDxgiRetryAt)){
             dec.provider=BackdropProviderKind::DesktopDuplication;
             dec.allowDxgiCapture=true;dec.desiredAffinity=WDA_EXCLUDEFROMCAPTURE;
-        }else dec.clearCaptureFreeSurface=true;
+        }else{
+            dec.clearCaptureFreeSurface=true;
+            dec.allowNativeClearLens=!cfg.clearGlassRealOptics&&liveAllowed;
+        }
         return dec;
     }
     if (liveAllowed) {
@@ -17555,6 +17672,9 @@ static void RetryClearDxgi(JunkiNotchUiController& ui,const wchar_t* reason,HRES
     ui.backdrop.lastRetryMs=GetTickCount64();
 }
 static bool ApplyCapturePolicy(JunkiNotchUiController& ui, const CapturePolicyDecision& dec) {
+    if(!dec.allowNativeClearLens||ui.hiddenByFullscreen||ui.screenshotHiding||ui.workstationLocked||!IsWindowVisible(ui.hwnd)){
+        if(ui.nativeClearLens.host||ui.nativeClearLens.failed)DestroyNativeClearLens(ui);
+    }
     if(ui.hiddenByFullscreen||ui.screenshotHiding||ui.workstationLocked||!IsWindowVisible(ui.hwnd))HideClearGpuVisual(ui);
     if(ui.activeBackdropKind==BackdropProviderKind::DesktopDuplication&&!dec.allowDxgiCapture){
         PrepareClearDxgiExit(ui);PurgeClearDxgiBackdrop(ui);
@@ -17609,6 +17729,184 @@ static bool ApplyCapturePolicy(JunkiNotchUiController& ui, const CapturePolicyDe
         }
     }
     return ui.displayAffinityExcluded;
+}
+
+// Plan in physical pixels only: destination is the main Floating Pill body;
+// source is centered, never outside that body or the owning monitor.
+static bool MakeNativeClearLensPlan(const MaterialGeometry& g,int originX,int originY,
+                                    const RECT& monitor,float magnify,NativeClearLensPlan& out){
+    if(g.isNotch||g.isFlushNotch||g.h<12.f||g.w<12.f||!std::isfinite(magnify)||magnify<=1.001f||magnify>1.5f||
+       !std::isfinite(g.dpiScale)||g.dpiScale<=0.f||!std::isfinite(g.left)||!std::isfinite(g.right)||
+       !std::isfinite(g.topY)||!std::isfinite(g.bottom)||!std::isfinite(g.botR))return false;
+    const double sc=g.dpiScale;
+    const double dl=originX+std::floor(double(g.left)*sc),dt=originY+std::floor(double(g.topY)*sc);
+    const double dr=originX+std::ceil(double(g.right)*sc),db=originY+std::ceil(double(g.bottom)*sc);
+    if(dl<monitor.left||dt<monitor.top||dr>monitor.right||db>monitor.bottom||dr-dl<4||db-dt<4||
+       dr-dl>LONG_MAX||db-dt>LONG_MAX)return false;
+    const RECT dest{LONG(dl),LONG(dt),LONG(dr),LONG(db)};
+    const LONG w=dest.right-dest.left,h=dest.bottom-dest.top;
+    // Ceil the source dimensions so the uniform transform fills every pixel.
+    const LONG sw=std::clamp(LONG(std::ceil(w/magnify)),1L,w),sh=std::clamp(LONG(std::ceil(h/magnify)),1L,h);
+    const LONG sx=dest.left+(w-sw)/2,sy=dest.top+(h-sh)/2;
+    const RECT src{sx,sy,sx+sw,sy+sh};
+    if(src.left<dest.left||src.top<dest.top||src.right>dest.right||src.bottom>dest.bottom)return false;
+    // Inset one physical pixel so binary host clipping can't protrude into
+    // the anti-aliased foreground silhouette; the outer rim is still D2D AA.
+    const int diameter=int(std::clamp(std::round(double(g.botR)*sc*2.0)-2.0,1.0,double(std::min(w,h))-2.0));
+    out={dest,src,magnify,diameter};return true;
+}
+static bool SameNativeClearLensPlan(const NativeClearLensPlan& a,const NativeClearLensPlan& b){
+    return EqualRect(&a.destination,&b.destination)&&EqualRect(&a.source,&b.source)&&a.zoom==b.zoom&&a.cornerDiameter==b.cornerDiameter;
+}
+static LRESULT CALLBACK NativeClearLensWndProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
+    if(msg==WM_NCHITTEST)return HTTRANSPARENT;
+    if(msg==WM_MOUSEACTIVATE)return MA_NOACTIVATE;
+    return DefWindowProcW(hwnd,msg,wp,lp);
+}
+static bool NativeLensExactVisibleAffinity(HWND hwnd){
+    DWORD actual=~DWORD(0);return hwnd&&IsWindow(hwnd)&&GetWindowDisplayAffinity(hwnd,&actual)&&actual==WDA_NONE;
+}
+static bool FailNativeClearLens(JunkiNotchUiController& ui,DWORD error){
+    ui.nativeClearLens.failed=true;ui.nativeClearLens.error=error?error:ERROR_GEN_FAILURE;
+    DestroyNativeClearLens(ui,false);ui.renderDirty=true;return false;
+}
+static bool NativeLensOwnWindow(HWND hwnd){
+    DWORD pid=0;return hwnd&&IsWindow(hwnd)&&GetWindowThreadProcessId(hwnd,&pid)==GetCurrentThreadId()&&pid==GetCurrentProcessId();
+}
+static bool NativeLensVerifyFilter(const NativeClearLens& lens){
+    if(!lens.getFilter||!NativeLensOwnWindow(lens.host)||!NativeLensOwnWindow(lens.foreground)||!NativeLensOwnWindow(lens.input))return false;
+    DWORD mode=~DWORD(0);HWND actual[3]{};
+    if(lens.getFilter(lens.control,&mode,0,nullptr)!=3||mode!=0)return false;
+    mode=~DWORD(0);
+    if(lens.getFilter(lens.control,&mode,3,actual)!=3||mode!=0)return false;
+    const HWND expected[]={lens.host,lens.foreground,lens.input};
+    for(HWND h:expected)if(std::count(std::begin(actual),std::end(actual),h)!=1)return false;
+    return true;
+}
+static bool NativeLensApplyFilter(NativeClearLens& lens){
+    // MW_FILTERMODE_EXCLUDE (0); no foreign window is put on the filter list.
+    if(!NativeLensOwnWindow(lens.host)||!NativeLensOwnWindow(lens.foreground)||!NativeLensOwnWindow(lens.input)||
+       !IsWindowVisible(lens.foreground)||!IsWindowVisible(lens.input))return false;
+    HWND exclude[]={lens.host,lens.foreground,lens.input};
+    return lens.setFilter&&lens.setFilter(lens.control,0,3,exclude)&&NativeLensVerifyFilter(lens);
+}
+static bool NativeLensSetSource(NativeClearLens& lens,const RECT& src){
+    if(!lens.setSource||!lens.getSource||!lens.setSource(lens.control,src))return false;
+    RECT actual{};return lens.getSource(lens.control,&actual)&&EqualRect(&src,&actual);
+}
+static bool NativeLensTransform(NativeClearLens& lens,float zoom){
+    NativeMagTransform t{},actual{};t.v[0][0]=t.v[1][1]=zoom;t.v[2][2]=1.f;
+    if(!lens.setTransform||!lens.getTransform||!lens.setTransform(lens.control,&t)||!lens.getTransform(lens.control,&actual))return false;
+    for(int y=0;y<3;++y)for(int x=0;x<3;++x)if(!std::isfinite(actual.v[y][x])||std::abs(actual.v[y][x]-t.v[y][x])>.0001f)return false;
+    return true;
+}
+static bool CreateNativeClearLens(JunkiNotchUiController& ui,const NativeClearLensPlan& plan){
+    auto& lens=ui.nativeClearLens;
+    if(!AcquireNativeMagRuntime(lens)||!AcquireNativeLensClass(lens))return false;
+    const HINSTANCE inst=GetModuleHandleW(nullptr);
+    lens.foreground=ui.hwnd;lens.input=ui.inputHwnd;lens.monitor=ui.hMon;
+    const auto& d=plan.destination;const int w=d.right-d.left,h=d.bottom-d.top;
+    lens.host=CreateWindowExW(WS_EX_TOPMOST|WS_EX_LAYERED|WS_EX_TRANSPARENT|WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW,
+        kNativeClearLensClass,L"",WS_POPUP|WS_CLIPCHILDREN,d.left,d.top,w,h,nullptr,nullptr,inst,nullptr);
+    if(!lens.host||!SetLayeredWindowAttributes(lens.host,0,255,LWA_ALPHA))return false;
+    // Until filter, source, affinity, and ordering all pass, no pixels can
+    // be visible from the owned native host.
+    HRGN empty=CreateRectRgn(0,0,0,0);
+    if(!empty)return false;
+    if(!SetWindowRgn(lens.host,empty,FALSE)){DeleteObject(empty);return false;}
+    if(!SetWindowDisplayAffinity(lens.host,WDA_NONE)||!NativeLensExactVisibleAffinity(lens.host))return false;
+    lens.control=CreateWindowExW(0,L"Magnifier",L"",WS_CHILD|WS_VISIBLE,0,0,w,h,lens.host,nullptr,inst,nullptr);
+    return lens.control!=nullptr;
+}
+static bool NativeLensSafety(const JunkiNotchUiController& ui,const NativeClearLens& lens){
+    return NativeLensOwnWindow(lens.host)&&NativeLensOwnWindow(lens.control)&&GetParent(lens.control)==lens.host&&
+       lens.foreground==ui.hwnd&&lens.input==ui.inputHwnd&&lens.monitor==ui.hMon&&
+       NativeLensExactVisibleAffinity(lens.host)&&NativeLensExactVisibleAffinity(ui.hwnd)&&NativeLensExactVisibleAffinity(ui.inputHwnd)&&
+       IsWindowVisible(ui.hwnd)&&IsWindowVisible(ui.inputHwnd)&&
+       (GetWindowLongPtrW(lens.host,GWL_EXSTYLE)&(WS_EX_LAYERED|WS_EX_TRANSPARENT|WS_EX_NOACTIVATE))==(WS_EX_LAYERED|WS_EX_TRANSPARENT|WS_EX_NOACTIVATE);
+}
+static bool NativeLensOrdered(const JunkiNotchUiController& ui,const NativeClearLens& lens){
+    return GetWindow(ui.inputHwnd,GW_HWNDNEXT)==ui.hwnd&&GetWindow(ui.hwnd,GW_HWNDNEXT)==lens.host;
+}
+static bool NativeLensRefreshContent(NativeClearLens& lens, const RECT& src){
+    // No callback, no GetDC/readback. The system control alone samples the
+    // permitted underlying desktop and its protected-content policy applies.
+    if(!NativeLensSetSource(lens,src)||!InvalidateRect(lens.control,nullptr,TRUE))return false;
+    lens.lastRefresh=GetTickCount64();++lens.successfulRefreshes;
+    return true;
+}
+static bool SyncNativeClearLens(JunkiNotchUiController& ui,const ModSettings& cfg,const MaterialGeometry& g,
+                                const CapturePolicyDecision& policy,bool forceRefresh=false){
+    auto& lens=ui.nativeClearLens;
+    const bool eligible=policy.allowNativeClearLens&&policy.clearCaptureFreeSurface&&
+        !cfg.clearGlassRealOptics&&cfg.liveBackdrop&&cfg.appearanceGlass&&cfg.alternatePreset==AlternateMaterialPreset::ClearGlass&&
+        !cfg.diagnosticBackdrop&&!ui.hasQuickTheme&&!ui.studioSample&&!ui.clearGpu.active&&ui.clearCpuSurface&&
+        ui.systemTransparencyEnabled&&!ui.highContrastActive&&!ui.workstationLocked&&!ui.hiddenByFullscreen&&!ui.screenshotHiding&&
+        IsActiveRuntime(ui.runtimeState)&&ui.inputFrame&&ui.inputVisible&&NativeLensOwnWindow(ui.hwnd)&&NativeLensOwnWindow(ui.inputHwnd)&&
+        IsWindowVisible(ui.hwnd)&&IsWindowVisible(ui.inputHwnd)&&ui.clearCaptureAffinityVerified&&!ui.clearDxgiReleaseAffinityPending;
+    NativeClearLensPlan wanted{};
+    if(!eligible||!MakeNativeClearLensPlan(g,ui.lastWinX,ui.lastWinY,ui.monRect,cfg.clearGlassMagnify*.01f,wanted)){
+        if(lens.host)DestroyNativeClearLens(ui);
+        return false;
+    }
+    if(lens.failed)return false; // do not flicker or retry on every frame
+    if(!NativeLensExactVisibleAffinity(ui.hwnd)||!NativeLensExactVisibleAffinity(ui.inputHwnd)){
+        if(lens.host)return FailNativeClearLens(ui,ERROR_ACCESS_DENIED);
+        return false;
+    }
+    const bool startup=!lens.host;
+    if(startup&&!CreateNativeClearLens(ui,wanted))return FailNativeClearLens(ui,GetLastError());
+    if(!NativeLensSafety(ui,lens))return FailNativeClearLens(ui,ERROR_ACCESS_DENIED);
+    const bool changed=startup||!SameNativeClearLensPlan(lens.plan,wanted);
+    const bool orderRepair=!NativeLensOrdered(ui,lens);
+    if(changed||orderRepair){
+        const auto& d=wanted.destination;const int w=d.right-d.left,h=d.bottom-d.top;
+        // Foreground and input were already presented before this call. On the
+        // first frame host has an empty native region. Later geometry changes
+        // keep the same host/child, no new capture route or window recreation.
+        if(!SetWindowPos(lens.host,ui.hwnd,d.left,d.top,w,h,SWP_NOACTIVATE|SWP_NOOWNERZORDER)||
+           !SetWindowPos(lens.control,nullptr,0,0,w,h,SWP_NOACTIVATE|SWP_NOZORDER))
+            return FailNativeClearLens(ui,GetLastError());
+        if((startup||lens.plan.zoom!=wanted.zoom)&&!NativeLensTransform(lens,wanted.zoom))
+            return FailNativeClearLens(ui,ERROR_GEN_FAILURE);
+        // Stable owned HWND identities need no filter rewrite on every size.
+        const bool filterOkay=startup||orderRepair?NativeLensApplyFilter(lens):NativeLensVerifyFilter(lens);
+        if(!filterOkay||!NativeLensRefreshContent(lens,wanted.source))
+            return FailNativeClearLens(ui,ERROR_GEN_FAILURE);
+        if(startup){
+            // Visible foreground and input must be part of the exact filter
+            // before the host is visible. Reapply after host is shown EMPTY.
+            if(!SetWindowPos(lens.host,ui.hwnd,d.left,d.top,w,h,SWP_NOACTIVATE|SWP_NOOWNERZORDER|SWP_SHOWWINDOW)||
+               !NativeLensSafety(ui,lens)||!NativeLensOrdered(ui,lens)||!NativeLensApplyFilter(lens)||
+               !NativeLensRefreshContent(lens,wanted.source))
+                return FailNativeClearLens(ui,ERROR_GEN_FAILURE);
+            // Source readback and invalidation completed with an empty host;
+            // allow that compositor transaction to settle before revealing it.
+            if(FAILED(DwmFlush()))return FailNativeClearLens(ui,ERROR_GEN_FAILURE);
+        }
+        if(!NativeLensSafety(ui,lens)||!NativeLensOrdered(ui,lens)||!NativeLensVerifyFilter(lens))
+            return FailNativeClearLens(ui,ERROR_ACCESS_DENIED);
+        if(changed){
+            HRGN region=CreateRoundRectRgn(1,1,w-1,h-1,wanted.cornerDiameter,wanted.cornerDiameter);
+            if(!region)return FailNativeClearLens(ui,GetLastError());
+            if(!SetWindowRgn(lens.host,region,FALSE)){DeleteObject(region);return FailNativeClearLens(ui,GetLastError());}
+            if(!InvalidateRect(lens.control,nullptr,TRUE))return FailNativeClearLens(ui,GetLastError());
+        }
+        lens.plan=wanted;lens.visible=true;
+        if(startup&&!SetTimer(ui.hwnd,kTimerNativeClearLensId,33,nullptr))return FailNativeClearLens(ui,GetLastError());
+    }else{
+        if(!NativeLensVerifyFilter(lens))return FailNativeClearLens(ui,ERROR_ACCESS_DENIED);
+        if(forceRefresh&&GetTickCount64()-lens.lastRefresh>=28&&!NativeLensRefreshContent(lens,wanted.source))
+            return FailNativeClearLens(ui,ERROR_GEN_FAILURE);
+    }
+    if(!IsWindowVisible(lens.host)||!NativeLensSafety(ui,lens)||!NativeLensOrdered(ui,lens))
+        return FailNativeClearLens(ui,ERROR_ACCESS_DENIED);
+    // A layered transparent host may never steal a click. Actual input
+    // remains on the original exact sibling, independent from the lens clip.
+    const auto& d=wanted.destination;const POINT center{d.left+(d.right-d.left)/2,d.top+(d.bottom-d.top)/2};
+    const HWND hit=WindowFromPoint(center);
+    if(hit&&(hit==lens.host||IsChild(lens.host,hit)))return FailNativeClearLens(ui,ERROR_ACCESS_DENIED);
+    return lens.visible;
 }
 
 static int ResolveFocusedHitIndex(const JunkiNotchUiController& ui, bool drawing=false) {
@@ -34269,7 +34567,6 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
     ui.pageTiming.Mark(8);
     if(ulwOk)prepareDockPage();
     if (!ulwOk) { morph.reset();ui.renderDirty=true; return; }
-    NoteWacShaderPresented(ui,wacShaderFrame); // only after successful Present
     if(ui.clearGpuRestoreVisible&&!ui.hiddenByFullscreen&&!ui.screenshotHiding&&!ui.workstationLocked){ShowWindow(ui.hwnd,SW_SHOWNOACTIVATE);ui.clearGpuRestoreVisible=false;}
     if(ui.clearGpu.active&&ui.clearGpu.visualHwnd&&IsWindowVisible(ui.hwnd)&&!ui.hiddenByFullscreen&&!ui.screenshotHiding&&!ui.workstationLocked&&!IsWindowVisible(ui.clearGpu.visualHwnd))ShowWindow(ui.clearGpu.visualHwnd,SW_SHOWNOACTIVATE);
     ui.clearDxgiFramePresented=ui.activeBackdropKind==BackdropProviderKind::DesktopDuplication&&dxgiReady&&liveSourceBmp;
@@ -34302,6 +34599,9 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
     ui.hasShownBubble=ui.hasPendingBubble;
     ui.shownBubble=ui.pendingBubble;
     SyncInteractiveWindowRegion(ui, geom);
+    if(SyncNativeClearLens(ui,cfg,geom,capDec))
+        ui.perfCounters.backdropSource=L"Clear native live lens";
+    NoteWacShaderPresented(ui,wacShaderFrame); // only after successful foreground Present
     if(ui.clearGpu.active){
         if(!PositionClearGpuVisualWindow(ui)){ui.clearGpuFailed=true;ui.clearGpuError=E_FAIL;ui.surfaceDirty=true;ui.renderDirty=true;}
         else if(!visualMoving)SettleClearGpuVisualClip(ui);
@@ -35736,7 +36036,9 @@ struct View : SettingsUI::SettingsBase {
     else if(current==AlternateMaterialPreset::Frosted)
      row(L"Frosted Acrylic",tr(L"Lighter blur, subdued grain and a thin edge",L"Mờ nhẹ, ít hạt và viền mảnh"),388);
     else{
-     S status=tr(L"Capture-visible Clear · no screen sampling",L"Kính trong hiển thị khi ghi hình · không lấy mẫu màn hình");
+     S status=u.nativeClearLens.visible?
+        tr(L"Native live lens · visible in desktop capture",L"Thấu kính Windows · hiện khi ghi màn hình"):
+        tr(L"Capture-visible Clear tint · no backdrop source",L"Kính trong hiển thị khi ghi hình · không lấy mẫu nền");
      if(cfg.clearGlassRealOptics){
       if(u.activeBackdropKind==BackdropProviderKind::DesktopDuplication&&u.backdrop.hasFrame)status=u.backdrop.lastProtectedMaskedOut?tr(L"Real refraction · hidden from capture · Windows masks protected content",L"Khúc xạ thật · ẩn khi ghi hình · Windows che nội dung bảo vệ"):tr(L"Real refraction · hidden from capture",L"Khúc xạ thật · ẩn khi ghi hình");
       else if(u.clearDxgiFailure){
@@ -35763,7 +36065,7 @@ struct View : SettingsUI::SettingsBase {
      step(L"materials.clearGlassTint",tr(L"Background tint",L"Sắc độ nền"),cfg.clearGlassTint,0,80,5,L"%");
      step(L"materials.clearGlassSpecular",tr(L"Top and bottom highlights",L"Ánh viền trên và dưới"),cfg.clearGlassSpecular,0,100,5,L"%");
      step(L"materials.clearGlassRefraction",tr(L"Real edge refraction",L"Khúc xạ viền thật"),cfg.clearGlassRefraction,0,100,5,L"%");
-     step(L"materials.clearGlassMagnify",tr(L"Real magnification",L"Phóng đại thật"),cfg.clearGlassMagnify,100,150,2,L"%");
+     step(L"materials.clearGlassMagnify",tr(L"Magnification",L"Phóng đại"),cfg.clearGlassMagnify,100,150,2,L"%");
      toggle(L"materials.clearGlassCaptureExcludedOptIn",tr(L"Advanced real refraction",L"Khúc xạ thật nâng cao"),
         tr(L"Local monitor sampling; hidden in captures",L"Lấy mẫu màn hình; ẩn khi ghi/chụp"));
     }
@@ -38536,7 +38838,7 @@ static bool ArmFrameTimer(JunkiNotchUiController& ui, int cadenceMode) {
         if (!ui.animationOriginQpc) ui.animationOriginQpc = start;
         LARGE_INTEGER now{};
         QueryPerformanceCounter(&now);
-        due.QuadPart=ui.clearGpu.active?-ClearGpuAnimationWait100ns(ui.monitorHz,ui.qpcFreq.QuadPart,ui.animationOriginQpc,now.QuadPart):
+        due.QuadPart=(ui.clearGpu.active||ui.nativeClearLens.visible)?-ClearGpuAnimationWait100ns(ui.monitorHz,ui.qpcFreq.QuadPart,ui.animationOriginQpc,now.QuadPart):
             -AnimationWait100ns(ui.monitorHz,ui.qpcFreq.QuadPart,ui.animationOriginQpc,start,now.QuadPart);
     } else {
         ui.animationOriginQpc = 0;
@@ -39757,6 +40059,13 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
             return 1;
 
         case WM_TIMER:
+            if(wParam==kTimerNativeClearLensId){
+                if(!ui->nativeClearLens.visible){KillTimer(hwnd,kTimerNativeClearLensId);return 0;}
+                const auto cfg=ResolveEffectiveSettings(*ui,GetSettingsCopy());
+                const auto policy=ResolveCurrentCapturePolicyDecision(*ui,cfg);
+                SyncNativeClearLens(*ui,cfg,ui->lastGeom,policy,true);
+                return 0;
+            }
             if (wParam == kTimerGlassRefreshId) {
                 KillTimer(hwnd, kTimerGlassRefreshId);
                 if (ui->hostComp.glassRequested) {
@@ -39973,7 +40282,7 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
                 }
                 // Ordinary hover updates share the composition frame deadline.
                 // Drags above remain immediate, and legacy renderers keep their path.
-                if(ui->clearGpu.active&&!ui->clearGpu.detached&&!ui->clearGpuFailed){
+                if((ui->clearGpu.active&&!ui->clearGpu.detached&&!ui->clearGpuFailed)||ui->nativeClearLens.visible){
                     ui->renderDirty=true;ArmFrameTimer(*ui,2);return 0;
                 }
                 if(musicHoverChanged)ArmFrameTimer(*ui,2);
@@ -39983,7 +40292,7 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
                     RenderJunkiNotch(*ui, false);
                 }
             }
-            if(dockHoverChanged&&ui->clearGpu.active&&!ui->clearGpu.detached&&!ui->clearGpuFailed&&
+            if(dockHoverChanged&&((ui->clearGpu.active&&!ui->clearGpu.detached&&!ui->clearGpuFailed)||ui->nativeClearLens.visible)&&
                !ui->PageFramePending()&&!ui->InlineLyricsFramePending())ArmFrameTimer(*ui,2);
             return 0;
         }
@@ -41254,6 +41563,7 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
 
         case WM_DISPLAYCHANGE:
         case WM_DPICHANGED: {
+            DestroyNativeClearLens(*ui);
             ui->clearGpuFailed=false;ui->clearGpuError=S_OK;
             if(ui->activeBackdropKind==BackdropProviderKind::DesktopDuplication)PurgeClearDxgiBackdrop(*ui);
             if (ui->hostComp.glassRequested) SetTimer(hwnd, kTimerGlassRefreshId, 400, nullptr);
@@ -41276,12 +41586,14 @@ static LRESULT CALLBACK JunkiNotchWndProcImpl(HWND hwnd, UINT msg, WPARAM wParam
         }
 
         case WM_CLOSE:
+            DestroyNativeClearLens(*ui);
             if(ui->clearGpu.active||ui->backdrop.worker){HideForClearGpuSwitch(*ui);DestroyRenderSurface(*ui);}
             if(ui->ws.dirty && GetSettingsCopy().autosaveNotes) SaveNotes(*ui);
             DestroyWindow(hwnd);
             return 0;
 
         case WM_DESTROY:
+            DestroyNativeClearLens(*ui);
             if(ui->clearGpu.active||ui->backdrop.worker)DestroyRenderSurface(*ui);
             if(RegionText::overlay)DestroyWindow(RegionText::overlay);
             DestroyDesktopWidget();

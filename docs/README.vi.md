@@ -34,6 +34,6 @@ Xem [README tiếng Anh](../README.md) để biết cách biên dịch Bridge, q
 
 ### Khúc xạ thật và quyền riêng tư
 
-Clear Liquid Glass mặc định hiển thị khi chia sẻ toàn màn hình, với lớp kính trong và viền phản sáng theo hình học, không lấy mẫu ảnh màn hình hoặc chuyển sang kính mờ. Chia sẻ riêng một cửa sổ có thể không bao gồm Island. Tùy chọn Khúc xạ thật nâng cao mặc định tắt; khi chủ động bật, hình ảnh được xử lý cục bộ và Island bị loại khỏi capture. Nếu Windows từ chối cung cấp ảnh, mod dùng kính trong dự phòng với cùng sắc độ. Các theme khác không đổi.
+Clear Liquid Glass mặc định hiển thị khi chia sẻ toàn màn hình, với lớp kính trong và viền phản sáng theo hình học. Kiểu Pill dùng thấu kính phóng đại tuyến tính native của Windows khi được hỗ trợ; mod không đọc điểm ảnh màn hình hoặc tự chuyển sang kính mờ. Chia sẻ riêng một cửa sổ có thể không bao gồm Island. Tùy chọn Khúc xạ thật nâng cao mặc định tắt; khi chủ động bật, hình ảnh được xử lý cục bộ và Island bị loại khỏi capture. Nếu Windows từ chối cung cấp ảnh, mod dùng kính trong dự phòng với cùng sắc độ. Các theme khác không đổi.
 
 Clear Liquid Glass sử dụng [shader WacIsland](wac-shader-port.md) nguyên bản ở chế độ khúc xạ thật nâng cao; mặc định dùng lớp kính trong cho capture.

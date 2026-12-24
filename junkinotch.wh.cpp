@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Widgets, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.228
+// @version         3.9.0-rc.3-pro.229
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -45,7 +45,7 @@ Windows app notifications require the separate JunkiNotch Notifications Bridge. 
 
 Online lyrics lookup sends track metadata to enabled providers. It is off by default on a new configuration. Weather uses Open-Meteo and location search. Ask JunkiNotch sends your prompts to Google Gemini when enabled. Gemini credentials and the optional private Google Calendar iCal address are stored in Windows Credential Manager. Calendar access is read-only.
 
-**Clear Liquid Glass / Real refraction:** optional, off by default. Windows-protected areas remain masked. The selected monitor frame is acquired transiently; the Island region is processed locally in memory and not saved or uploaded. The Island is excluded from screen capture while active. If exclusion or capture fails, the mod uses ordinary glass instead. Real refraction stops when locked or hidden by fullscreen/screenshot workflows. Other themes retain the original capture policy.
+**Clear Liquid Glass:** capture-visible transparent tint and geometry-only directional rims by default, with no monitor/window/wallpaper sampling or native blur. It can appear in desktop capture; application-window capture may omit independent overlays. **Advanced real refraction:** explicit opt-in, excluded from capture while active. Windows-protected areas remain masked; transient monitor pixels are processed locally in memory and never saved or uploaded. If capture is denied or fails, Clear retains the capture-free look. Real refraction stops when locked or hidden by fullscreen/screenshot workflows. Other themes retain their original capture policy.
 
 Find the project and Bridge source in the [JunkiNotch repository](https://github.com/JunkiCraft/JunkiNotch). External providers have their own terms; Megalobiz is personal, non-commercial use only. Weather data is from Open-Meteo (CC BY 4.0) and GeoNames.
 */
@@ -812,7 +812,6 @@ struct ModSettings {
     AlternateMaterialPreset alternatePreset = AlternateMaterialPreset::Original;
     bool clearGlassRealOptics=false; // Explicit opt-in; all existing materials remain capturable.
     ClearGlassRenderer clearGlassRenderer=ClearGlassRenderer::DiscreteGpu;
-    bool clearGlassStreamCompatibility=false;
     int clearGlassTint=15,clearGlassSpecular=70,clearGlassRefraction=80,clearGlassMagnify=112;
     int appearanceTint = -1;
     bool appearanceGlass = true, appearancePageIcons = true, appearanceMotionBlur = true;
@@ -3491,6 +3490,12 @@ static int ReadIntMig(HKEY h,const wchar_t*k,const wchar_t*o,int d){
 static bool ReadBoolMig(HKEY h,const wchar_t*k,const wchar_t*o,bool d){
  bool b=BaseBoolMig(h,k,o,d);auto v=StudioData::read(k,b?L"1":L"0");return v==L"1"||(v!=L"0"&&b);
 }
+    // Previous Real/Stream keys are intentionally not inherited into this
+    // new capture-excluded opt-in. Upgrades default to capturable Clear.
+    // Old persisted keys remain untouched for rollback to previous versions.
+    static bool ReadClearCaptureExcludedOptIn(HKEY h){
+        return ReadBoolMig(h,L"materials.clearGlassCaptureExcludedOptIn",nullptr,false);
+    }
     static ModSettings Load() {
         ModSettings s;
         HKEY hKey = nullptr;
@@ -3545,9 +3550,8 @@ StudioData::begin();
 
         s.blurStrength = ClampVal(ReadIntMig(hKey, L"materials.blurStrength", L"blurStrength", 100), 40, 200);
         s.alternatePreset = ParseAlternateMaterialPreset(ReadStrMig(hKey,L"materials.alternatePreset",nullptr,L"original"));
-        s.clearGlassRealOptics=ReadBoolMig(hKey,L"materials.clearGlassRealOptics",nullptr,false);
+        s.clearGlassRealOptics=ReadClearCaptureExcludedOptIn(hKey);
         s.clearGlassRenderer=static_cast<ClearGlassRenderer>(ClampVal(ReadIntMig(hKey,L"materials.clearGlassRenderer",nullptr,0),0,1));
-        s.clearGlassStreamCompatibility=ReadBoolMig(hKey,L"materials.clearGlassStreamCompatibility",nullptr,false);
         s.clearGlassTint=ClampVal(ReadIntMig(hKey,L"materials.clearGlassTint",nullptr,15),0,80);
         s.clearGlassSpecular=ClampVal(ReadIntMig(hKey,L"materials.clearGlassSpecular",nullptr,70),0,100);
         s.clearGlassRefraction=ClampVal(ReadIntMig(hKey,L"materials.clearGlassRefraction",nullptr,80),0,100);
@@ -11631,7 +11635,7 @@ struct JunkiNotchUiController {
     ComPtr<ID2D1RenderTarget> rt;
     ComPtr<ID2D1DCRenderTarget> gdiRt;
     ComPtr<ID2D1DeviceContext> dc;
-    ClearGpuPresenter clearGpu;bool clearGpuFailed=false,clearGpuRestoreVisible=false,clearCpuSurface=false,streamAffinityVerified=false;HRESULT clearGpuError=S_OK;
+    ClearGpuPresenter clearGpu;bool clearGpuFailed=false,clearGpuRestoreVisible=false,clearCpuSurface=false,clearCaptureAffinityVerified=false;HRESULT clearGpuError=S_OK;
     ComPtr<IDWriteFactory> dwriteFactory;
     ComPtr<IWICImagingFactory> wicFactory;
 
@@ -12948,13 +12952,13 @@ static HRESULT PresentClearGpu(JunkiNotchUiController& ui){return ui.clearGpu.ac
 static bool WantsClearGpuPresenter(const JunkiNotchUiController& ui,const ModSettings& cfg){
     return !ui.studioSample&&!ui.clearGpuFailed&&ui.hwnd&&ui.inputHwnd&&IsWindow(ui.inputHwnd)&&
         cfg.alternatePreset==AlternateMaterialPreset::ClearGlass&&cfg.appearanceGlass&&cfg.clearGlassRealOptics&&cfg.liveBackdrop&&
-        cfg.clearGlassRenderer==ClearGlassRenderer::DiscreteGpu&&!cfg.clearGlassStreamCompatibility&&
+        cfg.clearGlassRenderer==ClearGlassRenderer::DiscreteGpu&&
         !cfg.diagnosticBackdrop&&!ui.hasQuickTheme&&ui.systemTransparencyEnabled&&!ui.highContrastActive;
 }
 
 static bool WantsClearCpuRenderer(const JunkiNotchUiController& ui,const ModSettings& cfg){
     return !ui.studioSample&&!ui.hasQuickTheme&&cfg.alternatePreset==AlternateMaterialPreset::ClearGlass&&cfg.appearanceGlass&&
-        (cfg.clearGlassRenderer==ClearGlassRenderer::CpuGdi||cfg.clearGlassStreamCompatibility||(cfg.clearGlassRealOptics&&ui.clearGpuFailed));
+        (!cfg.clearGlassRealOptics||!cfg.liveBackdrop||cfg.clearGlassRenderer==ClearGlassRenderer::CpuGdi||ui.clearGpuFailed);
 }
 static void DestroyRenderSurface(JunkiNotchUiController& ui) {
     ui.morph.reset();
@@ -17418,7 +17422,9 @@ struct CapturePolicyDecision {
     bool allowWindowCapture = false;
     DWORD desiredAffinity = WDA_NONE;
     bool useWallpaperBackdrop = false;
-    bool streamCompatibility=false;
+    // No native backdrop, wallpaper or screen/window sampling. Direct tint
+    // and geometry-only rim maintain the Clear look without captured pixels.
+    bool clearCaptureFreeSurface=false;
 };
 
 static bool GlassHostRetryDue(const HostCompositionUnderlay& hc, ULONGLONG now) {
@@ -17429,7 +17435,6 @@ static CapturePolicyDecision ResolveCapturePolicyDecision(
     const JunkiNotchUiController& ui, const ModSettings& cfg, const MaterialParameters& mp, bool useDiag) {
 
     CapturePolicyDecision dec;
-    dec.streamCompatibility=cfg.alternatePreset==AlternateMaterialPreset::ClearGlass&&cfg.clearGlassStreamCompatibility&&!ui.hasQuickTheme;
     // Only the explicitly enabled Clear preset may request temporary monitor frames.
     // All original materials use the existing capturable native compositor policy.
     dec.desiredAffinity = WDA_NONE;
@@ -17440,22 +17445,25 @@ static CapturePolicyDecision ResolveCapturePolicyDecision(
         return dec;
     }
 
-    if (cfg.liveBackdrop && !ui.hiddenByFullscreen && !ui.screenshotHiding && !ui.workstationLocked) {
-        if(mp.clearGlass()&&cfg.clearGlassRealOptics&&!cfg.clearGlassStreamCompatibility&&(!ui.clearDxgiRetryAt||GetTickCount64()>=ui.clearDxgiRetryAt)){
+    const bool liveAllowed=cfg.liveBackdrop&&!ui.hiddenByFullscreen&&!ui.screenshotHiding&&!ui.workstationLocked;
+    // Clear is capturable and capture-free by default. Only the new explicit
+    // advanced opt-in permits real desktop optics and capture exclusion.
+    // A fault, disabled live backdrop or existing suppression never switches
+    // to native blur/wallpaper/window capture; the original retry is unchanged.
+    if(mp.clearGlass()){
+        if(cfg.clearGlassRealOptics&&liveAllowed&&(!ui.clearDxgiRetryAt||GetTickCount64()>=ui.clearDxgiRetryAt)){
             dec.provider=BackdropProviderKind::DesktopDuplication;
             dec.allowDxgiCapture=true;dec.desiredAffinity=WDA_EXCLUDEFROMCAPTURE;
-            return dec;
-        }
+        }else dec.clearCaptureFreeSurface=true;
+        return dec;
+    }
+    if (liveAllowed) {
         const bool recoverGlass = mp.theme == JunkiNotchTheme::LiquidGlass &&
             (!ui.hostComp.glassRequested || GlassHostRetryDue(ui.hostComp, GetTickCount64()));
         if (!ui.hostComp.unavailable || recoverGlass) {
             dec.allowHostComposition = true;
             dec.provider = BackdropProviderKind::HostComposition;
             return dec;
-        }
-        // A failed real-optics frame must not be retried through another capture API.
-        if(mp.clearGlass()&&(cfg.clearGlassRealOptics||cfg.clearGlassStreamCompatibility)){
-            dec.useWallpaperBackdrop=true;dec.provider=BackdropProviderKind::Wallpaper;return dec;
         }
         // Preserve the pre-existing WGC fallback for all other materials.
         dec.allowWindowCapture = true;
@@ -17519,7 +17527,7 @@ static bool CompleteClearDxgiExitAfterFallback(JunkiNotchUiController& ui){
     if(!ui.clearDxgiReleaseAffinityPending)return true;
     if(!ui.hwnd||ui.backdrop.worker||ui.activeBackdropKind==BackdropProviderKind::DesktopDuplication)return false;
     if(FAILED(DwmFlush())||!SetClearAffinity(ui,WDA_NONE))return false;
-    ui.appliedDisplayAffinity=WDA_NONE;ui.displayAffinityExcluded=false;ui.clearDxgiReleaseAffinityPending=false;ui.streamAffinityVerified=true;return true;
+    ui.appliedDisplayAffinity=WDA_NONE;ui.displayAffinityExcluded=false;ui.clearDxgiReleaseAffinityPending=false;ui.clearCaptureAffinityVerified=true;return true;
 }
 static void BackOffClearDxgi(JunkiNotchUiController& ui,const wchar_t* reason=L"Capture unavailable",HRESULT error=E_FAIL){
     ui.clearDxgiFailure=reason;ui.clearDxgiError=error;
@@ -17590,11 +17598,11 @@ static bool ApplyCapturePolicy(JunkiNotchUiController& ui, const CapturePolicyDe
         ui.displayAffinityExcluded=true;ui.appliedDisplayAffinity=WDA_EXCLUDEFROMCAPTURE;ui.clearDxgiReleaseAffinityPending=false;
     }else{
         ui.displayAffinityExcluded=false;
-        if(dec.streamCompatibility){
-            ui.streamAffinityVerified=false;
+        if(dec.clearCaptureFreeSurface){
+            ui.clearCaptureAffinityVerified=false;
             if(ui.hwnd&&!ui.clearDxgiReleaseAffinityPending){
                 if(!VerifyClearAffinity(ui.hwnd,ui.clearGpu.visualHwnd,WDA_NONE))SetClearAffinity(ui,WDA_NONE);
-                if(VerifyClearAffinity(ui.hwnd,ui.clearGpu.visualHwnd,WDA_NONE)){ui.appliedDisplayAffinity=WDA_NONE;ui.streamAffinityVerified=true;}
+                if(VerifyClearAffinity(ui.hwnd,ui.clearGpu.visualHwnd,WDA_NONE)){ui.appliedDisplayAffinity=WDA_NONE;ui.clearCaptureAffinityVerified=true;}
             }
         }else if(ui.hwnd&&!ui.clearDxgiReleaseAffinityPending&&ui.appliedDisplayAffinity!=dec.desiredAffinity&&SetClearAffinity(ui,dec.desiredAffinity)){
             ui.appliedDisplayAffinity=dec.desiredAffinity;ui.clearDxgiReleaseAffinityPending=false;
@@ -18263,7 +18271,7 @@ static bool WantsWacClearShaderPath(const JunkiNotchUiController& ui,const ModSe
                                     const MaterialParameters& mp){
     const auto& gpu=ui.clearGpu;
     return gpu.active&&!gpu.detached&&!ui.clearGpuFailed&&gpu.wacShader&&gpu.wacRtv&&
-       cfg.clearGlassRealOptics&&!cfg.clearGlassStreamCompatibility&&cfg.clearGlassRenderer==ClearGlassRenderer::DiscreteGpu&&
+       cfg.clearGlassRealOptics&&cfg.clearGlassRenderer==ClearGlassRenderer::DiscreteGpu&&
        cfg.appearanceGlass&&cfg.liveBackdrop&&!cfg.diagnosticBackdrop&&!ui.studioSample&&!ui.hasQuickTheme&&
        !ui.workstationLocked&&!ui.hiddenByFullscreen&&!ui.screenshotHiding&&!ui.highContrastActive&&
        mp.clearGlass()&&mp.transparencyEnabled&&mp.materialOpacity>=.999f&&g.h>=12.f&&!(g.isFlushNotch&&g.earR>.5f)&&
@@ -19430,32 +19438,32 @@ static bool EnsureLiquidBaseBaked(
 // Builds decoupled SDF displacement (geometry-only) & Fresnel specular (luminance/appearance-only over rim samples)
 static bool UpdateLiquidOpticalMaps(
     JunkiNotchUiController& ui, const MaterialGeometry& g, const MaterialParameters& mp,
-    float& outBevelDip, float& outMaxDispDip) {
+    float& outBevelDip, float& outMaxDispDip,bool specOnly=false) {
 
     MaterialResourceCache& mc = ui.matCache;
     if (!ui.rt) return false;
 
-    const bool realClear=mp.clearGlass()&&ui.activeBackdropKind==BackdropProviderKind::DesktopDuplication;
+    const bool realClear=mp.clearGlass()&&(ui.activeBackdropKind==BackdropProviderKind::DesktopDuplication||specOnly);
     int div = ClampVal(realClear?std::max(2,mc.optScaleDiv):mc.optScaleDiv, 1, 3);
     int hw = std::max(16, (ui.canvasPxW + div - 1) / div);
     int hh = std::max(16, (ui.canvasPxH + div - 1) / div);
-    if (!mc.dispMapBmp || !mc.specularBmp || mc.optHalfW != hw || mc.optHalfH != hh) {
+    if ((!specOnly&&!mc.dispMapBmp) || !mc.specularBmp || mc.optHalfW != hw || mc.optHalfH != hh) {
         mc.dispMapBmp.Reset();
         mc.specularBmp.Reset();
         mc.optHalfW = hw;
         mc.optHalfH = hh;
-        mc.dispPixels.assign(static_cast<size_t>(hw) * hh, 0xFF808000u);
+        if(!specOnly)mc.dispPixels.assign(static_cast<size_t>(hw) * hh, 0xFF808000u);else mc.dispPixels.clear();
         mc.specPixels.assign(static_cast<size_t>(hw) * hh, 0x00000000u);
         mc.rimSamples.clear();
         D2D1_BITMAP_PROPERTIES bp = D2D1::BitmapProperties(
             D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
-        ui.rt->CreateBitmap(D2D1::SizeU(hw, hh), mc.dispPixels.data(), hw * 4, bp, mc.dispMapBmp.Put());
+        if(!specOnly)ui.rt->CreateBitmap(D2D1::SizeU(hw, hh), mc.dispPixels.data(), hw * 4, bp, mc.dispMapBmp.Put());
         ui.rt->CreateBitmap(D2D1::SizeU(hw, hh), mc.specPixels.data(), hw * 4, bp, mc.specularBmp.Put());
         mc.optGeomKey = 0;
         mc.optLumKey = 0;
         mc.optDirtyX0 = 0; mc.optDirtyY0 = 0; mc.optDirtyX1 = hw; mc.optDirtyY1 = hh;
     }
-    if (!mc.dispMapBmp || !mc.specularBmp) return false;
+    if ((!specOnly&&!mc.dispMapBmp) || !mc.specularBmp) return false;
 
     outBevelDip = ClampVal(std::min(g.w, g.h) * 0.28f, 9.0f, 20.0f);
     outMaxDispDip = ClampVal(outBevelDip * 0.62f, 4.0f, 9.0f);
@@ -19464,7 +19472,10 @@ static bool UpdateLiquidOpticalMaps(
         outBevelDip=ClampVal(std::min(g.w,g.h)*.50f,6.f,26.f);
         outMaxDispDip=std::min(40.f,outBevelDip*1.70f)*mp.refractionStrength;
     }
-    uint64_t geomKey = ComputeGeometryCacheKey(g) ^ (static_cast<uint64_t>(div) << 61) ^ (mp.clearOpticsKey()*1099511628211ULL);
+    // Separate the geometry-only cache from the full displacement cache so
+    // resuming real optics cannot accidentally reuse an uninitialized map.
+    uint64_t geomKey = ComputeGeometryCacheKey(g) ^ (static_cast<uint64_t>(div) << 61) ^
+        (mp.clearOpticsKey()*1099511628211ULL) ^ (specOnly?0x1000000000000000ULL:0ULL);
     uint64_t lumQuant = static_cast<uint64_t>(std::lround(mp.bgLuminance * 20.0f)) & 0x3FULL;
     uint64_t lumKey = mp.clearGlass()?static_cast<uint64_t>(std::lround(mp.specularStrength*1000.f))+1:
         (static_cast<uint64_t>(std::lround(mp.tintOpacity*1000.f))<<16) | lumQuant | (mp.isLight ? (1ULL << 8) : 0ULL) | (g.isFlushNotch ? (1ULL << 9) : 0ULL);
@@ -19567,11 +19578,11 @@ static bool UpdateLiquidOpticalMaps(
     int uy1 = ClampVal(std::max(y1, mc.optDirtyY1), uy0 + 1, hh);
 
     mc.rimSamples.clear();
-    mc.rimSamples.reserve(static_cast<size_t>((x1 - x0) + (y1 - y0)) * 8);
+    if(!specOnly)mc.rimSamples.reserve(static_cast<size_t>((x1 - x0) + (y1 - y0)) * 8);
 
     for (int y = uy0; y < uy1; ++y) {
         float dipY = (y + 0.5f) * invHalfPerDip;
-        uint32_t* dRow = mc.dispPixels.data() + static_cast<size_t>(y) * hw;
+        uint32_t* dRow = specOnly?nullptr:mc.dispPixels.data() + static_cast<size_t>(y) * hw;
         uint32_t* sRow = mc.specPixels.data() + static_cast<size_t>(y) * hw;
         for (int x = ux0; x < ux1; ++x) {
             float dipX = (x + 0.5f) * invHalfPerDip;
@@ -19579,28 +19590,26 @@ static bool UpdateLiquidOpticalMaps(
             float dist = EvalMaterialSdf(dipX, dipY, g, incTop, nx, ny);
 
             if (dist >= 0.0f || dist <= -outBevelDip) {
-                dRow[x] = 0xFF808000u;
+                if(dRow)dRow[x] = 0xFF808000u;
                 sRow[x] = 0x00000000u;
                 continue;
             }
 
             float s = ClampVal(1.0f + dist * invBevel, 0.0f, 1.0f);
             uint8_t sIdx = static_cast<uint8_t>(ClampVal(static_cast<int>(s * 255.0f + 0.5f), 0, 255));
-            // Clear lenses pull source pixels toward the optical center.
-            float refract = mp.clearGlass()?-luts.clearRefract[sIdx]:luts.refract[sIdx];
-
-            int R = ClampVal(static_cast<int>(128.0f + nx * refract * 127.0f + 0.5f), 0, 255);
-            int G = ClampVal(static_cast<int>(128.0f + ny * refract * 127.0f + 0.5f), 0, 255);
-            dRow[x] = 0xFF000000u | (static_cast<uint32_t>(R) << 16) | (static_cast<uint32_t>(G) << 8);
-            sRow[x] = computeSpecPixel(sIdx, ny, dipY);
-
-            RimSample rs{};
-            rs.x = static_cast<uint16_t>(x);
-            rs.y = static_cast<uint16_t>(y);
-            rs.sIdx = sIdx;
-            rs.nxQ = static_cast<int8_t>(ClampVal(static_cast<int>(nx * 127.0f), -127, 127));
-            rs.nyQ = static_cast<int8_t>(ClampVal(static_cast<int>(ny * 127.0f), -127, 127));
-            mc.rimSamples.push_back(rs);
+            if(dRow){
+                // Clear lenses pull source pixels toward the optical center.
+                const float refract=mp.clearGlass()?-luts.clearRefract[sIdx]:luts.refract[sIdx];
+                const int R=ClampVal(static_cast<int>(128.0f+nx*refract*127.0f+0.5f),0,255);
+                const int G=ClampVal(static_cast<int>(128.0f+ny*refract*127.0f+0.5f),0,255);
+                dRow[x]=0xFF000000u|(static_cast<uint32_t>(R)<<16)|(static_cast<uint32_t>(G)<<8);
+                RimSample rs{};
+                rs.x=static_cast<uint16_t>(x);rs.y=static_cast<uint16_t>(y);rs.sIdx=sIdx;
+                rs.nxQ=static_cast<int8_t>(ClampVal(static_cast<int>(nx*127.0f),-127,127));
+                rs.nyQ=static_cast<int8_t>(ClampVal(static_cast<int>(ny*127.0f),-127,127));
+                mc.rimSamples.push_back(rs);
+            }
+            sRow[x]=computeSpecPixel(sIdx,ny,dipY);
         }
     }
 
@@ -19608,15 +19617,32 @@ static bool UpdateLiquidOpticalMaps(
         static_cast<UINT32>(ux0), static_cast<UINT32>(uy0),
         static_cast<UINT32>(ux1), static_cast<UINT32>(uy1)
     };
-    const uint8_t* dispPtr = reinterpret_cast<const uint8_t*>(mc.dispPixels.data() + static_cast<size_t>(uy0) * hw + ux0);
-    const uint8_t* specPtr = reinterpret_cast<const uint8_t*>(mc.specPixels.data() + static_cast<size_t>(uy0) * hw + ux0);
-    mc.dispMapBmp->CopyFromMemory(&uploadRc, dispPtr, static_cast<UINT32>(hw * 4));
-    mc.specularBmp->CopyFromMemory(&uploadRc, specPtr, static_cast<UINT32>(hw * 4));
+    if(!specOnly){
+        const auto* dispPtr=reinterpret_cast<const uint8_t*>(mc.dispPixels.data()+static_cast<size_t>(uy0)*hw+ux0);
+        mc.dispMapBmp->CopyFromMemory(&uploadRc,dispPtr,static_cast<UINT32>(hw*4));
+    }
+    const auto* specPtr=reinterpret_cast<const uint8_t*>(mc.specPixels.data()+static_cast<size_t>(uy0)*hw+ux0);
+    mc.specularBmp->CopyFromMemory(&uploadRc,specPtr,static_cast<UINT32>(hw*4));
 
     mc.optDirtyX0 = x0; mc.optDirtyY0 = y0; mc.optDirtyX1 = x1; mc.optDirtyY1 = y1;
     return true;
 }
 
+// Capture-free Clear: the actual desktop shows through the selected tint;
+// the only added optical-looking feature is the geometry-only directional
+// white rim. Never sample or substitute previously captured/background pixels.
+// No displacement texture, blur, synthetic wallpaper, or .38 opacity floor.
+// Caller owns the body AA clip and overall material-opacity layer.
+static void RenderCaptureFreeClearSurface(JunkiNotchUiController& ui,const MaterialGeometry& g,
+                                          const MaterialParameters& mp,const D2D1_RECT_F& canvasRc){
+    auto& mc=ui.matCache;
+    FillVerticalGlassVeil(ui.rt.Get(),mc,g,mp,canvasRc,1.f,1.f,true);
+    if(g.h>=12.f&&mp.specularStrength>0.f){
+        float bevel=0.f,unusedDisp=0.f;
+        if(UpdateLiquidOpticalMaps(ui,g,mp,bevel,unusedDisp,true)&&mc.specularBmp)
+            ui.rt->DrawBitmap(mc.specularBmp.Get(),canvasRc,1.f,D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+    }
+}
 static void RenderLiquidGlassSurface(
     JunkiNotchUiController& ui, const ModSettings& cfg, const MaterialGeometry& g, const MaterialParameters& mp,
     ID2D1Bitmap* sourceBmp, uint64_t srcGen, const D2D1_RECT_F& canvasRc) {
@@ -19630,6 +19656,17 @@ static void RenderLiquidGlassSurface(
             ui.rt->FillRectangle(canvasRc, mc.brScratch.Get());
         }
         return;
+    }
+
+    // Defensive same-provider check: even if an obsolete source was still
+    // passed by a caller, the explicit no-capture path never binds it.
+    const bool captureFreeClear=!cfg.clearGlassRealOptics||!cfg.liveBackdrop||
+        ui.activeBackdropKind!=BackdropProviderKind::DesktopDuplication||!sourceBmp;
+    // Explicit diagnostic preview may use its already-owned synthetic bitmap.
+    // No arbitrary or previously captured source qualifies for this exception.
+    const bool syntheticDiagnostic=cfg.diagnosticBackdrop&&sourceBmp&&sourceBmp==mc.diagBackdropBmp.Get();
+    if(mp.clearGlass()&&captureFreeClear&&!syntheticDiagnostic){
+        RenderCaptureFreeClearSurface(ui,g,mp,canvasRc);return;
     }
 
     LARGE_INTEGER om0{}, om1{};
@@ -30993,8 +31030,10 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
         }
         if (ui.backdrop.dxgiConsecutiveFailures >= 3){BackOffClearDxgi(ui);}
         if(ui.activeBackdropKind!=BackdropProviderKind::DesktopDuplication){
-            const auto fallbackDec=ResolveCapturePolicyDecision(ui,cfg,mp,useDiag);ApplyCapturePolicy(ui,fallbackDec);
-            if(fallbackDec.allowHostComposition){
+            // Capture can back off during this same paint. Keep the
+            // authoritative new policy for the wallpaper/visual checks below.
+            capDec=ResolveCapturePolicyDecision(ui,cfg,mp,useDiag);ApplyCapturePolicy(ui,capDec);
+            if(capDec.allowHostComposition){
                 auto* hcBody=GetCachedBodyGeometry(ui,geom);
                 if(hcBody&&EnsureHostCompositionUnderlay(ui,geom,hcBody,mp)){
                     usingHostComposition=true;ui.perfCounters.backdropSource=L"HostComposition (real optics fallback)";
@@ -31012,7 +31051,7 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
         ui.perfCounters.backdropSource = (activeTheme == JunkiNotchTheme::Mica) ? L"Wallpaper" : L"None";
     }
 
-    if (!usingHostComposition &&
+    if (!usingHostComposition && !capDec.clearCaptureFreeSurface &&
         ui.activeBackdropKind!=BackdropProviderKind::DesktopDuplication &&
         !liveSourceBmp && geom.h >= 12.0f &&
         (activeTheme == JunkiNotchTheme::Acrylic || activeTheme == JunkiNotchTheme::LiquidGlass) &&
@@ -31021,6 +31060,9 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
         liveSourceGen = 0x8000000000000000ULL | ui.matCache.wallpaperGen;
         ui.perfCounters.backdropSource = L"Wallpaper";
     }
+
+    if(capDec.clearCaptureFreeSurface)
+        ui.perfCounters.backdropSource=cfg.clearGlassRealOptics&&cfg.liveBackdrop?L"Clear capture-free (waiting)":L"Clear capture-free (visible)";
 
     float contentAlpha = ClampVal(ui.spAlpha.x, 0.0f, 1.0f);
     float activityFade = ClampVal(ui.spContentFade.x, 0.0f, 1.0f);
@@ -31116,7 +31158,7 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
     ID2D1PathGeometry* bodyGeo = GetCachedBodyGeometry(ui, geom);
     if (bodyGeo) {
         ui.pendingHits.push_back({HitId::JunkiNotchBody, 0, D2D1::RectF(geom.left - geom.earR, geom.topY, geom.right + geom.earR, geom.bottom)});
-        DrawShadowIfEnabled(ui, bodyGeo, geom, mp);
+        if(!capDec.clearCaptureFreeSurface)DrawShadowIfEnabled(ui, bodyGeo, geom, mp);
     }
 
     bool clipped = false;
@@ -31146,9 +31188,22 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
             break;
         case JunkiNotchTheme::LiquidGlass: {
             if(wacShaderFrame)break;
-            // A missing/insufficient verified packet is a transparent neutral veil,
-            // not a second differently magnified D2D optical image.
-            if(wacPreferred){FillVerticalGlassVeil(ui.rt.Get(),mc,geom,mp,fullCanvasRc,1.f,1.f,true);break;}
+            // A missing/insufficient verified packet has the same capture-free
+            // tint and directional rim as Stream/cooldown, not a second lens.
+            if(wacPreferred){RenderCaptureFreeClearSurface(ui,geom,mp,fullCanvasRc);break;}
+            // Explicit no-source route also skips a stale host-composition
+            // state. Apply the established material opacity once.
+            if(capDec.clearCaptureFreeSurface){
+                bool opacityLayer=false;
+                if(mp.materialOpacity<.999f&&mc.surfaceLayer){
+                    auto lp=D2D1::LayerParameters(fullCanvasRc,nullptr,D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+                        D2D1::Matrix3x2F::Identity(),mp.materialOpacity,nullptr,D2D1_LAYER_OPTIONS_NONE);
+                    ui.rt->PushLayer(&lp,mc.surfaceLayer.Get());opacityLayer=true;
+                }
+                RenderCaptureFreeClearSurface(ui,geom,mp,fullCanvasRc);
+                if(opacityLayer)ui.rt->PopLayer();
+                break;
+            }
             if (usingHostComposition) {
                 RenderHostCompositionGlassSurface(ui, geom, mp, activeTheme, fullCanvasRc);
                 break;
@@ -35681,36 +35736,36 @@ struct View : SettingsUI::SettingsBase {
     else if(current==AlternateMaterialPreset::Frosted)
      row(L"Frosted Acrylic",tr(L"Lighter blur, subdued grain and a thin edge",L"Mờ nhẹ, ít hạt và viền mảnh"),388);
     else{
-     S status=tr(L"Sheer tint and bright top/bottom highlights",L"Kính trong nhẹ, ánh viền trên và dưới");
-     if(cfg.clearGlassStreamCompatibility){
-      status=(!u.streamAffinityVerified||u.clearDxgiReleaseAffinityPending)?tr(L"Streaming: releasing capture exclusion",L"Stream: đang bỏ ẩn khi ghi hình"):tr(L"Streaming: no screen sampling",L"Stream: không lấy ảnh màn hình");
-     }else if(cfg.clearGlassRealOptics){
-      if(u.activeBackdropKind==BackdropProviderKind::DesktopDuplication&&u.backdrop.hasFrame)status=u.backdrop.lastProtectedMaskedOut?tr(L"Real refraction active · worker · Windows masks protected content",L"Khúc xạ thật · worker · Windows che nội dung bảo vệ"):tr(L"Real refraction active · worker",L"Khúc xạ thật đang hoạt động · worker");
+     S status=tr(L"Capture-visible Clear · no screen sampling",L"Kính trong hiển thị khi ghi hình · không lấy mẫu màn hình");
+     if(cfg.clearGlassRealOptics){
+      if(u.activeBackdropKind==BackdropProviderKind::DesktopDuplication&&u.backdrop.hasFrame)status=u.backdrop.lastProtectedMaskedOut?tr(L"Real refraction · hidden from capture · Windows masks protected content",L"Khúc xạ thật · ẩn khi ghi hình · Windows che nội dung bảo vệ"):tr(L"Real refraction · hidden from capture",L"Khúc xạ thật · ẩn khi ghi hình");
       else if(u.clearDxgiFailure){
        wchar_t code[16]{};swprintf_s(code,L"0x%08X",static_cast<unsigned>(u.clearDxgiError));
-       status=S(u.clearDxgiFailure)+L" · "+code;
-      }else status=tr(L"Preparing / native fallback",L"Đang chuẩn bị / dự phòng kính Windows");
+       status=tr(L"Capture-free Clear while waiting",L"Kính trong khi chờ")+S(L" · ")+code;
+      }else status=tr(L"Preparing / capture-free Clear",L"Đang chuẩn bị / kính trong không chụp màn hình");
+     }else if(!u.clearCaptureAffinityVerified||u.clearDxgiReleaseAffinityPending){
+      status=tr(L"Capture-visible Clear · releasing exclusion",L"Kính trong · đang bỏ loại trừ ghi hình");
      }
      if(u.clearGpu.active)status=S(u.clearGpu.adapterName)+(u.clearGpu.wacShaderPresented?L" · Wac SM5 · ":L" · ")+status;
      else if(u.clearCpuSurface)status=S(L"CPU / software D2D · ")+status;
      row(L"Clear Liquid Glass",status,388);
-     // Keep all existing Clear controls in the fixed-height Extra themes menu.
+     // Renderer preference applies to the advanced, capture-excluded optics.
+     // Capture-visible Clear always uses the explicit software CPU path.
      {
-      const int cy=y+20;groupRow(y,40,card);txt(228,y,65,40,tr(L"Render",L"Dựng hình"));
-      fill(298,cy-11,136,22,RGB(59,59,62),7);
+      const int cy=y+20;groupRow(y,40,card);txt(228,y,170,40,tr(L"Advanced renderer",L"Dựng hình nâng cao"));
+      fill(476,cy-11,136,22,RGB(59,59,62),7);
       const S key=L"materials.clearGlassRenderer";
-      for(int i=0;i<2;++i){const int x=299+67*i;const S value=std::to_wstring(i);const int id=hit(rc(x,y,67,40),key,value);const bool selected=vals[key]==value;
+      for(int i=0;i<2;++i){const int x=477+67*i;const S value=std::to_wstring(i);const int id=hit(rc(x,y,67,40),key,value);const bool selected=vals[key]==value;
        if(selected||hover(id)>0)fill(x+1,cy-9,65,18,selected?RGB(100,100,104):blend(RGB(59,59,62),RGB(73,73,76),hover(id)),5);
        txt(x,cy-11,67,22,i==0?tr(L"dGPU",L"GPU rời"):L"CPU",11,selected?white:RGB(206,206,210),400,DT_CENTER);}
-      const S stream=L"materials.clearGlassStreamCompatibility";const bool on=vals[stream]==L"1";
-      txt(448,y,110,40,tr(L"Stream",L"Stream"));const int id=hit(rc(442,y,176,40),stream,on?L"0":L"1");drawSwitch(580,cy,on,stream,id);y+=40;
+      y+=40;
      }
      step(L"materials.clearGlassTint",tr(L"Background tint",L"Sắc độ nền"),cfg.clearGlassTint,0,80,5,L"%");
      step(L"materials.clearGlassSpecular",tr(L"Top and bottom highlights",L"Ánh viền trên và dưới"),cfg.clearGlassSpecular,0,100,5,L"%");
-     step(L"materials.clearGlassRefraction",tr(L"Edge refraction",L"Khúc xạ viền"),cfg.clearGlassRefraction,0,100,5,L"%");
-     step(L"materials.clearGlassMagnify",tr(L"Magnification",L"Phóng đại"),cfg.clearGlassMagnify,100,150,2,L"%");
-     toggle(L"materials.clearGlassRealOptics",tr(L"Real refraction (local GPU)",L"Khúc xạ thật (GPU cục bộ)"),
-        tr(L"Local monitor frames; disabled during stream compatibility",L"Ảnh màn hình cục bộ; tạm tắt khi stream"));
+     step(L"materials.clearGlassRefraction",tr(L"Real edge refraction",L"Khúc xạ viền thật"),cfg.clearGlassRefraction,0,100,5,L"%");
+     step(L"materials.clearGlassMagnify",tr(L"Real magnification",L"Phóng đại thật"),cfg.clearGlassMagnify,100,150,2,L"%");
+     toggle(L"materials.clearGlassCaptureExcludedOptIn",tr(L"Advanced real refraction",L"Khúc xạ thật nâng cao"),
+        tr(L"Local monitor sampling; hidden in captures",L"Lấy mẫu màn hình; ẩn khi ghi/chụp"));
     }
     if(current==AlternateMaterialPreset::Frosted||current==AlternateMaterialPreset::ClearGlass)
      toggle(L"appearance.glass",tr(L"Glass effect",L"Hiệu ứng kính"),current==AlternateMaterialPreset::ClearGlass?L"":tr(L"Uses existing capture permissions",L"Dùng quyền nền hiện có"));

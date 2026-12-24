@@ -124,7 +124,7 @@ static int WacIntegratedFixture(){
     check(raster(expanded2,true)&&verify(expanded2,read(),0),"production Wac pass renders expanded pill after prior D2D draw");
     auto material=ResolveMaterialParameters(ResolveEffectiveTheme(u,c),c,true,false,.45f,expanded2.h,&u);
     auto canRender=[&](const MaterialGeometry& g){return RenderWacClearShader(u,c,g,material,u.backdrop.snapBmp.Get(),u.backdrop.snapGen);};
-    c.clearGlassStreamCompatibility=true;check(!canRender(expanded2),"Stream guard prevents shader sampling");c.clearGlassStreamCompatibility=false;
+    c.clearGlassRealOptics=false;check(!canRender(expanded2),"capture-visible default prevents shader sampling");c.clearGlassRealOptics=true;
     c.clearGlassRenderer=ClearGlassRenderer::CpuGdi;check(!canRender(expanded2),"CPU guard prevents shader sampling");c.clearGlassRenderer=ClearGlassRenderer::DiscreteGpu;
     auto ears=expanded2;ears.isFlushNotch=true;ears.earR=10;check(!canRender(ears),"concave flush ears preserve legacy render path");
     material.materialOpacity=.8f;check(!canRender(expanded2),"non-default overall opacity remains legacy path");material.materialOpacity=1.f;

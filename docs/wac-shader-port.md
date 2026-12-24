@@ -78,3 +78,7 @@ renderer. The settings status shows Wac SM5 only after a successful frame. On th
 ## Hover stability (Pro.228)
 
 Pro.227 failed two regression checks when the current body and 42 DIP of valid source were available, but the fixed 48 DIP guard rejected the shader. Pro.228 preserves the same shader on a fully covered verified body and uses a neutral transparent veil when source coverage or identity fails. The request grows with the target and shrinks only after the compact pose has settled. In 12 alternating synthetic frames, the Wac shader remained active and the maximum color-channel difference was 1. All 28 hover ROI checks and 9 dock geometry checks passed. The original HLSL is unchanged.
+
+## Capture visibility (Pro.229)
+
+Clear mode is now capture-visible by default. The Stream switch is removed. The new `materials.clearGlassCaptureExcludedOptIn` setting defaults to false, and older real optics or Stream values do not enable monitor capture. The default software CPU renderer draws the selected transparent tint and geometry-only rim without host blur, wallpaper, or a displacement texture. The advanced option retains the exact Wac shader and requires capture exclusion. Missing or denied source returns the same clear tint and rim. Baseline cooldown alpha was 97; revised alpha is the selected 38. All 30 popup/default checks and combined regression sections passed.

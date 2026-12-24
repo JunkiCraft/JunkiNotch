@@ -60,7 +60,7 @@ int main() {
     c.theme = T::LiquidGlass;
     c.clearGlassRealOptics = false;
     x = decision();
-    check(noMonitor(x) && x.provider == B::HostComposition,"Clear default remains native composition");
+    check(noMonitor(x)&&x.provider==B::None&&x.clearCaptureFreeSurface&&!x.allowHostComposition&&!x.useWallpaperBackdrop,"Clear default is capture-visible without alternate source");
     c.clearGlassRealOptics = true;
     check(desktop(decision()),"Safe explicit Clear opt-in chooses desktop with exact window exclusion");
     u.workstationLocked = true;
@@ -107,7 +107,7 @@ int main() {
     check(noMonitor(decision()),"failed exclusion falls back to normal capturable policy");
     u.hostComp.unavailable=true;u.hostComp.glassRequested=true;u.hostComp.retryGlassAt=GetTickCount64()+60000;
     auto fallback=decision();
-    check(noMonitor(fallback)&&!fallback.allowWindowCapture&&fallback.useWallpaperBackdrop,"real optics failure never retries through alternate window capture");
+    check(noMonitor(fallback)&&fallback.clearCaptureFreeSurface&&!fallback.allowWindowCapture&&!fallback.allowHostComposition&&!fallback.useWallpaperBackdrop,"real optics failure stays capture-free without alternate provider");
     u.hostComp.unavailable=false;
 
     u.clearDxgiRetryAt=0;

@@ -244,8 +244,8 @@ int main(){
         check(excluded&&VerifyClearDxgiExclusion(u),"GPU presentations never lose exact exclusion");
         src.Reset();
         c.clearGlassRealOptics=false;u.surfaceDirty=true;
-        check(EnsureRenderSurface(u,c)&&u.gdiRt&&u.memDC&&u.dibBits&&!u.clearGpu.active,
-              "turning off real optics restores the GDI renderer through production allocator");
+        check(EnsureRenderSurface(u,c)&&u.gdiRt&&u.memDC&&u.dibBits&&!u.clearGpu.active&&u.clearCpuSurface,
+              "turning off advanced real optics selects explicit software CPU GDI through production allocator");
         check(GetWindowLongPtrW(u.hwnd,GWL_EXSTYLE)==baseStyle&&!u.clearGpu.visualHwnd&&!IsWindow(firstVisual),
               "GPU teardown destroys dedicated visual and preserves coordinator style");
         check(VerifyDxgiExclusion(u.hwnd),"teardown preserves exclusion until fallback frame/affinity handoff");

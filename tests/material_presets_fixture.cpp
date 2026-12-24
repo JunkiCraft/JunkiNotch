@@ -75,7 +75,7 @@ int main(){
     test(ParseAlternateMaterialPreset(L"wac_clear_glass")==P::ClearGlass&&clear.theme==T::LiquidGlass&&clear.alternatePreset==P::ClearGlass&&std::abs(clear.glassTint-.15f)<.0001f&&
         std::abs(clear.specularStrength-.70f)<.0001f&&std::abs(clear.refractionStrength-.80f)<.0001f&&std::abs(clear.glassMagnification-1.12f)<.0001f,"Clear Glass has independent Wac-inspired defaults");
     auto clearPolicy=ResolveCapturePolicyDecision(u,cfg,clear,false);
-    test(clearPolicy.allowHostComposition&&!clearPolicy.allowDxgiCapture,"Clear uses same approved native host policy");
+    test(clearPolicy.clearCaptureFreeSurface&&clearPolicy.provider==BackdropProviderKind::None&&!clearPolicy.allowHostComposition&&!clearPolicy.allowDxgiCapture&&!clearPolicy.useWallpaperBackdrop,"Clear default capture-visible no alternate backdrop");
     cfg.liveBackdrop=false;clearPolicy=ResolveCapturePolicyDecision(u,cfg,clear,false);
     test(!clearPolicy.allowHostComposition&&!clearPolicy.allowWindowCapture&&!clearPolicy.allowDxgiCapture,"Clear does not enable disabled capture");
     cfg.liveBackdrop=true;auto clearOff=ResolveMaterialParameters(ResolveEffectiveTheme(u,cfg),cfg,false,false,.45f,172.f,&u);
@@ -92,7 +92,7 @@ int main(){
     MaterialParameters originalGlass=ResolveMaterialParameters(T::LiquidGlass,ModSettings{},true,false,.45f,172.f,&u);
     auto oldGlass=sampleGlass(originalGlass,true),clearHost=sampleGlass(clear,true),clearFallback=sampleGlass(clear,false);
     test((clearHost>>24)<(oldGlass>>24)&& (clearHost>>24)>20,"native clear host transmits more than original Liquid Glass");
-    test((clearFallback>>24)>=80&&(clearFallback>>24)<200&&(cOff>>24)==255,"Clear fallback transmits and system-off opaque");
+    test((clearFallback>>24)>=36&&(clearFallback>>24)<=40&&(cOff>>24)==255,"Clear capture-visible retains selected tint and system-off opaque");
     float bevel=0,disp=0;test(UpdateLiquidOpticalMaps(u,geo,clear,bevel,disp)&&disp>0,"actual clear optical map created");
     auto& mc=u.matCache;const float f=geo.dpiScale/mc.optScaleDiv;
     auto peak=[&](float x0,float y0,float x1,float y1){
@@ -114,7 +114,9 @@ int main(){
     auto oldKey=clear.clearOpticsKey();cfg.clearGlassMagnify=130;
     auto zoom=ResolveMaterialParameters(ResolveEffectiveTheme(u,cfg),cfg,true,false,.45f,172.f,&u);
     test(zoom.clearOpticsKey()!=oldKey&&zoom.glassMagnification>clear.glassMagnification,"magnify value has distinct optical cache key");
-    // Synthetic color stripes only. Verify actual sampled backdrop effect where the D2D effects target is present.
+    // Synthetic color stripes only. Explicitly enable advanced real route
+    // for the existing sampled material test; never start a real capture.
+    cfg.clearGlassRealOptics=true;u.activeBackdropKind=BackdropProviderKind::DesktopDuplication;
     if(u.dc){
         std::vector<uint32_t> px(size_t(u.canvasPxW)*u.canvasPxH);
         for(int yy=0;yy<u.canvasPxH;++yy)for(int xx=0;xx<u.canvasPxW;++xx)px[size_t(yy)*u.canvasPxW+xx]=((xx/16)%2)?0xff3050c0u:0xffc08030u;
@@ -157,7 +159,7 @@ int main(){
             test(bool(mc.liquidFinalBmp)&&edgeDiff>10&&mc.liquidBaseOpticalKey==edgeBase,"edge refraction changes pixels without rebaking base");
         }else{printf("SKIP sampled bitmap could not be created\n");}
     }else printf("SKIP sampled-backdrop D2D effects: fixture DCRenderTarget has no device context\n");
-    cfg.alternatePreset=P::Original;cfg.clearGlassMagnify=112;cfg.clearGlassSpecular=70;cfg.clearGlassRefraction=80;
+    cfg.clearGlassRealOptics=false;u.activeBackdropKind=BackdropProviderKind::None;cfg.alternatePreset=P::Original;cfg.clearGlassMagnify=112;cfg.clearGlassSpecular=70;cfg.clearGlassRefraction=80;
     test(cfg.appearanceTint==20&&ResolveEffectiveTheme(u,cfg)==T::Mica,"Clear controls leave saved original theme and tint unchanged");
     // Settings menu: real hit targets, including the existing reduced motion controls.
     using namespace GearSettings;
@@ -209,11 +211,12 @@ int main(){
             auto t=std::find_if(v.targets.begin(),v.targets.end(),[&](const auto& target){return target.key==key;});
             valid&=t!=v.targets.end()&&t->r.bottom<=v.px(584)&&t->r.top>=0;
         }
-        for(auto key:{L"materials.clearGlassRenderer",L"materials.clearGlassStreamCompatibility"}){
+        for(auto key:{L"materials.clearGlassRenderer",L"materials.clearGlassCaptureExcludedOptIn"}){
             auto t=std::find_if(v.targets.begin(),v.targets.end(),[&](const auto& target){return target.key==key;});
             valid&=t!=v.targets.end()&&t->r.bottom<=v.px(584)&&t->r.top>=0;
         }
-        auto realControl=std::find_if(v.targets.begin(),v.targets.end(),[](const auto& t){return t.key==L"materials.clearGlassRealOptics";});
+        auto realControl=std::find_if(v.targets.begin(),v.targets.end(),[](const auto& t){return t.key==L"materials.clearGlassCaptureExcludedOptIn";});
+        valid&=std::none_of(v.targets.begin(),v.targets.end(),[](const auto& t){return t.key==L"materials.clearGlassStreamCompatibility"||t.key==L"materials.clearGlassRealOptics";});
         valid&=realControl!=v.targets.end()&&realControl->r.bottom<=v.px(584)&&realControl->r.top>=0;
         auto glassControl=std::find_if(v.targets.begin(),v.targets.end(),[](const auto& t){return t.key==L"appearance.glass";});
         valid&=glassControl!=v.targets.end()&&glassControl->r.bottom<=v.px(584);

@@ -54,20 +54,24 @@ int main(){
 
     check(ModSettings{}.clearGlassRenderer==ClearGlassRenderer::DiscreteGpu,
           "new Clear renderer defaults to discrete GPU");
-    check(!ModSettings{}.clearGlassStreamCompatibility,"stream compatibility is opt-in");
+    check(!ModSettings{}.clearGlassRealOptics,"advanced capture-excluded refraction is opt-in");
     // Exercise the real settings overlay decoder without writing registry/files or reading user keys.
     const auto oldLoading=StudioData::loading;auto oldDiff=StudioData::diff;
     auto oldBase=StudioData::base;auto oldCurrent=StudioData::current;
     StudioData::loading=true;StudioData::diff.clear();
+    StudioData::diff[L"materials.clearGlassRealOptics"]={L"0",L"1"};
     StudioData::diff[L"materials.clearGlassStreamCompatibility"]={L"0",L"1"};
-    check(SettingsStore::ReadBoolMig(nullptr,L"materials.clearGlassStreamCompatibility",nullptr,false),
-          "stream compatibility true is read from saved settings overlay");
+    check(!SettingsStore::ReadClearCaptureExcludedOptIn(nullptr),
+          "legacy Real+Stream settings cannot opt user into capture-excluded refraction");
     StudioData::diff[L"materials.clearGlassStreamCompatibility"]={L"1",L"0"};
-    check(!SettingsStore::ReadBoolMig(nullptr,L"materials.clearGlassStreamCompatibility",nullptr,true),
-          "stream compatibility false is read from saved settings overlay");
-    StudioData::diff[L"materials.clearGlassStreamCompatibility"]={L"0",L"invalid"};
-    check(!SettingsStore::ReadBoolMig(nullptr,L"materials.clearGlassStreamCompatibility",nullptr,false),
-          "malformed stream setting uses safe default");
+    check(!SettingsStore::ReadClearCaptureExcludedOptIn(nullptr),
+          "legacy Real alone also upgrades to visible default");
+    StudioData::diff[L"materials.clearGlassCaptureExcludedOptIn"]={L"0",L"1"};
+    check(SettingsStore::ReadClearCaptureExcludedOptIn(nullptr),
+          "new explicit advanced opt-in loads independently of legacy keys");
+    StudioData::diff[L"materials.clearGlassCaptureExcludedOptIn"]={L"0",L"invalid"};
+    check(!SettingsStore::ReadClearCaptureExcludedOptIn(nullptr),
+          "malformed new opt-in setting uses safe visible default");
     auto loadRenderer=[](){
         return static_cast<ClearGlassRenderer>(ClampVal(SettingsStore::ReadIntMig(nullptr,L"materials.clearGlassRenderer",nullptr,0),0,1));
     };
@@ -86,21 +90,21 @@ int main(){
     check(policy().allowDxgiCapture,"discrete real optics can use monitor capture with explicit opt-in");
     cfg.clearGlassRenderer=ClearGlassRenderer::CpuGdi;
     check(policy().allowDxgiCapture,"CPU real optics retains independent capture opt-in");
-    cfg.clearGlassStreamCompatibility=true;
+    cfg.clearGlassRealOptics=false;
     auto stream=policy();
-    check(noDxgi(stream)&&!stream.allowWindowCapture,
-          "stream compatibility disables monitor and window capture and requests WDA_NONE");
-    check(cfg.clearGlassRealOptics,"stream compatibility does not erase real-optics preference");
+    check(noDxgi(stream)&&stream.clearCaptureFreeSurface&&!stream.allowWindowCapture&&!stream.allowHostComposition&&!stream.useWallpaperBackdrop,
+          "visible Clear has no alternate source and requests WDA_NONE");
+    check(!cfg.clearGlassRealOptics,"visible mode remains without advanced opt-in");
     u.hostComp.unavailable=true;u.hostComp.glassRequested=true;u.hostComp.retryGlassAt=GetTickCount64()+60000;
     stream=policy();
-    check(noDxgi(stream)&&!stream.allowWindowCapture,"stream fallback never uses WGC after host failure");
+    check(noDxgi(stream)&&stream.clearCaptureFreeSurface&&!stream.allowWindowCapture&&!stream.allowHostComposition&&!stream.useWallpaperBackdrop,"visible Clear never uses WGC/host/wallpaper");
     u.hostComp.unavailable=false;
     cfg.clearGlassRenderer=ClearGlassRenderer::DiscreteGpu;
-    check(noDxgi(policy()),"stream compatibility overrides discrete renderer capture");
-    cfg.clearGlassStreamCompatibility=false;
-    check(policy().allowDxgiCapture,"disabling stream compatibility restores saved opt-in");
+    check(noDxgi(policy()),"visible default never starts capture from saved discrete preference");
+    cfg.clearGlassRealOptics=true;
+    check(policy().allowDxgiCapture,"new explicit advanced opt-in restores real capture");
     cfg.clearGlassRealOptics=false;
-    check(noDxgi(policy()),"leaving stream compatibility does not opt a non-opted-in user into capture");
+    check(noDxgi(policy()),"turning advanced opt-in off restores capture-visible Clear");
     cfg.clearGlassRealOptics=true;
 
     // Synthetic native window only; never call UpdateDxgiBackdrop, worker start, or any capture.
@@ -113,7 +117,7 @@ int main(){
     u.inputHwnd=CreateWindowExW(WS_EX_LAYERED|WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW,
                          wc.lpszClassName,L"",WS_POPUP,20,100,160,54,nullptr,nullptr,inst,nullptr);
     if(!u.inputHwnd){DestroyWindow(u.hwnd);u.hwnd=nullptr;UnregisterClassW(wc.lpszClassName,inst);puts("FAIL synthetic input sibling");return 4;}
-    cfg.clearGlassRenderer=ClearGlassRenderer::DiscreteGpu;cfg.clearGlassStreamCompatibility=false;
+    cfg.clearGlassRenderer=ClearGlassRenderer::DiscreteGpu;cfg.clearGlassRealOptics=true;
     check(WantsClearGpuPresenter(u,cfg),"discrete preference permits GPU presentation with live Clear opt-in");
     cfg.clearGlassRenderer=ClearGlassRenderer::CpuGdi;
     check(!WantsClearGpuPresenter(u,cfg)&&WantsClearCpuRenderer(u,cfg),
@@ -121,13 +125,13 @@ int main(){
     cfg.clearGlassRenderer=ClearGlassRenderer::DiscreteGpu;u.clearGpuFailed=true;
     check(!WantsClearGpuPresenter(u,cfg)&&WantsClearCpuRenderer(u,cfg),
           "discrete failure selects CPU fallback, never implicit integrated GPU");
-    u.clearGpuFailed=false;cfg.clearGlassStreamCompatibility=true;
+    u.clearGpuFailed=false;cfg.clearGlassRealOptics=false;
     check(!WantsClearGpuPresenter(u,cfg)&&WantsClearCpuRenderer(u,cfg),
-          "stream compatibility chooses capturable CPU fallback");
+          "visible Clear chooses explicit capturable CPU software renderer");
     cfg.alternatePreset=AlternateMaterialPreset::Original;
-    check(!WantsClearGpuPresenter(u,cfg)&&!WantsClearCpuRenderer(u,cfg),"legacy preset retains normal renderer despite Clear stream preference");
+    check(!WantsClearGpuPresenter(u,cfg)&&!WantsClearCpuRenderer(u,cfg),"legacy preset retains normal renderer despite Clear preference");
     cfg.alternatePreset=AlternateMaterialPreset::ClearGlass;
-    cfg.clearGlassStreamCompatibility=false;
+    cfg.clearGlassRealOptics=true;
     // Supply a synthetic layered DIB, never copy desktop pixels.
     HDC colorDC=GetDC(nullptr),memDC=colorDC?CreateCompatibleDC(colorDC):nullptr;
     BITMAPINFO bmi{};bmi.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);bmi.bmiHeader.biWidth=160;
@@ -193,14 +197,14 @@ int main(){
     u.backdrop.hasFrame=true;u.backdrop.snapPixels.assign(16,0xab);u.backdrop.rawSnapPixels.assign(16,0xcd);
     u.backdrop.validCanvasPxRc={0,0,2,2};
 
-    cfg.clearGlassStreamCompatibility=true;
+    cfg.clearGlassRealOptics=false;
     stream=policy();
     ApplyCapturePolicy(u,stream);
     check(!u.backdrop.worker&&!u.backdrop.hasFrame&&u.backdrop.snapPixels.empty()&&
           u.backdrop.rawSnapPixels.empty()&&IsRectEmpty(&u.backdrop.validCanvasPxRc),
-          "stream transition purges old excluded capture ROI and retires worker");
+          "capture-visible transition purges old excluded capture ROI and retires worker");
     ClearDxgiPacket late;late.generation=77;late.maskEpoch=1;late.roi={0,0,2,2};late.pixels.assign(16,0xff);
-    check(!retired->mailbox.publish(std::move(late)),"retired monitor worker rejects packet after stream switch");
+    check(!retired->mailbox.publish(std::move(late)),"retired monitor worker rejects packet after advanced opt-out");
     check(u.clearDxgiReleaseAffinityPending&&VerifyDxgiExclusion(u.hwnd)&&!u.displayAffinityExcluded,
           "old presented surface remains excluded pending fresh capturable fallback frame");
     const auto fallbackProvider=u.activeBackdropKind;
@@ -208,7 +212,7 @@ int main(){
     check(!CompleteClearDxgiExitAfterFallback(u)&&VerifyDxgiExclusion(u.hwnd),
           "completion helper refuses release while monitor capture remains active");
     u.activeBackdropKind=fallbackProvider;    // Re-opt-in before fallback presentation should cancel the pending affinity release.
-    cfg.clearGlassStreamCompatibility=false;
+    cfg.clearGlassRealOptics=true;
     auto resume=policy();
     check(resume.allowDxgiCapture&&resume.desiredAffinity==WDA_EXCLUDEFROMCAPTURE,
           "restoring real optics retains requested exact exclusion");
@@ -217,18 +221,18 @@ int main(){
           "re-opt-in cancels queued release without restarting retired worker");
     // Switch again, then actually present a fresh synthetic noncaptured surface.
     // Helper completion must be after presentation, not merely a preference flip.
-    cfg.clearGlassStreamCompatibility=true;
+    cfg.clearGlassRealOptics=false;
     ApplyCapturePolicy(u,policy());
     check(u.clearDxgiReleaseAffinityPending&&VerifyDxgiExclusion(u.hwnd),
-          "stream switch again retains WDA until fresh fallback presentation");
+          "visible default again retains WDA until fresh fallback presentation");
     const bool freshPresented=syntheticFallback(0xFF884466u);
     check(freshPresented,"fresh capturable fallback is presented from synthetic DIB");
     if(freshPresented){
         u.clearDxgiFramePresented=false;
         DWORD actual=~DWORD(0);
         check(CompleteClearDxgiExitAfterFallback(u)&&GetWindowDisplayAffinity(u.hwnd,&actual)&&
-              actual==WDA_NONE&&u.appliedDisplayAffinity==WDA_NONE&&!u.clearDxgiReleaseAffinityPending,
-              "fresh fallback completion releases exact WDA_NONE for streams");
+              actual==WDA_NONE&&u.appliedDisplayAffinity==WDA_NONE&&!u.clearDxgiReleaseAffinityPending&&u.clearCaptureAffinityVerified,
+              "fresh fallback completion releases exact WDA_NONE for desktop capture");
     }
 
     if(memDC&&oldBmp&&oldBmp!=HGDI_ERROR)SelectObject(memDC,oldBmp);if(dib)DeleteObject(dib);if(memDC)DeleteDC(memDC);if(colorDC)ReleaseDC(nullptr,colorDC);

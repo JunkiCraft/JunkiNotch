@@ -138,11 +138,11 @@ int main(){
         delta(steady,roiGap),delta(steady,coldGap));
     check(delta(steady,roiGap)<=15,"ROI-gap placeholder does not flash a dark layer over same backdrop");
     check(delta(steady,coldGap)<=std::max(3,delta(steady,roiGap)+3),"first-frame loss matches ordinary ROI-gap tint over same backdrop");
-    cfg.clearGlassStreamCompatibility=true;u.activeBackdropKind=BackdropProviderKind::HostComposition;
-    check(raster(g,nullptr,true),"stream-compatible overlay rendered using host-composition veil");
+    cfg.clearGlassRealOptics=false;u.activeBackdropKind=BackdropProviderKind::None;
+    check(raster(g,nullptr,false),"capture-visible Clear rendered with direct tint and no alternate source");
     const auto host=composite(atCenter(g));
-    check(delta(steady,host)<=15,"stream-compatible veil stays consistent on same backdrop");
-    cfg.clearGlassStreamCompatibility=false;u.activeBackdropKind=BackdropProviderKind::DesktopDuplication;
+    check(delta(steady,host)<=15,"capture-visible Clear stays consistent on same backdrop");
+    cfg.clearGlassRealOptics=true;u.activeBackdropKind=BackdropProviderKind::DesktopDuplication;
 
     std::array<int,3> previous{};int maxJump=0;bool outsideClear=true,rendered=true;
     const auto start=std::chrono::steady_clock::now();

@@ -34,7 +34,6 @@ Xem [README tiếng Anh](../README.md) để biết cách biên dịch Bridge, q
 
 ### Khúc xạ thật và quyền riêng tư
 
-Chỉ dành cho Clear Liquid Glass. Khi bật, GPU nhận khung hình màn hình đang chọn tạm thời và chỉ đọc vùng Island cùng biên quang học để dựng kính. Không lưu hoặc gửi hình ảnh. Clear Glass có lựa chọn GPU rời hoặc CPU; tự dùng CPU nếu không xác minh được GPU rời. Adapter điều khiển màn hình vẫn đảm nhiệm việc lấy ảnh nền khi bật khúc xạ thật. Bật **Stream** trong Extra themes để tạm dừng lấy ảnh màn hình và cho phép Island xuất hiện khi chia sẻ toàn màn hình; chia sẻ riêng cửa sổ ứng dụng có thể không bao gồm Island. Nội dung được Windows bảo vệ vẫn bị che; mod không tìm cách khôi phục chúng. Island được loại khỏi ảnh chụp/ghi hình khi hoạt động. Nếu không xác minh được loại trừ hoặc capture lỗi, mod quay về kính Windows; tắt capture khi khóa máy, ẩn toàn màn hình hoặc chụp màn hình. Tắt tùy chọn để Island hiện lại trong OBS/ảnh chụp; theme khác không thay đổi.
+Clear Liquid Glass mặc định hiển thị khi chia sẻ toàn màn hình, với lớp kính trong và viền phản sáng theo hình học, không lấy mẫu ảnh màn hình hoặc chuyển sang kính mờ. Chia sẻ riêng một cửa sổ có thể không bao gồm Island. Tùy chọn Khúc xạ thật nâng cao mặc định tắt; khi chủ động bật, hình ảnh được xử lý cục bộ và Island bị loại khỏi capture. Nếu Windows từ chối cung cấp ảnh, mod dùng kính trong dự phòng với cùng sắc độ. Các theme khác không đổi.
 
-
-Clear Liquid Glass dùng shader gốc [WacIsland](wac-shader-port.md) trên GPU rời khi chọn kiểu Pill, độ đục Island 100% và bật Khúc xạ thật. Chế độ Stream, CPU và hình dạng notch khác vẫn dùng đường dựng tương thích. Giấy phép MIT của WacIsland và liquid-rust có trong [licenses](licenses) và mã nguồn mod.
+Clear Liquid Glass sử dụng [shader WacIsland](wac-shader-port.md) nguyên bản ở chế độ khúc xạ thật nâng cao; mặc định dùng lớp kính trong cho capture.

@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Calendar, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.310
+// @version         3.9.0-rc.3-pro.311
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -52588,11 +52588,9 @@ struct View : SettingsUI::SettingsBase {
   }
  }
 
- // One small landscape shared by all samples. Render only on a layout/DPI
- // change, without taking a desktop capture or starting a material provider.
+ // Only the landscape is synthetic. Cache the actual compact body and
+ // invalidate it when the renderer, settings or displayed values change.
  struct MaterialPreview {
-  int width=0,height=0;
-  std::array<std::vector<uint32_t>,4> tiles;
   struct Color { float r,g,b; };
   static Color mix(Color a,Color b,float t){
    t=std::clamp(t,0.f,1.f);
@@ -52617,82 +52615,128 @@ struct View : SettingsUI::SettingsBase {
    sky=mix(sky,{22,29,53},.5f+55*(y-std::min(.65f+1.2f*x,.49f+1.22f*(1.f-x))-rock));
    return sky;
   }
-  void render(int w,int h){
-   for(auto& tile:tiles)tile.resize(size_t(w)*h);
-   const Color white{255,255,255},ink{17,18,24},base{30,30,30};
-   const float aspect=float(w)/h,r=.22f,halfSpan=aspect*.32f-r;
-   auto pack=[](Color c){return (uint32_t(c.r+.5f)<<16)|(uint32_t(c.g+.5f)<<8)|uint32_t(c.b+.5f);};
-   // Sample the inexpensive shared raster for the frost kernel.
-   std::vector<Color> background(size_t(w)*h);
-   for(int j=0;j<h;++j)for(int i=0;i<w;++i)
-    background[j*w+i]=landscape((i+.5f)/w,(j+.5f)/h);
-   const int stride=std::max(1,int(h*.058f+.5f));
-   for(int j=0;j<h;++j)for(int i=0;i<w;++i){
-    const float x=(i+.5f)/w,y=(j+.5f)/h,X=(x-.5f)*aspect,Y=y-.5f;
-    const float ax=std::abs(X),ay=std::abs(Y);
-    const float edge=.13f-std::hypot(std::max(0.f,ax-aspect*.5f+.13f),std::max(0.f,ay-.37f));
-    const float nx=std::copysign(std::max(0.f,ax-halfSpan),X);
-    const float d=r-std::hypot(nx,Y);
-    const auto scene=background[j*w+i];
-    const auto ground=mix(scene,ink,.44f+std::min(0.f,r-std::hypot(nx,Y-.045f))*4.f);
-    if(d*h<=-.5f){
-     const auto color=pack(mix(base,ground,edge*h+.5f));
-     for(auto& tile:tiles)tile[j*w+i]=color;
-     continue;
-    }
-    Color frost{};
-    {
-     for(int a=-3;a<=3;++a)for(int b=-3;b<=3;++b){
-      const auto& s=background[std::clamp(j+b*stride,0,h-1)*w+std::clamp(i+a*stride,0,w-1)];
-      frost.r+=s.r/49;frost.g+=s.g/49;frost.b+=s.b/49;
-     }
-    }
-    const float bend=.8f*std::exp(-std::max(0.f,d)*23.f);
-    const auto lens=landscape(x-nx*bend/aspect,y-Y*(bend+.13f));
-    const float rim=1.f-std::clamp(d*h*.75f,0.f,1.f);
-    const float eye=.025f-std::hypot(ax-.069f,std::max(0.f,ay-.029f));
-    Color samples[]={ink,mix(frost,white,.32f),mix(frost,{5,10,22},.93f-(Y+r)*1.42f),mix(lens,ink,.19f)};
-    for(int k=0;k<4;++k){
-     auto c=samples[k];
-     if(k)c=mix(c,white,rim*(k==3?.96f:k==2?.23f:.48f)*(.74f-Y));
-     if(k==3)c=mix(c,white,.28f*std::exp(-std::abs(Y+.17f)*36.f));
-     c=mix(c,ink,(eye*h+1.5f)*.24f);
-     c=mix(c,white,eye*h+.5f);
-     tiles[k][j*w+i]=pack(mix(base,mix(ground,c,d*h+.5f),edge*h+.5f));
-    }
-   }
-   width=w;height=h;
+  struct Tile {
+   std::vector<int> key;
+   ComPtr<ID2D1Bitmap> bitmap;
+  };
+  std::array<Tile,10> tiles;
+  std::unique_ptr<JunkiNotchUiController> badges;
+  uint64_t generation=0;
+  void bind(SettingsUI::VectorCanvas& canvas){
+   if(generation==canvas.targetGeneration)return;
+   generation=canvas.targetGeneration;
+   badges.reset();
+   for(auto& t:tiles)t.bitmap.Reset();
   }
-  uint64_t uploadedGeneration=0;
-  std::array<ComPtr<ID2D1Bitmap>,4> images;
-  void draw(HDC dc,RECT bounds,int kind,SettingsUI::VectorCanvas* canvas){
-   int w=bounds.right-bounds.left,h=bounds.bottom-bounds.top;
-   if(w<=0||h<=0||!RectVisible(dc,&bounds))return;
-   if(w!=width||h!=height){
-    render(w,h);
-    for(auto& image:images)image.Reset();
+  static void fonts(JunkiNotchUiController& s,const JunkiNotchUiController& live){
+   s.dwriteFactory=live.dwriteFactory;s.tfCompactClock=live.tfCompactClock;
+   s.tfCompactPeriod=live.tfCompactPeriod;s.tfMeta=live.tfMeta;
+   s.tfResourceMicro=live.tfResourceMicro;s.tfResourceSmall=live.tfResourceSmall;
+   s.hasClock24Override=live.hasClock24Override;s.clock24HourOverride=live.clock24HourOverride;
+  }
+  // Use a separate drawing context. Never redirect the live Island render
+  // target, request a desktop frame, or change system monitoring permissions.
+  void badge(SettingsUI::VectorCanvas& canvas,RECT r,const JunkiNotchUiController& live,
+             const ModSettings& cfg,bool ai){
+   bind(canvas);
+   if(!badges){
+    badges=std::make_unique<JunkiNotchUiController>();
+    canvas.target->GetFactory(badges->d2dFactory.Put());
+    canvas.target->QueryInterface(__uuidof(ID2D1RenderTarget),reinterpret_cast<void**>(badges->rt.Put()));
+    if(!EnsureMaterialBrushes(*badges)){badges.reset();return;}
    }
-   // EndDraw replaces the bound DC. Submit previews to the same target
-   // as the card, respecting the active scroll clip and transition.
-   if(canvas){
-    if(uploadedGeneration!=canvas->targetGeneration){
-     for(auto& image:images)image.Reset();
-     uploadedGeneration=canvas->targetGeneration;
-    }
-    auto& image=images[kind];
-    if(!image){
-     const auto props=D2D1::BitmapProperties(D2D1::PixelFormat(
-         DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_IGNORE),96.f,96.f);
-     if(FAILED(canvas->target->CreateBitmap(D2D1::SizeU(w,h),tiles[kind].data(),
-         UINT32(w*sizeof(uint32_t)),props,image.Put())))return;
-    }
-    canvas->target->DrawBitmap(image.Get(),SettingsUI::FloatRect(bounds),
-        1.f,D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
-    return;
+   auto& s=*badges;fonts(s,live);s.highContrastActive=live.highContrastActive;
+   if(ai){
+    s.aiAgentStatuses=live.aiAgentStatuses;s.aiSelectedProvider=live.aiSelectedProvider;
+    s.aiQuotaGroup=live.aiQuotaGroup;s.aiAgentQuotas=live.aiAgentQuotas;
+   }else{
+    s.cpuSampleValid=live.cpuSampleValid;s.ramSampleValid=live.ramSampleValid;
+    s.cpuPercent=live.cpuPercent;s.ramPercent=live.ramPercent;s.gpuPercent=live.gpuPercent;
+    s.resourceCoreBarCount=live.resourceCoreBarCount;s.resourceCoreLoads=live.resourceCoreLoads;
+    s.resourceHistoryCount=live.resourceHistoryCount;s.resourceCpuHistory=live.resourceCpuHistory;
    }
-   BITMAPINFO bi{};auto& hdr=bi.bmiHeader;hdr.biSize=sizeof(hdr);
-   hdr.biWidth=w;hdr.biHeight=-h;hdr.biPlanes=1;hdr.biBitCount=32;
-   SetDIBitsToDevice(dc,bounds.left,bounds.top,w,h,0,0,0,h,tiles[kind].data(),&bi,DIB_RGB_COLORS);
+   float w=std::max(80.f,ai?AiCompactWidth(cfg):ResourceCompactWidth(cfg))+16;
+   float k=std::min((r.right-r.left)/w,(r.bottom-r.top)/30.f);
+   D2D1_MATRIX_3X2_F old;s.rt->GetTransform(&old);
+   s.rt->SetTransform(D2D1::Matrix3x2F::Scale(k,k)*D2D1::Matrix3x2F::Translation(
+    (r.left+r.right-w*k)*.5f,(r.top+r.bottom-30*k)*.5f)*(*D2D1::Matrix3x2F::ReinterpretBaseType(&old)));
+   ResourceFill(s,{0,0,w,30},15,D2D1::ColorF(0x0c0c0e));
+   const auto ink=D2D1::ColorF(0xffffff);
+   if(ai)DrawAiAgentsCompact(s,cfg,{8,1,w-8,29},ink);
+   else DrawResourceCompact(s,cfg,{8,1,w-8,29},ink);
+   s.rt->SetTransform(old);
+  }
+  bool draw(SettingsUI::VectorCanvas& canvas,RECT bounds,int slot,JunkiNotchUiController& live,
+            ModSettings cfg,const HwState& hw){
+   bind(canvas);
+   auto& tile=tiles[slot];
+   if(slot<4){
+    constexpr AlternateMaterialPreset presets[]={AlternateMaterialPreset::Matte,AlternateMaterialPreset::Frosted,
+     AlternateMaterialPreset::Original,AlternateMaterialPreset::ClearGlass};
+    cfg.alternatePreset=presets[slot];cfg.appearanceGlass=true;cfg.theme=JunkiNotchTheme::LiquidGlass;
+   }else if(slot<6)cfg.islandStyle=slot==4?JunkiNotchStyle::Notch:JunkiNotchStyle::Pill;
+   else{cfg.clockRing=slot-6;cfg.showDateTime=true;}
+   const auto theme=AlternatePresetBase(cfg.alternatePreset,cfg.theme,cfg.appearanceGlass);
+   const bool clock=slot>=6||(!cfg.eyesEnabled&&cfg.showDateTime);
+   const bool light=live.systemLightTheme,trans=live.systemTransparencyEnabled&&!live.highContrastActive;
+   const int done=clock?int(std::count_if(live.tasks.begin(),live.tasks.end(),[](auto& t){return t.done;})):0;
+   const int w=std::max({224,cfg.compactWidth+64,int(std::ceil(float(cfg.compactHeight+28)*
+      (bounds.right-bounds.left)/std::max(1L,bounds.bottom-bounds.top)))});
+   const int h=std::max(cfg.compactHeight+28,int(std::round(float(w)*(bounds.bottom-bounds.top)/std::max(1L,bounds.right-bounds.left))));
+   std::vector<int> key={w,h,int(theme),int(cfg.alternatePreset),int(cfg.themeAppearance),int(cfg.islandStyle),
+    light,trans,cfg.compactHeight,cfg.compactWidth,cfg.topOffset,cfg.islandOpacity,cfg.blurStrength,cfg.appearanceTint,
+    cfg.clearGlassTint,cfg.clearGlassSpecular,cfg.clearGlassRefraction,cfg.clearGlassMagnify,cfg.clearGlassRealOptics,
+    cfg.liveBackdrop,cfg.eyesEnabled,cfg.showDateTime,cfg.clockRing,cfg.clock24Hour,live.hasClock24Override,live.clock24HourOverride};
+   if(clock)key.insert(key.end(),{int(std::time(nullptr)/60),int(hw.hasBattery),int(hw.batteryPercent),int(hw.charging),
+     int(live.water),int(live.goal),done,int(live.tasks.size())});
+   if(!tile.bitmap||tile.key!=key){
+    ComPtr<ID2D1BitmapRenderTarget> target;
+    if(FAILED(canvas.target->CreateCompatibleRenderTarget(D2D1::SizeF(float(w),float(h)),target.Put())))return false;
+    auto scratch=std::make_unique<JunkiNotchUiController>();auto& s=*scratch;
+    target->GetFactory(s.d2dFactory.Put());fonts(s,live);
+    target->QueryInterface(__uuidof(ID2D1RenderTarget),reinterpret_cast<void**>(s.rt.Put()));
+    target->QueryInterface(__uuidof(ID2D1DeviceContext),reinterpret_cast<void**>(s.dc.Put()));
+    if(!EnsureMaterialBrushes(s)||!s.matCache.clipLayer)return false;
+    s.studioSample=true;s.mode=JunkiNotchVisualMode::Compact;s.dpiScale=1;
+    s.canvasPxW=s.canvasDipW=w;s.canvasPxH=s.canvasDipH=h;
+    s.spW.x=float(cfg.compactWidth);s.spH.x=float(cfg.compactHeight);s.spBotR.x=14.f;
+    s.systemLightTheme=light;s.systemTransparencyEnabled=trans;s.idleReveal=1.f;
+    cfg.topOffset=std::clamp(cfg.topOffset,0,h-cfg.compactHeight-4);
+    auto g=ComputeMaterialGeometry(s,cfg);s.lastGeom=g;
+    auto body=BuildMaterialPathGeometry(s.d2dFactory.Get(),g,true);if(!body)return false;
+    std::vector<uint32_t> pixels(size_t(w)*h);double lum=0;int count=0;
+    for(int j=0;j<h;++j)for(int i=0;i<w;++i){
+     auto c=landscape((i+.5f)/w,(j+.5f)/h);
+     pixels[j*w+i]=0xff000000u|(uint32_t(c.r)<<16)|(uint32_t(c.g)<<8)|uint32_t(c.b);
+     if(i>=g.left&&i<g.right&&j>=g.topY&&j<g.bottom){lum+=.2126*c.r+.7152*c.g+.0722*c.b;++count;}
+    }
+    const auto props=D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED));
+    auto& mc=s.matCache;
+    if(FAILED(target->CreateBitmap(D2D1::SizeU(w,h),pixels.data(),w*4,props,mc.diagBackdropBmp.Put())))return false;
+    auto* bg=mc.diagBackdropBmp.Get();cfg.diagnosticBackdrop=true;
+    auto mp=ResolveMaterialParameters(theme,cfg,trans,light,float(lum/(255*std::max(1,count))),g.h,&s);
+    auto pal=BuildMaterialPalette(mp,cfg,MediaState{},1.f);SyncPaletteBrushes(mc,pal);
+    D2D1_RECT_F area{0,0,float(w),float(h)};
+    target->BeginDraw();target->DrawBitmap(bg,area);
+    DrawShadowIfEnabled(s,body.Get(),g,mp);
+    target->PushLayer(D2D1::LayerParameters(area,body.Get()),mc.clipLayer.Get());
+    if(theme==JunkiNotchTheme::Solid)RenderSolidSurface(s,body.Get(),mp);
+    else if(theme==JunkiNotchTheme::Acrylic)RenderAcrylicSurface(s,cfg,mp,bg,1,area);
+    else if(theme==JunkiNotchTheme::Mica)RenderMicaSurface(s,cfg,mp,area);
+    else if(mp.clearGlass()&&(!cfg.clearGlassRealOptics||!cfg.liveBackdrop))RenderCaptureFreeClearSurface(s,g,mp,area);
+    else RenderLiquidGlassSurface(s,cfg,g,mp,bg,1,area);
+    UiDrawCtx ctx{s,cfg,mc,pal,s.rt.Get()};
+    if(clock){
+     s.water=live.water;s.goal=live.goal;s.tasks.resize(live.tasks.size());
+     for(int i=0;i<done;++i)s.tasks[i].done=true;
+     DrawCompactMusicClock(ctx,g.cx,g.topY+g.h*.5f,hw,false);
+    }else if(cfg.eyesEnabled)DrawRestingEyes(ctx,g.cx,g.topY,g.w,g.h,true);
+    target->PopLayer();
+    if(FAILED(target->EndDraw())||FAILED(target->GetBitmap(tile.bitmap.Put())))return false;
+    tile.key=std::move(key);
+   }
+   canvas.target->DrawBitmap(tile.bitmap.Get(),SettingsUI::FloatRect(bounds));
+   return true;
   }
  } materialPreview;
  int appearanceScroll=0,appearanceScrollMax=0;
@@ -53046,7 +53090,20 @@ struct View : SettingsUI::SettingsBase {
   if(acrylic&&drawing)drawing->target->Clear(SettingsUI::kSettingsAcrylicWindow);
   auto cfg=GetSettingsCopy();vi=cfg.resolvedLang==UiLang::Vi;reduce=IsReducedMotionActive(cfg);
   {std::lock_guard<std::mutex> guard(g_settingsMutex);vals=StudioData::current;}
-  if((page==11)&&!detail)SetTimer(win,3,5000,nullptr);else KillTimer(win,3);
+  if(!detail&&(page==11||page==1||page==3||page==15||page==16))
+   SetTimer(win,3,page==15?1500:5000,nullptr);
+  else KillTimer(win,3);
+  HwState previewHw{};
+  if(page==1||page==3){
+   std::lock_guard<std::mutex> lock(g_hwMutex);
+   previewHw.hasBattery=g_hwState.hasBattery;previewHw.batteryPercent=g_hwState.batteryPercent;
+   previewHw.charging=g_hwState.charging;
+  }
+  auto previewBody=[&](RECT r,int slot){
+   if(!RectVisible(dc,&r))return;
+   if(!drawing||!materialPreview.draw(*drawing,r,slot,*owner,cfg,previewHw))
+    text(dc,r,tr(L"Unavailable",L"Không khả dụng"),10,RGB(160,160,160),400,DT_CENTER);
+  };
   targets.clear();switchVisuals.clear();sliderVisuals.clear();auto now=GetTickCount64();
   const float phase=progress(moved,now,540.f);
   const float travel=1.f-std::pow(1.f-phase,2.45f);
@@ -53683,21 +53740,14 @@ struct View : SettingsUI::SettingsBase {
     const Options accessOpts={{L"0",tr(L"Expandable",L"Mở trực tiếp")},{L"1",tr(L"Page only",L"Chỉ trang")},{L"2",tr(L"Disabled",L"Tắt mở rộng")}};
     const Options expandedOpts={{L"0",tr(L"Dual View",L"Hai cửa sổ")},{L"1",tr(L"Overview",L"Tổng quan")}};
     const Options refreshOpts={{L"30",tr(L"Every 30s",L"Mỗi 30 giây")},{L"60",tr(L"Every 1 min",L"Mỗi 1 phút")},{L"120",tr(L"Every 2 min",L"Mỗi 2 phút")},{L"300",tr(L"Every 5 min",L"Mỗi 5 phút")}};
-    const auto green=RGB(52,211,153),dim=RGB(77,79,84),black=RGB(13,13,16);
-    auto aiPreview=[&](int style,int x,int top){
-      const int w=style==0?86:style==1?58:style==2?92:48;fill(x,top,w,22,black,11);
-      // Hollow quota rings and dashes are preview placeholders, not sample data.
-      auto ring=[&](int cx){fill(cx-7,top+4,14,14,dim,7);fill(cx-5,top+6,10,10,black,5);fill(cx-3,top+8,6,6,dim,3);fill(cx-1,top+10,2,2,black,1);};
-      if(style==0){txt(x+5,top,29,22,L"CDX",9,green,600,DT_CENTER);ring(x+45);txt(x+57,top,22,22,L"—",10,gray,500,DT_CENTER);}
-      else if(style==1){ring(x+15);txt(x+29,top,27,22,L"—",10,gray,500,DT_CENTER);}
-      else if(style==2){txt(x+5,top,32,22,L"CDX",9,green,600,DT_CENTER);txt(x+40,top,47,22,L"—",11,gray,500,DT_CENTER);}
-      else txt(x+2,top,44,22,L"—%",10,gray,500,DT_CENTER);
+    auto aiPreview=[&](int x,int top){
+     if(drawing)materialPreview.badge(*drawing,rc(x,top,120,22),u,cfg,true);
     };
     int aiTriggerIndex=-1;const Options* aiPopupOptions=nullptr;
     auto aiDropdown=[&](const S& key,const S& title,const Options& opts,const S& def,bool preview=false){
       const int height=preview?48:35;groupRow(y,height,card);
       txt(228,y+(preview?1:0),157,preview?23:height,title,12);
-      if(preview)aiPreview(std::clamp(_wtoi(vals[key].c_str()),0,3),228,y+24);
+      if(preview)aiPreview(228,y+24);
       const int id=hit(ComputeWacDropdownTriggerRect(rc(390,y,195,height),rc(214,y,418,height),dpi,opts,false,dropdownMinimum(key,opts)),L"aiDropdown",key);
       const bool open=aiMenuKey==key;
       const auto selected=std::find_if(opts.begin(),opts.end(),[&](const auto& o){return o.first==vals[key];});
@@ -53751,19 +53801,15 @@ struct View : SettingsUI::SettingsBase {
     const S compactNames[]={tr(L"Rings",L"Vòng"),tr(L"Stacked",L"Xếp"),tr(L"Bars",L"Thanh"),tr(L"Compact",L"Gọn"),tr(L"Core matrix",L"Ma trận lõi"),tr(L"CPU pulse",L"Sóng CPU")};
     groupRow(y,148,card);txt(228,y+3,340,20,tr(L"Compact style",L"Kiểu thu gọn"),13);txt(228,y+21,338,17,tr(L"Core matrix and Pulse always show CPU",L"Ma trận và Sóng luôn hiện CPU"),10,gray);
     resetField(592,y+5,L"systemMonitor.compactStyle",L"0");
-    COLORREF metricInk[3]{};for(int i=0;i<3;++i){const auto c=ResourceInk(i,true);metricInk[i]=RGB(int(std::lround(c.r*255)),int(std::lround(c.g*255)),int(std::lround(c.b*255)));}
     for(int i=0;i<6;++i){
       const int x=228+130*(i%3),top=y+39+53*(i/3);const S value=std::to_wstring(i);
       const int id=hit(rc(x,top,124,49),L"systemMonitor.compactStyle",value);const bool sel=vals[L"systemMonitor.compactStyle"]==value;
       fill(x,top,124,49,sel?RGB(72,166,201):blend(RGB(54,54,57),RGB(79,79,83),hover(id)),7);
-      fill(x+1,top+1,122,47,RGB(33,33,35),6);fill(x+13,top+5,98,25,RGB(12,12,14),12);
-      const int cx=x+62,cy=top+17;
-      if(i==0){for(int j=0;j<3;++j){const int xx=cx-25+j*25;fill(xx-8,cy-8,16,16,metricInk[j],8);fill(xx-5,cy-5,10,10,RGB(12,12,14),5);}}
-      else if(i==1){for(int j=0;j<3;++j){const int xx=cx-29+j*29;txt(xx-10,cy-10,19,9,j==0?L"C":j==1?L"G":L"R",8,metricInk[j],600,DT_CENTER);txt(xx-10,cy-1,19,10,j==0?L"48":j==1?L"32":L"64",8,white,500,DT_CENTER);}}
-      else if(i==2){for(int j=0;j<3;++j){const int yy=cy-7+j*6;fill(cx-34,yy,68,3,RGB(44,44,49),2);fill(cx-34,yy,22+j*13,3,metricInk[j],2);}}
-      else if(i==3){for(int j=0;j<3;++j){const int xx=cx-29+j*29;fill(xx-9,cy-6,18,12,RGB(45,45,49),5);txt(xx-10,cy-7,20,14,j==0?L"48":j==1?L"32":L"64",8,metricInk[j],600,DT_CENTER);}}
-      else if(i==4){for(int j=0;j<10;++j){const int h=4+(j*7)%13;fill(cx-38+j*8,cy+8-h,5,h,metricInk[0],2);}}
-      else{const int h[12]={4,7,5,10,14,8,4,7,12,6,4,9};for(int j=0;j<12;++j)fill(cx-38+j*7,cy+7-h[j],4,h[j],metricInk[0],2);}
+      fill(x+1,top+1,122,47,RGB(33,33,35),6);
+      if(drawing){
+       auto option=cfg;option.sysMonCompactStyle=static_cast<ResourceCompactStyle>(i);
+       materialPreview.badge(*drawing,rc(x+3,top+3,118,28),u,option,false);
+      }
       txt(x+2,top+31,120,17,compactNames[i],11,sel?white:gray,sel?600:400,DT_CENTER);
     }y+=148;
     auto resourceOptions=[&](S key,S title,Options opts,S defaultValue){
@@ -53824,21 +53870,14 @@ struct View : SettingsUI::SettingsBase {
    section(tr(L"Ring next to the clock",L"Vòng cạnh đồng hồ"));
    groupRow(y,176,card);
    const S modes[]={tr(L"Auto",L"Tự động"),tr(L"Water",L"Nước"),tr(L"To-do",L"Công việc"),tr(L"Off",L"Tắt")};
-   const S hints[]={tr(L"Battery on laptops",L"Pin trên laptop"),tr(L"Today’s water",L"Nước đã uống"),tr(L"Tasks done today",L"Đã làm hôm nay"),tr(L"No ring",L"Ẩn vòng")};
+   const S hints[]={previewHw.hasBattery?tr(L"Battery",L"Pin"):tr(L"Water · no battery",L"Nước · không pin"),tr(L"Today’s water",L"Nước đã uống"),tr(L"Tasks done today",L"Đã làm hôm nay"),tr(L"No ring",L"Ẩn vòng")};
    for(int i=0;i<4;i++){
     int x=228+100*i,top=y+8;
     int id=hit(rc(x,top,90,158),L"notifications.clockRing",std::to_wstring(i));
     bool sel=cfg.clockRing==i;
     fill(x-1,top-1,92,160,sel?RGB(10,132,255):card,12);
     fill(x+1,top+1,88,156,sel?RGB(61,61,64):blend(RGB(51,51,54),RGB(60,60,63),hover(id)),10);
-    fill(x+7,top+8,76,66,RGB(43,47,62),7);
-    fill(x+15,top+8,60,20,RGB(2,2,4),10);
-    if(i!=3){
-     auto color=i==1?RGB(20,140,255):accent;
-     fill(x+20,top+12,12,12,color,6);fill(x+22,top+14,8,8,RGB(4,5,8),4);
-     if(i==2)icon(dc,rc(x+22,top+14,8,8),0xe73e,color,7);
-    }
-    txt(x+(i==3?15:32),top+8,i==3?60:37,20,L"10:08",10,white,500,DT_CENTER);
+    previewBody(rc(x+5,top+8,80,64),6+i);
     txt(x+9,top+74,67,21,modes[i],12,white,600);
     txt(x+8,top+96,82,22,hints[i],10,gray);
     if(sel){fill(x+72,top+77,14,14,RGB(10,132,255),7);icon(dc,rc(x+72,top+77,14,14),0xe73e,white,9);}
@@ -53871,7 +53910,11 @@ struct View : SettingsUI::SettingsBase {
      bool active=selected==m.handle;
      fill(x,top,w,h,active?accent:hot==id?gray:RGB(55,55,58),7);
      fill(x+2,top+2,w-4,h-4,active?RGB(44,61,49):RGB(55,55,58),6);
-     if(active)fill(x+w/2-13,top+3,26,5,RGB(12,12,14),2);
+     if(active){
+      const bool floating=cfg.islandStyle==JunkiNotchStyle::Pill;
+      fill(x+w/2-13,top+(floating?5:2),26,5,RGB(12,12,14),3);
+      if(!floating)fill(x+w/2-13,top+2,26,2,RGB(12,12,14));
+     }
      txt(x,top+h/2-(h>46?17:8),w,20,std::to_wstring(i+1),14,white,600,DT_CENTER);
      if(h>46)txt(x,top+h/2+3,w,16,std::to_wstring(r.right-r.left)+L" × "+std::to_wstring(r.bottom-r.top)+(m.main&&w>99?tr(L" · Main",L" · Chính"):L""),10,gray,400,DT_CENTER);
     }
@@ -53986,7 +54029,7 @@ struct View : SettingsUI::SettingsBase {
     // Share one raster size even when adjacent DIP edges round differently.
     auto tile=rc(219,y+5,90,46);
     OffsetRect(&tile,rc(x+5,y+5,90,46).left-tile.left,0);
-    materialPreview.draw(dc,tile,i,drawing);
+    previewBody(tile,i);
     txt(x+8,y+56,82,18,labels[i],12,white,600);
     txt(x+8,y+75,82,16,descriptions[i],10,gray);
     if(selected)icon(dc,rc(x+78,y+58,14,14),0xe73e,accent,10);
@@ -54047,14 +54090,7 @@ struct View : SettingsUI::SettingsBase {
     int id=hit(rc(x,y,190,108),L"appearance.islandStyle",value);
     fill(x,y,190,108,selected?RGB(39,137,224):card,13);
     fill(x+2,y+2,186,104,selected?RGB(59,59,62):blend(RGB(51,51,54),RGB(57,57,60),hover(id)),11);
-    fill(x+11,y+10,170,54,RGB(51,55,80),8);
-    if(!i)fill(x+11,y+10,170,3,RGB(22,23,28),1);
-    if(i)for(int n=3;n>0;--n)fill(x+59-n,y+17-n,72+2*n,16+2*n,RGB(18+8*n,20+8*n,29+8*n),8+n);
-    fill(x+(i?59:55),y+(i?16:10),i?72:80,16,RGB(0,0,0),i?8:5);
-    if(!i)fill(x+55,y+10,80,6,RGB(0,0,0));
-    fill(x+61,y+(i?20:14),8,8,RGB(38,202,105),4);
-    fill(x+63,y+(i?22:16),4,4,RGB(19,20,24),2);
-    txt(x+96,y+(i?16:10),36,16,L"10:08",10,white,500,DT_CENTER);
+    previewBody(rc(x+11,y+6,170,57),4+i);
     txt(x+10,y+64,158,22,i?tr(L"Floating",L"Nổi"):tr(L"Classic",L"Cổ điển"),13,white,600);
     if(selected){fill(x+170,y+66,16,16,RGB(39,137,224),8);icon(dc,rc(x+170,y+66,16,16),0xe73e,white,10);}
     txt(x+10,y+83,172,19,i?tr(L"Floats below the top edge",L"Nổi dưới mép màn hình"):tr(L"Attached to the top edge",L"Gắn sát cạnh trên"),11,gray);
@@ -56935,10 +56971,15 @@ static void StepAllAnimations(JunkiNotchUiController& ui, bool forceRender = fal
 
     if(PollAiAgents(ui,cfg,nowTick))ui.renderDirty=true;
     if(cfg.enableAiAgents&&!ui.workstationLocked&&((ui.mode==JunkiNotchVisualMode::Compact&&ui.compactPrimary==ActivityId::AiAgents)||(ui.mode==JunkiNotchVisualMode::Expanded&&ui.panelPage==kAiAgentsPage))&&AiVisibleQuotaTick(ui,cfg,nowTick,int64_t(std::time(nullptr))))ui.renderDirty=true;
-    // Same Resources source in either selected compact or expanded view.
+    // The Settings preview shares the existing poller, including its
+    // permission, lock, full-screen, capture and sampling-rate gates.
+    const auto* settingsView=GearSettings::view.get();
+    const bool resourcesPreview=settingsView&&settingsView->owner==&ui&&settingsView->page==15&&
+        !settingsView->detail&&!settingsView->settingsSearchMode()&&settingsView->win&&
+        IsWindowVisible(settingsView->win)&&!IsIconic(settingsView->win);
     const bool resourcesVisible=cfg.enableSystemMonitor&&!ui.workstationLocked&&!ui.hiddenByFullscreen&&!ui.screenshotHiding&&
         ((ui.mode==JunkiNotchVisualMode::Expanded&&(ui.expandedActivity==ActivityId::SystemMonitor||(ui.expandedActivity==ActivityId::Media&&ui.panelPage==kResourcesPage)))||
-         (ui.mode==JunkiNotchVisualMode::Compact&&ui.compactPrimary==ActivityId::SystemMonitor));
+         (ui.mode==JunkiNotchVisualMode::Compact&&ui.compactPrimary==ActivityId::SystemMonitor)||resourcesPreview);
     if(resourcesVisible){
         const auto before=ui.lastSysStatPollMs;PollSystemStats(ui,cfg);
         if(ui.lastSysStatPollMs!=before)ui.renderDirty=true;

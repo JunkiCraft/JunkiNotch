@@ -42,16 +42,49 @@ static int Cursor269Fixture(){
   for(bool acrylic:{false,true,true}){
    if(!check(ready&&canvas.begin(factory.Get(),frame.dc,area,acrylic),"Settings preview render target"))break;
    canvas.fill(SettingsUI::FloatRect(area),RGB(30,30,30),0);
-   for(int i=0;i<4;++i)preview.draw(frame.dc,{6+i*104,8,96+i*104,54},i,&canvas);
+   auto sample=std::make_unique<JunkiNotchUiController>();
+   sample->systemTransparencyEnabled=true;
+   ModSettings opts;opts.eyesEnabled=true;
+   for(int i=0;i<4;++i)check(preview.draw(canvas,{6+i*104,8,96+i*104,54},i,*sample,opts,HwState{}),"render material");
    if(!check(canvas.end(),"Settings preview EndDraw"))break;
    GdiFlush();
    for(int i=0;i<4;++i){
-    int matches=0;
+    int visible=0,different=0;
     for(int y=0;y<46;++y)for(int x=0;x<90;++x){
-     auto p=frame.pixels[(8+y)*frame.width+6+i*104+x];
-     if((p&0xffffff)==preview.tiles[i][y*90+x]&&(!acrylic||p>>24==255))++matches;
+     auto* p=frame.pixels+(8+y)*frame.width+6+i*104+x;
+     if((*p&0xffffff)!=0x1e1e1e&&(!acrylic||*p>>24==255))++visible;
+     if(i&&*p!=p[-104])++different;
     }
-    check(matches>4000,"material pixels survive card composition");
+    printf("preview %d visible %d different %d\n",i,visible,different);
+    check(visible>4000&&(!i||different>100),"material pixels survive card composition");
+   }
+   if(!acrylic){
+    std::vector<uint32_t> before(frame.pixels,frame.pixels+64*frame.width);
+    opts.blurStrength=40;opts.appearanceTint=95;opts.clearGlassTint=90;
+    if(!check(canvas.begin(factory.Get(),frame.dc,area,false),"preview controls target"))break;
+    for(int i=1;i<=3;++i)preview.draw(canvas,{6+i*104,8,96+i*104,54},i,*sample,opts,HwState{});
+    if(!check(canvas.end(),"preview controls EndDraw"))break;
+    GdiFlush();
+    for(int i=1;i<=3;++i){
+     int changed=0;
+     for(int y=8;y<54;++y)for(int x=6+i*104;x<96+i*104;++x){
+      int n=y*frame.width+x;
+      if(before[n]!=frame.pixels[n])++changed;
+     }
+     printf("material %d changed %d\n",i,changed);
+     check(changed>20,"material setting changes rendered pixels");
+    }
+    if(!check(canvas.begin(factory.Get(),frame.dc,area,false),"badge pass"))break;
+    for(int i=0;i<6;++i){
+     opts.sysMonCompactStyle=ParseResourceCompactStyle(i);
+     preview.badge(canvas,{0,0,200,32},*sample,opts,false);
+     check(preview.draw(canvas,{208,0,408,64},4+i,*sample,opts,HwState{}),"style and clock tile");
+    }
+    for(int i=0;i<4;++i){
+     opts.aiCompactStyle=ParseAiCompactStyle(i);
+     preview.badge(canvas,{0,32,200,64},*sample,opts,true);
+    }
+    check(canvas.end(),"resource and AI badges EndDraw");
    }
   }
  }

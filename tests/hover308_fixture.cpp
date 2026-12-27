@@ -5,7 +5,7 @@
 class SyntheticDup269 final:public IDXGIOutputDuplication{
     ULONG refs=1;ComPtr<IDXGIResource> image;
 public:
-    DXGI_OUTDUPL_FRAME_INFO info{};unsigned acquired=0,released=0;bool held=false;
+    DXGI_OUTDUPL_FRAME_INFO info{};bool timeout=false;unsigned acquired=0,released=0;bool held=false;
     explicit SyntheticDup269(IDXGIResource* r):image(r){r->AddRef();}
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id,void** out) override {if(!out)return E_POINTER;*out=nullptr;if(id==__uuidof(IUnknown)||id==__uuidof(IDXGIObject)||id==__uuidof(IDXGIOutputDuplication)){*out=static_cast<IDXGIOutputDuplication*>(this);AddRef();return S_OK;}return E_NOINTERFACE;}
     ULONG STDMETHODCALLTYPE AddRef() override {return ++refs;}
@@ -15,7 +15,7 @@ public:
     HRESULT STDMETHODCALLTYPE GetPrivateData(REFGUID,UINT*,void*) override {return E_NOTIMPL;}
     HRESULT STDMETHODCALLTYPE GetParent(REFIID,void**) override {return E_NOTIMPL;}
     void STDMETHODCALLTYPE GetDesc(DXGI_OUTDUPL_DESC* d) override {if(d)*d={};}
-    HRESULT STDMETHODCALLTYPE AcquireNextFrame(UINT,DXGI_OUTDUPL_FRAME_INFO* f,IDXGIResource** r) override {if(!r||!f||held)return DXGI_ERROR_INVALID_CALL;held=true;++acquired;*f=info;*r=image.Get();(*r)->AddRef();return S_OK;}
+    HRESULT STDMETHODCALLTYPE AcquireNextFrame(UINT,DXGI_OUTDUPL_FRAME_INFO* f,IDXGIResource** r) override {if(timeout)return DXGI_ERROR_WAIT_TIMEOUT;if(!r||!f||held)return DXGI_ERROR_INVALID_CALL;held=true;++acquired;*f=info;*r=image.Get();(*r)->AddRef();return S_OK;}
     HRESULT STDMETHODCALLTYPE GetFrameDirtyRects(UINT,RECT*,UINT* required) override {if(required)*required=0;return S_OK;}
     HRESULT STDMETHODCALLTYPE GetFrameMoveRects(UINT,DXGI_OUTDUPL_MOVE_RECT*,UINT* required) override {if(required)*required=0;return S_OK;}
     HRESULT STDMETHODCALLTYPE GetFramePointerShape(UINT,void*,UINT*,DXGI_OUTDUPL_POINTER_SHAPE_INFO*) override {return E_NOTIMPL;}
@@ -34,6 +34,17 @@ static int Cursor269Fixture(){
  check(ShowContinuePlaying(u,c,media),"beta opt-in");
  c.continuePlayingBeta=false;
  check(!ShowContinuePlaying(u,c,media),"disable queue again");
+ ContinueQueue test;test.bit=true;media.title=test.title=L"Same";media.artist=test.artist=L"Artist";
+ media.appName=L"BitChord";media.aumid=L"Brave";
+ check(!ContinueMatches(test,media),"same title and artist cannot bind another app");
+ media.aumid=L"BitChord.exe";check(ContinueMatches(test,media),"BitChord confirms session");
+ u.pendingQueue.width=200;u.continueSource=123;u.continueGeneration=4;
+ u.pendingContinueRows[0]=ContinueTrack{};u.pendingContinueRows[0]->index=1;
+ u.commitQueueHits();u.pendingContinueRows[0]=ContinueTrack{};u.pendingContinueRows[0]->index=2;
+ u.continueGeneration=5;
+ check(u.continueRows[0]->index==1&&u.shownQueueGeneration==4,"unpresented proposal cannot change action");
+ u.commitQueueHits();check(u.continueRows[0]->index==2&&u.shownQueueGeneration==5,"successful Present commits new action");
+ u.pendingQueue={};u.pendingContinueRows={};u.commitQueueHits();
  u.systemTransparencyEnabled=true;u.mode=JunkiNotchVisualMode::Expanded;u.expandedActivity=ActivityId::Media;u.studioSample=true;u.studioRasterScale=1;u.hMon=MonitorFromPoint({0,0},MONITOR_DEFAULTTOPRIMARY);MONITORINFO mi{};mi.cbSize=sizeof(mi);if(GetMonitorInfoW(u.hMon,&mi))u.monRect=mi.rcMonitor;
  g_rtState=u.runtimeState=std::make_shared<ModRuntimeState>();QueryPerformanceFrequency(&u.qpcFreq);
  if(!check(InitD2DResources(u)&&EnsureRenderSurface(u,c),"synthetic base surface initialized"))return 1;
@@ -80,6 +91,15 @@ static int Cursor269Fixture(){
  printf("DIRECT_CURSOR_QA requested=[%ld,%ld,%ld,%ld] synthetic=[%ld,%ld,%ld,%ld]\n",request.left,request.top,request.right,request.bottom,realHere.bounds.left-u.lastWinX,realHere.bounds.top-u.lastWinY,realHere.bounds.right-u.lastWinX,realHere.bounds.bottom-u.lastWinY);
  check(!poll(info(false,true,false,false),realHere)&&!bp.hasFrame&&bp.cursorGuard.empty(),"actual direct initial pointer-only no publication or guard");
  check(poll(info(true,true,false,false),realHere)&&bp.hasFrame&&!bp.cursorGuard.empty()&&dup->acquired==dup->released,"actual direct fresh possibly embedded frame publishes bounded guard with exact current ROI");
+ if(bp.directHeldDesktop){
+    auto old=bp.validCanvasPxRc;
+    auto gen=bp.snapGen;
+    dup->timeout=true;bp.directLastPoll=0;
+    g=geom(540,225);
+    bool got=false;
+    check(UpdateDirectOutputGpuBackdrop(u,g,got)&&got&&bp.snapGen!=gen&&bp.validCanvasPxRc.left<old.left&&bp.snapBmp,"idle expansion recrops GPU and D2D");
+    dup->timeout=false;
+ }
  auto firstGuard=bp.cursorGuard;const auto firstGen=bp.snapGen;
  check(poll(info(false,true,false,false),realNext)&&bp.snapGen==firstGen&&bp.cursorGuard.same(firstGuard),"direct same-ROI pointer-only keeps exact prior frame guard without new publication");
  check(poll(info(true,true,true,false),realNext)&&bp.cursorGuard.empty()&&bp.snapGen!=firstGen,"direct fresh known separate hardware updates source and retires prior image guard");
@@ -151,13 +171,18 @@ static int Cursor269Fixture(){
    printf("CURSOR_GUARD_RASTER classic=%d kind=%d rawDiff=%u guardedDiff=%u outside=%u\n",int(classic),kind,oldDiff,newDiff,out);
    check(oldDiff>0&&newDiff==0&&out==0&&safeA.size()==size_t(W)*H,"actual guarded body/dock/lens shader prevents any owned sentinel contribution incl filter/dispersion boundary; no outside change");
    if(!nested&&safeA.size()==size_t(W)*H){
-     auto shifted=guard;OffsetRect(&shifted.first,1,0);OffsetRect(&shifted.second,1,0);
+     for(int dx:{1,4,12,24,-24,0}){
+     auto shifted=guard;OffsetRect(&shifted.first,dx,0);OffsetRect(&shifted.second,dx,0);
+     if(!dx)shifted={};
      auto after=draw(clean,p,nested,shifted);
      int jump=0;
      if(after.size()==safeA.size())for(size_t j=0;j<after.size();++j)
         jump=std::max(jump,std::abs(int(after[j]>>24)-int(safeA[j]>>24)));
-     printf("JUMP classic=%d peakAlpha=%d\n",int(classic),jump);
-     check(after.size()==safeA.size()&&jump>0&&jump<40,"one-pixel hover keeps alpha steps bounded");
+     printf("JUMP classic=%d dx=%d peakAlpha=%d\n",int(classic),dx,jump);
+     check(after.size()==safeA.size()&&jump==0,"stable coverage through fast sweep, reversal and exit");
+     }
+     auto flat=clean;std::fill(flat.begin(),flat.end(),0xff465c77u);
+     check(draw(flat,p,nested,{})==draw(flat,p,nested,guard),"flat color unchanged on hover");
    }
    check(draw(clean,p,nested,{})==rawA,"unguarded shader recovers bit-identical output after local guard");
    const auto previous=read();auto stale=key;++stale.maskEpoch;check(!shader.render(rtv.Get(),stale,roi,p,style,1.f,nested?1.f:0.f,guard)&&read()==previous,"stale mask epoch still rejected and no guarded draw modifies previous pixels");

@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Calendar, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.307
+// @version         3.9.0-rc.3-pro.308
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -442,6 +442,7 @@ static std::wstring FriendlyAppName(const std::wstring& aumid) {
     if (aumid.empty()) return L"Media";
     std::wstring low = aumid;
     for (auto& c : low) c = towlower(c);
+    if(low==L"bitchord.exe"||low==L"com.music.bitchord"||low==L"bitchord")return L"BitChord";
     if(low.find(L"ytm-rs")!=std::wstring::npos||low.find(L"ytm_rs")!=std::wstring::npos)return L"ytm-rs";
     if (low.find(L"spotify") != std::wstring::npos) return L"Spotify";
     if (low.find(L"chrome") != std::wstring::npos) return L"Chrome";
@@ -1527,6 +1528,7 @@ struct ModRuntimeState {
     std::atomic<HWND> overlayHwnd{nullptr};
     HANDLE stopEvent = nullptr;
     HANDLE mediaCmdEvent = nullptr;
+    HANDLE queueWake = nullptr;
     HANDLE hwCmdEvent = nullptr;
     HANDLE cameraStopEvent = nullptr;
     HANDLE shelfWakeEvent = nullptr;
@@ -1547,6 +1549,7 @@ struct ModRuntimeState {
 
     bool CreateEvents() {
         stopEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        queueWake = CreateEventW(nullptr,FALSE,FALSE,nullptr);
         mediaCmdEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
         hwCmdEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
         cameraStopEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
@@ -1559,13 +1562,13 @@ struct ModRuntimeState {
         lyricsStopEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
         assistantWakeEvent = CreateEventW(nullptr,FALSE,FALSE,nullptr);
         wgc = std::make_shared<WgcSharedState>();
-        return stopEvent && mediaCmdEvent && hwCmdEvent && cameraStopEvent &&
+        return stopEvent && queueWake && mediaCmdEvent && hwCmdEvent && cameraStopEvent &&
                shelfWakeEvent && wasapiVizStopEvent && calWakeEvent && dlWakeEvent &&
                wgcWakeEvent && lyricsWakeEvent && lyricsStopEvent && assistantWakeEvent && wgc;
     }
 
     ~ModRuntimeState() {
-        for (HANDLE* ep : {&stopEvent, &mediaCmdEvent, &hwCmdEvent, &cameraStopEvent,
+        for (HANDLE* ep : {&stopEvent, &queueWake, &mediaCmdEvent, &hwCmdEvent, &cameraStopEvent,
                            &shelfWakeEvent, &wasapiVizStopEvent, &calWakeEvent, &dlWakeEvent,
                            &wgcWakeEvent, &lyricsWakeEvent, &lyricsStopEvent, &assistantWakeEvent}) {
             if (*ep) {
@@ -7027,12 +7030,18 @@ struct ContinueJump {ContinueTrack track;uint64_t source,generation;};
 static std::optional<ContinueJump> g_continueJump;
 static std::atomic<bool> g_continueVisible{false};
 
+static bool BitChordSession(const MediaState& media){
+    if(!media.active)return false;
+    const auto& id=media.aumid.empty()?media.appName:media.aumid;
+    return !_wcsicmp(id.c_str(),L"BitChord.exe")||!_wcsicmp(id.c_str(),L"BitChord")||
+           !_wcsicmp(id.c_str(),L"com.music.bitchord");
+}
 static bool ContinueSource(const MediaState& media) {
     return media.active&&(media.appName==L"ytm-rs"||media.appName==L"BitChord"||media.appName==L"Aeri"||
         media.appName==L"bitchord"||media.appName==L"aeri");
 }
 static bool ContinueMatches(const ContinueQueue& queue,const MediaState& media) {
-    if(!media.active||queue.title.empty()||(!queue.bit&&!ContinueSource(media)))return false;
+    if(!media.active||queue.title.empty()||(queue.bit?!BitChordSession(media):(!ContinueSource(media)||BitChordSession(media))))return false;
     return _wcsicmp(queue.title.c_str(),media.title.c_str())==0&&_wcsicmp(queue.artist.c_str(),media.artist.c_str())==0;
 }
 
@@ -7241,6 +7250,9 @@ static void ContinueQueueWorker(std::stop_token cancel,std::shared_ptr<ModRuntim
     try {
         winrt::init_apartment(winrt::apartment_type::multi_threaded);
     } catch (...) {return;}
+    if(!rt||!rt->queueWake){winrt::uninit_apartment();return;}
+    HANDLE waits[]{stop,rt->queueWake};
+    std::stop_callback wakeOnCancel(cancel,[&](){SetEvent(rt->queueWake);});
     auto publish=[&](ContinueQueue update){
         bool changed=false;
         {std::lock_guard<std::mutex> lock(g_continueMutex);
@@ -7261,7 +7273,7 @@ static void ContinueQueueWorker(std::stop_token cancel,std::shared_ptr<ModRuntim
             std::lock_guard<std::mutex> lock(g_mediaMutex);
             media.identity=g_mediaState.identity;media.trackGeneration=g_mediaState.trackGeneration;
             media.title=g_mediaState.title;media.artist=g_mediaState.artist;
-            media.appName=g_mediaState.appName;media.active=g_mediaState.active;
+            media.appName=g_mediaState.appName;media.aumid=g_mediaState.aumid;media.active=g_mediaState.active;
         }
         if(!media.active){
             {std::lock_guard<std::mutex> lock(g_continueMutex);g_continueJump.reset();}
@@ -7275,7 +7287,7 @@ static void ContinueQueueWorker(std::stop_token cancel,std::shared_ptr<ModRuntim
                     std::optional<ContinueTrack>{jump->track}:std::nullopt;
                 if(lastOffset!=g_queueOffset.load())misses=0;
                 lastOffset=g_queueOffset.load();
-                auto result=(!selected||selected->epoch)?ReadBitChord(media,selected,stop,lastOffset):ContinueQueue{};
+                auto result=BitChordSession(media)&&(!selected||selected->epoch)?ReadBitChord(media,selected,stop,lastOffset):ContinueQueue{};
                 bool incomplete=false;
                 // Bridge busy: do not replace a verified active queue with an empty
                 // snapshot during a short pipe contention. Never carry it across tracks.
@@ -7346,7 +7358,11 @@ static void ContinueQueueWorker(std::stop_token cancel,std::shared_ptr<ModRuntim
                 publish(std::move(result));
             }
         }
-        if(WaitForSingleObject(stop,g_continueVisible.load()?65:200)!=WAIT_TIMEOUT)break;
+        // If visibility changed during work, drain the hidden state first.
+        if(!g_continueVisible.load()&&media.active)continue;
+        if(!g_continueVisible.load()){retained={};owner=0;}
+        const DWORD wait=WaitForMultipleObjects(2,waits,FALSE,g_continueVisible.load()?65:INFINITE);
+        if(wait==WAIT_OBJECT_0||wait==WAIT_FAILED)break;
     }
     publish({});
     winrt::uninit_apartment();
@@ -12571,32 +12587,46 @@ bool cursor_sample_blocked(float2 p){
     float2 q=clamp(p+light_offset.zw,float2(.5,.5),max(bg_metrics.zw-float2(.5,.5),float2(.5,.5)))-light_offset.zw;
     return cursor_rect_contains(q,cursor_first)||cursor_rect_contains(q,cursor_second);
 }
-// Fade the refracted layer into the native view across a narrow band.
- // This changes coverage only. Never sample the excluded footprint.
-float guard_distance(float2 q,float4 r){
+// Keep the refracted image in the same coordinate system during hover.
+ // Only the current sanitized SRV is bound. Excluded texels, including their
+ // bilinear footprint, are never read. No prior image or epoch is retained.
+float guard_distance(float2 p,float4 r){
     if(any(r.xy>=r.zw))return 10000.0;
-    return length(max(max(r.xy-q,q-r.zw)-1.0,0.0));
+    return length(max(max(r.xy-p,p-r.zw)-1.0,0.0));
 }
-float guard_weight(float2 p){
-    float2 q=clamp(p+light_offset.zw,float2(.5,.5),max(bg_metrics.zw-float2(.5,.5),float2(.5,.5)))-light_offset.zw;
-    return smoothstep(0.0,12.0*max(1.0,shape_params.z),min(guard_distance(q,cursor_first),guard_distance(q,cursor_second)));
+void gather_clear(float2 p,float weight,inout float4 sum){
+    if(cursor_sample_blocked(p))return;
+    float2 q=clamp(p+light_offset.zw,float2(.5,.5),bg_metrics.zw-.5);
+    sum+=float4(bg_tex.SampleLevel(bg_samp,q*bg_metrics.xy,0.0).rgb,1.0)*weight;
 }
-float4 cursor_neutral(float cov,float is_dark){
-    float a=saturate(lighting.x)*cov;
-    float3 tint=is_dark>.5?float3(.035,.038,.048):float3(.985,.990,1.0);
-    return float4(tint*a,a);
+float3 sample_stable(float2 p,float dark){
+    float2 q=clamp(p+light_offset.zw,float2(.5,.5),bg_metrics.zw-.5)-light_offset.zw;
+    float d0=guard_distance(q,cursor_first), d1=guard_distance(q,cursor_second);
+    float d=min(d0,d1);
+    float4 direct=0;
+    if(d>0)gather_clear(q,1.0,direct);
+    if(d>=6.0)return direct.rgb;
+    float4 r=d0<=d1?cursor_first:cursor_second;
+    float4 sum=0;
+    // Sample along both axes so lines behind the glass retain their position.
+    float4 dist=max(float4(q-r.xy,r.zw-q)+2.5,1.0);
+    float4 weight=1.0/(dist*dist);
+    gather_clear(float2(r.x-2.5,q.y),weight.x,sum);
+    gather_clear(float2(r.z+2.5,q.y),weight.z,sum);
+    gather_clear(float2(q.x,r.y-2.5),weight.y,sum);
+    gather_clear(float2(q.x,r.w+2.5),weight.w,sum);
+    float3 field=sum.w>0?sum.rgb/max(sum.w,1e-8):float3(.44,.44,.44);
+    return lerp(field,direct.rgb,smoothstep(0.0,6.0,d));
 }
 )CURSORWAC");
-    auto replaceOnce=[&](std::string_view a,std::string_view b){const auto pos=src.find(a);if(pos==std::string::npos||src.find(a,pos+a.size())!=std::string::npos)return false;src.replace(pos,a.size(),b);return true;};
-    const std::string fallback=nested?"float4(0,0,0,0)":"cursor_neutral(cov,is_dark)";
-    if(!replaceOnce("col = float3(\n                sample_bg", "if(cursor_sample_blocked(base_p-n*off_r)||cursor_sample_blocked(base_p-n*off_g)||cursor_sample_blocked(base_p-n*off_b)) return "+fallback+";\n            col = float3(\n                sample_bg")||
-       !replaceOnce("col = sample_bg(base_p - n * off_g, is_dark);","if(cursor_sample_blocked(base_p-n*off_g)) return "+fallback+";\n            col = sample_bg(base_p - n * off_g, is_dark);")||
-       !replaceOnce("col = sample_bg(base_p, is_dark);","if(cursor_sample_blocked(base_p)) return "+fallback+";\n        col = sample_bg(base_p, is_dark);"))return {};
-    if(!replaceOnce("float3 col;","float3 col; float guardMix=1.0;")||
-       !replaceOnce("col = float3(\n                sample_bg","guardMix=min(guard_weight(base_p-n*off_r),min(guard_weight(base_p-n*off_g),guard_weight(base_p-n*off_b))); col = float3(\n                sample_bg")||
-       !replaceOnce("col = sample_bg(base_p - n * off_g, is_dark);","guardMix=guard_weight(base_p-n*off_g); col = sample_bg(base_p - n * off_g, is_dark);")||
-       !replaceOnce("col = sample_bg(base_p, is_dark);","guardMix=guard_weight(base_p); col = sample_bg(base_p, is_dark);")||
-       !replaceOnce("return float4(out_rgb * out_a, out_a);","return lerp("+fallback+",float4(out_rgb * out_a, out_a),guardMix);"))return {};
+    (void)nested;
+    size_t pos=src.find("float4 fs_glass(");
+    if(pos==std::string::npos)return {};
+    unsigned replaced=0;
+    while((pos=src.find("sample_bg(",pos))!=std::string::npos){
+        src.replace(pos,10,"sample_stable(");pos+=14;++replaced;
+    }
+    if(replaced!=5)return {};
     return src;
 }
 class ShaderRenderer {
@@ -24489,10 +24519,17 @@ struct JunkiNotchUiController {
         ULONGLONG pendingSince=0;
         std::wstring promotedId;
         bool advancing=false;
+        int waitingRows=0;
         std::array<Axis,8> hover{};
     } queueMotion;
     uint64_t continueSource=0,continueGeneration=0;
-    std::array<std::optional<ContinueTrack>,7> continueRows;
+    std::array<std::optional<ContinueTrack>,7> continueRows{},pendingContinueRows{};
+    uint64_t shownQueueSource=0,shownQueueGeneration=0;
+    void commitQueueHits(){
+        shownQueueSource=pendingQueue.width?continueSource:0;
+        shownQueueGeneration=pendingQueue.width?continueGeneration:0;
+        continueRows.swap(pendingContinueRows);
+    }
     QueuePlane pendingQueue{},shownQueue{},regionQueue{};
     int continueWheel=0;
     std::array<int,4> legacyDockHeader{0,2,0,0}; // Preserve older layouts for rollback.
@@ -32614,6 +32651,42 @@ static bool RenderWacClearNeutralForGap(JunkiNotchUiController& ui,const ModSett
 }
 // Same immediate device as Wac renderer. No staging textures, CPU pixel
 // reads, cross-adapter texture handles, or alternate capture provider.
+static bool CopyDirectCropToCanvas(JunkiNotchUiController& ui,const ClearDxgiRequest& req,const RECT& roi){
+    auto& bp=ui.backdrop;auto& gpu=ui.clearGpu;
+    // D2D compatibility surface is GPU-only. Ignore DDA's unspecified alpha,
+    // retain exact RGB, no CPU-backed snapshot is constructed.
+    HRESULT hr=S_OK;
+    ComPtr<IDXGISurface> surface;ComPtr<ID2D1Bitmap1> crop;
+    const auto props=D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE,D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_IGNORE),96.f,96.f);
+    if(FAILED(hr=gpu.wacShader->gpuCrop()->QueryInterface(__uuidof(IDXGISurface),surface.PutVoid()))||
+       FAILED(hr=gpu.context->CreateBitmapFromDxgiSurface(surface.Get(),&props,crop.Put()))){
+        RetryClearDxgi(ui,L"Output GPU D2D crop",hr);return false;}
+    bool clearCanvas=!SameClearDxgiRequest(req,bp.directPrevious)||!EqualRect(&roi,&bp.validCanvasPxRc);
+    if(!bp.snapBmp||!bp.directCanvasRtv||bp.snapW!=ui.canvasPxW||bp.snapH!=ui.canvasPxH){
+        bp.snapBmp.Reset();bp.directCanvasRtv.Reset();ComPtr<ID2D1Bitmap1> canvas;
+        ComPtr<ID3D11Texture2D> canvasTexture;ComPtr<IDXGISurface> canvasSurface;
+        D3D11_TEXTURE2D_DESC d{};d.Width=UINT(ui.canvasPxW);d.Height=UINT(ui.canvasPxH);d.MipLevels=1;d.ArraySize=1;
+        d.Format=DXGI_FORMAT_B8G8R8A8_UNORM;d.SampleDesc.Count=1;d.Usage=D3D11_USAGE_DEFAULT;
+        d.BindFlags=D3D11_BIND_RENDER_TARGET|D3D11_BIND_SHADER_RESOURCE;
+        if(FAILED(hr=gpu.device->CreateTexture2D(&d,nullptr,canvasTexture.Put()))||
+           FAILED(hr=gpu.device->CreateRenderTargetView(canvasTexture.Get(),nullptr,bp.directCanvasRtv.Put()))||
+           FAILED(hr=canvasTexture->QueryInterface(__uuidof(IDXGISurface),canvasSurface.PutVoid()))||
+           FAILED(hr=gpu.context->CreateBitmapFromDxgiSurface(canvasSurface.Get(),&props,canvas.Put()))||
+           FAILED(hr=canvas->QueryInterface(__uuidof(ID2D1Bitmap),bp.snapBmp.PutVoid()))){
+            RetryClearDxgi(ui,L"Output GPU canvas bitmap",hr);return false;}
+        bp.snapW=ui.canvasPxW;bp.snapH=ui.canvasPxH;clearCanvas=true;
+    }
+    // Never sample uninitialized or stale pixels outside the current ROI
+    // even when a non-exact opacity selects the D2D effects path.
+    if(clearCanvas){ComPtr<ID3D11DeviceContext> context;gpu.device->GetImmediateContext(context.Put());
+        const float blank[4]{0.f,0.f,0.f,1.f};context->ClearRenderTargetView(bp.directCanvasRtv.Get(),blank);
+    }
+    const D2D1_POINT_2U dest{UINT(roi.left),UINT(roi.top)};
+    const D2D1_RECT_U cropRect{0,0,UINT(roi.right-roi.left),UINT(roi.bottom-roi.top)};
+    if(FAILED(hr=bp.snapBmp->CopyFromBitmap(&dest,crop.Get(),&cropRect))){
+        RetryClearDxgi(ui,L"Output GPU canvas copy",hr);return false;}
+    return true;
+}
 static bool UpdateDirectOutputGpuBackdrop(JunkiNotchUiController& ui,const MaterialGeometry& g,bool& got,const ClearDxgiCursorObservation* overrideCursor=nullptr){
     auto& bp=ui.backdrop;auto& gpu=ui.clearGpu;got=false;
     if(!gpu.active||!gpu.device||!gpu.wacShader||!gpu.context){BackOffClearDxgi(ui,L"Auto output GPU unavailable",E_ACCESSDENIED);return false;}
@@ -32667,6 +32740,12 @@ static bool UpdateDirectOutputGpuBackdrop(JunkiNotchUiController& ui,const Mater
         const auto gen=g_backdropSnapGen.fetch_add(1,std::memory_order_acq_rel);
         const junki_wac::PacketKey key{bp.worker->generation,bp.workerEpoch,ui.lastWinX,ui.lastWinY,ui.canvasPxW,ui.canvasPxH,gen};
         if(FAILED(gpu.wacShader->uploadGpu(key,roi,bp.directHeldDesktop.Get(),src)))return bp.hasFrame&&bp.snapBmp;
+        const ClearDxgiRequest recrop{need,ui.lastWinX,ui.lastWinY,ui.canvasPxW,ui.canvasPxH,reqInterval,true};
+        if(!CopyDirectCropToCanvas(ui,recrop,roi))return false;
+        if(FAILED(ReadClearAffinityStatus(ui.hwnd,gpu.visualHwnd))||worker->mailbox.maskEpoch()!=bp.workerEpoch){
+            PurgeClearDxgiBackdrop(ui);return false;
+        }
+        bp.cursorGuard=bp.directCursorState.canvas(box,ui.lastWinX,ui.lastWinY,bp.lastProtectedMaskedOut);
         // Re-cropping the very same DXGI surface changes the shader packet ID
         // without a new desktop capture. Keep capture identity separate.
         if(ui.obsOutput.wire&&ui.obsOutput.accepted==bp.snapGen&&bp.directHeldEpoch==bp.workerEpoch&&JnEligible(ui)){
@@ -32737,37 +32816,7 @@ static bool UpdateDirectOutputGpuBackdrop(JunkiNotchUiController& ui,const Mater
     if(FAILED(hr=gpu.wacShader->uploadGpu(key,roi,desktop.Get(),src))){
         frame.release();RetryClearDxgi(ui,L"Output GPU ROI copy",hr);return false;}
     frame.release();desktop.Reset();resource.Reset();
-    // D2D compatibility surface is GPU-only. Ignore DDA's unspecified alpha,
-    // retain exact RGB, no CPU-backed snapshot is constructed.
-    ComPtr<IDXGISurface> surface;ComPtr<ID2D1Bitmap1> crop;
-    const auto props=D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE,D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_IGNORE),96.f,96.f);
-    if(FAILED(hr=gpu.wacShader->gpuCrop()->QueryInterface(__uuidof(IDXGISurface),surface.PutVoid()))||
-       FAILED(hr=gpu.context->CreateBitmapFromDxgiSurface(surface.Get(),&props,crop.Put()))){
-        frame.release();RetryClearDxgi(ui,L"Output GPU D2D crop",hr);return false;}
-    bool clearCanvas=!SameClearDxgiRequest(req,bp.directPrevious)||!EqualRect(&roi,&bp.validCanvasPxRc);
-    if(!bp.snapBmp||!bp.directCanvasRtv||bp.snapW!=ui.canvasPxW||bp.snapH!=ui.canvasPxH){
-        bp.snapBmp.Reset();bp.directCanvasRtv.Reset();ComPtr<ID2D1Bitmap1> canvas;
-        ComPtr<ID3D11Texture2D> canvasTexture;ComPtr<IDXGISurface> canvasSurface;
-        D3D11_TEXTURE2D_DESC d{};d.Width=UINT(ui.canvasPxW);d.Height=UINT(ui.canvasPxH);d.MipLevels=1;d.ArraySize=1;
-        d.Format=DXGI_FORMAT_B8G8R8A8_UNORM;d.SampleDesc.Count=1;d.Usage=D3D11_USAGE_DEFAULT;
-        d.BindFlags=D3D11_BIND_RENDER_TARGET|D3D11_BIND_SHADER_RESOURCE;
-        if(FAILED(hr=gpu.device->CreateTexture2D(&d,nullptr,canvasTexture.Put()))||
-           FAILED(hr=gpu.device->CreateRenderTargetView(canvasTexture.Get(),nullptr,bp.directCanvasRtv.Put()))||
-           FAILED(hr=canvasTexture->QueryInterface(__uuidof(IDXGISurface),canvasSurface.PutVoid()))||
-           FAILED(hr=gpu.context->CreateBitmapFromDxgiSurface(canvasSurface.Get(),&props,canvas.Put()))||
-           FAILED(hr=canvas->QueryInterface(__uuidof(ID2D1Bitmap),bp.snapBmp.PutVoid()))){
-            RetryClearDxgi(ui,L"Output GPU canvas bitmap",hr);return false;}
-        bp.snapW=ui.canvasPxW;bp.snapH=ui.canvasPxH;clearCanvas=true;
-    }
-    // Never sample uninitialized or stale pixels outside the current ROI
-    // even when a non-exact opacity selects the D2D effects path.
-    if(clearCanvas){ComPtr<ID3D11DeviceContext> context;gpu.device->GetImmediateContext(context.Put());
-        const float blank[4]{0.f,0.f,0.f,1.f};context->ClearRenderTargetView(bp.directCanvasRtv.Get(),blank);
-    }
-    const D2D1_POINT_2U dest{UINT(roi.left),UINT(roi.top)};
-    const D2D1_RECT_U cropRect{0,0,UINT(roi.right-roi.left),UINT(roi.bottom-roi.top)};
-    if(FAILED(hr=bp.snapBmp->CopyFromBitmap(&dest,crop.Get(),&cropRect))){
-        frame.release();RetryClearDxgi(ui,L"Output GPU canvas copy",hr);return false;}
+    if(!CopyDirectCropToCanvas(ui,req,roi))return false;
     if(const HRESULT affinity=ReadClearAffinityStatus(ui.hwnd,ui.clearGpu.visualHwnd);FAILED(affinity)){frame.release();BackOffClearDxgi(ui,L"Output GPU exclusion lost after copy",affinity,affinity);return false;}
     bp.hasFrame=true;bp.workerSnapX=req.originX;bp.workerSnapY=req.originY;bp.validCanvasPxRc=roi;bp.cursorGuard=cursorGuard;bp.snapGen=gen;
     if(ui.obsOutput.wire&&bp.directHeldDesktop&&bp.directHeldEpoch==bp.workerEpoch&&JnEligible(ui)){
@@ -44215,6 +44264,7 @@ static void DrawContinuePlaying(UiDrawCtx& c,const MediaState& media,const Mater
         transition.pendingSince=0;
     }
     if(verified){
+        transition.waitingRows=0;
         transition.pendingSince=0;
         if(previous!=queue)previous=queue;
     }else if(sameSession&&!previous.upcoming.empty()){
@@ -44227,23 +44277,32 @@ static void DrawContinuePlaying(UiDrawCtx& c,const MediaState& media,const Mater
             });
             if(row!=queue.upcoming.end())queue.upcoming.erase(queue.upcoming.begin(),row+1);
             bridging=true;
-        }else previous={};
+        }else{
+            transition.waitingRows=std::min(7,int(previous.upcoming.size()));
+            previous={};
+        }
     }
 
+    if(!sameSession||!ContinueSource(media))transition.waitingRows=0;
+    const bool waiting=!verified&&!bridging&&transition.waitingRows>0&&!u.pickQueueSource;
+    if(waiting){
+        queue={};queue.upcoming.resize(transition.waitingRows);
+        queue.upcoming.front().title=vi?L"Đang đồng bộ…":L"Syncing queue…";
+        bridging=true;
+    }
     const bool connected=verified||bridging;
     if(u.continueSource!=media.identity)u.pickQueueSource=false;
     const bool alternatives=std::any_of(media.sessions.begin(),media.sessions.end(),[&](const auto& src){
         return src.identity!=media.identity&&MusicSourceSelectable(src);
     });
-    const bool canPick=connected&&!queue.upcoming.empty()&&alternatives;
+    const bool canPick=(connected||transition.waitingRows)&&alternatives;
     if(!canPick)u.pickQueueSource=false;
     const bool sources=u.pickQueueSource||!connected||queue.upcoming.empty();
     const int received=int(queue.upcoming.size());
     if(sources){
         queue.upcoming.clear();queue.covers.clear();
         for(const auto& src:media.sessions)if(src.identity!=media.identity&&MusicSourceSelectable(src)){
-            MediaState m;m.title=src.title;m.artist=src.artist;m.active=true;
-            auto name=ContinueMatches(queue,m)?L"BitChord":src.appName;
+            auto name=src.appName;
             queue.upcoming.push_back({-1,L"",src.title.empty()?src.artist:src.title,name,0,src.identity});
         }
     }
@@ -44343,7 +44402,7 @@ static void DrawContinuePlaying(UiDrawCtx& c,const MediaState& media,const Mater
     const float arrival=crest*crest*(3.f-2.f*crest);
     motion.moving|=age<1.f;
     g_queueOffset.store(u.continueOffset);
-    u.continueRows={};
+    u.pendingContinueRows={};
     const int visible=std::min(7,count);
     const int drawn=std::min(count-first,visible+int(fraction>0));
     std::array<ID2D1BitmapBrush*,9> covers{};
@@ -44354,7 +44413,7 @@ static void DrawContinuePlaying(UiDrawCtx& c,const MediaState& media,const Mater
             promoted=cached.brush;covers[0]=promoted.Get();cached.used=++u.queueUse;break;
         }
     }
-    if(!bridging)for(int k=0;k<visible;++k)u.continueRows[k]=queue.upcoming[activeFirst+k];
+    if(!bridging||sources)for(int k=0;k<visible;++k)u.pendingContinueRows[k]=queue.upcoming[activeFirst+k];
     for(int k=0;k<drawn;k++){
         const auto& row=queue.upcoming[first+k];
         if(row.id.empty())continue;
@@ -44414,11 +44473,12 @@ static void DrawContinuePlaying(UiDrawCtx& c,const MediaState& media,const Mater
         brush->SetColor(hot&&u.highContrastActive?ink(c.pal.onAccent):fg);
         for(float side:{-1.f,1.f})c.rt->DrawLine({x+10+side*4,20-sign*2},{x+10,20+sign*2},brush,1.5f);
     };
-    if(u.continueOffset)arrow(10008,w-51,-1.f);
-    if(u.continueOffset+7<count)arrow(10009,w-28,1.f);
+    if(!waiting&&u.continueOffset)arrow(10008,w-51,-1.f);
+    if(!waiting&&u.continueOffset+7<count)arrow(10009,w-28,1.f);
     const float pitch=(h-96.f)/std::max(1,visible);
     const float travelLeft=motion.advancing?1.f-ease(motion.changed,0,320):0.f;
     for(int i=0;i<=drawn;++i){
+        if(waiting&&i>1)break;
         const float enter=ease(motion.entered,i*13.f,230.f);
         const float shift=i?ease(motion.changed,12.f*i,210.f):reveal;
         const float rowPos=float(i-1)-fraction+travelLeft;
@@ -44426,7 +44486,7 @@ static void DrawContinuePlaying(UiDrawCtx& c,const MediaState& media,const Mater
         if(edge<=0.f)continue;
         fade=enter*edge*edge*(3.f-2.f*edge);
         const int slot=i?first+i-activeFirst:0;
-        const bool interactive=!i||(!bridging&&slot>=1&&slot<=visible);
+        const bool interactive=!i||((!bridging||sources)&&slot>=1&&slot<=visible);
         const int action=10000+slot;
         const bool down=interactive&&c.IsPressed(HitId::PanelAction,action);
         if(!i)motion.moving|=motion.press.advance(down?1.f:0.f,dt,44.f,reduced);
@@ -47070,7 +47130,7 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
     // Stage 2 & 3: Calculate authoritative animated geometry & material parameters
     const JunkiNotchTheme activeTheme = ResolveEffectiveTheme(ui, cfg);
     const MaterialGeometry geom = ComputeMaterialGeometry(ui, cfg);
-    ui.queueMotion.moving=false;ui.queueInfo=0;ui.pendingQueue={};ui.hasPendingBubble=false;
+    ui.queueMotion.moving=false;ui.queueInfo=0;ui.pendingQueue={};ui.pendingContinueRows={};ui.hasPendingBubble=false;
 
     const bool effectiveTrans = ui.systemTransparencyEnabled && !ui.highContrastActive;
     MaterialParameters mp = ResolveMaterialParameters(
@@ -50538,6 +50598,7 @@ static void RenderJunkiNotch(JunkiNotchUiController& ui, bool allowDxgiPoll = tr
     ui.hasShownQuick=ui.flow.quickOpen && ui.flow.quickPanelRcValid;
     ui.shownQuick=ui.flow.quickPanelRc;
     ui.hasShownBubble=ui.hasPendingBubble;
+    ui.commitQueueHits();
     ui.shownQueue=ui.pendingQueue;
     if(ui.inputHwnd&&ULONG_PTR(GetPropW(ui.inputHwnd,L"JunkiNotch.QueueCounts"))!=ui.queueInfo){
         if(ui.queueInfo)SetPropW(ui.inputHwnd,L"JunkiNotch.QueueCounts",HANDLE(ULONG_PTR(ui.queueInfo)));
@@ -54923,12 +54984,12 @@ static void HandleClickAction(JunkiNotchUiController& ui, const HitRegion& hit, 
         if(n>=10000&&n<=10010){
             MediaState media;
             {std::lock_guard<std::mutex> lock(g_mediaMutex);media=g_mediaState;}
-            if(!ShowContinuePlaying(ui,cfg,media)||media.identity!=ui.continueSource||
-               media.trackGeneration!=ui.continueGeneration)return;
+            if(!ShowContinuePlaying(ui,cfg,media)||media.identity!=ui.shownQueueSource||
+               media.trackGeneration!=ui.shownQueueGeneration)return;
             if(n==10010){
                 ui.pickQueueSource=!ui.pickQueueSource;
                 ui.continueOffset=ui.continueWheel=0;ui.queueMotion.scroll={};
-                ui.continueRows={};ui.queueMotion.entered=0;return;
+                ui.queueMotion.entered=0;return;
             }
             if(n==10000){HandleClickAction(ui,{HitId::MediaPlayPause,0,{},media.canToggle},dipX);return;}
             if(n==10008||n==10009){ui.continueOffset+=n==10008?-7:7;ui.renderDirty=true;return;}
@@ -56857,7 +56918,8 @@ static void StepAllAnimations(JunkiNotchUiController& ui, bool forceRender = fal
         bool active=false;
         {std::lock_guard<std::mutex> lock(g_mediaMutex);
          active=ShowContinuePlaying(ui,cfg,g_mediaState);}
-        g_continueVisible.store(active);
+        if(g_continueVisible.exchange(active)!=active&&ui.runtimeState&&ui.runtimeState->queueWake)
+            SetEvent(ui.runtimeState->queueWake);
     }
     if(ui.expandedActivity==ActivityId::Media)NormalizePage(ui,cfg);
     if(ui.mode==JunkiNotchVisualMode::Compact){

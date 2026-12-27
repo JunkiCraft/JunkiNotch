@@ -1,7 +1,7 @@
 // ==WindhawkMod==
 // @id              junkinotch
 // @name            JunkiNotch
-// @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Calendar, and Native Live Backdrop.
+// @description     Control music, follow synced lyrics, manage tasks and check system stats from a customizable notch on Windows 11.
 // @version         3.9.0-rc.3-pro.314
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
@@ -15,41 +15,36 @@
 /*
 # JunkiNotch
 
-JunkiNotch is a top-edge notch for Windows 11 x64. Control music, read lyrics, track focus sessions, manage tasks, and use everyday tools from one panel.
+Hover over the top edge of your screen to open JunkiNotch. Move to the dots at the bottom to reveal the dock. Choose a page or switch with the side arrows.
 
-## Get started
+[Watch the Liquid Glass tour](https://raw.githubusercontent.com/JunkiCraft/JunkiNotch/main/docs/media/JunkiNotch.mp4) · [Screenshots](https://github.com/JunkiCraft/JunkiNotch/tree/main/docs/media) · [Tiếng Việt](https://github.com/JunkiCraft/JunkiNotch/blob/main/docs/README.vi.md)
 
-- Enable the mod and press **Ctrl + Alt + S** to open Settings. You can also select the gear in the dock.
-- Hover over the notch to open it. Switch to **Click** in **Appearance** if you prefer.
-- Hover over the page dots to reveal the dock. In **Pages**, reorder or hide pages.
-- Change the language and keyboard shortcuts in **General**. Choose Classic or Floating, Glass tint, and reduced motion in **Appearance**.
+## Set up your notch
 
-## Music and lyrics
+1. Press **Ctrl + Alt + S** or select the dock gear.
+2. Choose your monitor in **Display**.
+3. Open **Appearance** for Classic or Floating, click or hover, motion and four materials.
+4. Drag to reorder pages in **Pages**. Hide any you rarely use.
 
-**Continue Playing (Beta)** is off by default. Enable it in **Music and lyrics** to show a separate queue beside expanded Music. Queue availability depends on the player and its local integration. BitChord needs a compatible local bridge. Other players may expose only the current track or a list of media sessions.
+## Ten pages
 
-Use a media player that exposes the Windows media session (SMTC). Playback buttons and seeking depend on the player. Click the cover to change media source, or use Next to skip a song within that source. Hover over the timeline or speaker to reveal their controls. Release a transport button over the same button to activate it; drag away to cancel.
+- **Music** controls compatible Windows media sessions. Click the cover to switch players. Select Next to skip tracks. Seeking depends on the player.
+- **Pomodoro** and **Water** help you schedule breaks and log drinks.
+- **Shelf** holds file references, clipboard history and Smart OCR.
+- **To-do**, **Today** and **Calendar** bring together tasks, recent alerts and local events. Imported iCal events are read-only.
+- **Resources**, **AI Agents** and **Weather** show system usage, supported app status and local conditions.
 
-Select the lyrics icon to open the lyrics panel. Open **Music and lyrics > Lyrics Source** and enable **Automatic** to retrieve online lyrics from selected providers. Local lyrics take priority. Results are checked against track metadata, and availability varies. Right-click lyrics for source credit and retry options.
+## Optional features and privacy
 
-## Other pages
+Online lyrics and **Continue Playing (Beta)** start off. Local lyrics take priority. Online providers receive track metadata. Queue access depends on the player. BitChord needs a compatible queue bridge.
 
-- **Pomodoro:** focus and break sessions, durations, and reminders.
-- **Water:** daily intake goal and reminders.
-- **Shelf:** drag file references, clipboard history, and Smart OCR.
-- **To-do:** local tasks and optional read-only Google Calendar.
-- **Today:** recent notifications, weekly calendar, and unfinished tasks.
-- **Calendar:** browse dates, manage local events, view read-only iCal events and check off today’s tasks.
+App notifications require a separate Bridge and Windows permission. Review previews and clipboard history before screen sharing. Liquid Glass uses tint and highlights by default. **Advanced real refraction** samples the local monitor in memory and hides the overlay from captures. Windows keeps protected areas masked.
 
-## Optional integrations and privacy
+Weather uses your configured location. Auto by IP uses ipwho.is. Ask sends prompts to Gemini. Windows Credential Manager stores the Gemini key and private calendar link.
 
-Windows app notifications require the separate JunkiNotch Notifications Bridge. Local reminders do not. Settings allow you to hide notification previews and configure local history.
+[Setup, Bridge instructions and privacy](https://github.com/JunkiCraft/JunkiNotch/blob/main/docs/guide.md) · [Source](https://github.com/JunkiCraft/JunkiNotch)
 
-Online lyrics lookup sends track metadata to enabled providers. It is off by default on a new configuration. Weather uses Open-Meteo and location search. Ask JunkiNotch sends your prompts to Google Gemini when enabled. Gemini credentials and the optional private Google Calendar iCal address are stored in Windows Credential Manager. Calendar access is read-only.
-
-**Clear Liquid Glass:** capture-visible transparent tint and geometry-only directional rims. Native linear magnification is disabled because protected-content exclusion was not consistently verified. Ordinary Clear Pill motion follows WacIsland spring parameters and retains JunkiNotch controls. The tint/rim can appear in desktop capture; application-window capture may omit independent overlays. **Advanced real refraction:** explicit opt-in, excluded from capture while active. Windows-protected areas remain masked; transient monitor pixels are processed locally in memory and never saved or uploaded. If capture is denied or fails, Clear retains the capture-free look. Real refraction stops when locked or hidden by fullscreen/screenshot workflows. Other themes retain their original capture policy.
-
-Find the project and Bridge source in the [JunkiNotch repository](https://github.com/JunkiCraft/JunkiNotch). External providers have their own terms; Megalobiz is personal, non-commercial use only. Weather data is from Open-Meteo (CC BY 4.0) and GeoNames.
+Weather credits include Open-Meteo (CC BY 4.0) and GeoNames. Megalobiz permits personal, non-commercial use only. External services have their own terms.
 */
 // ==/WindhawkModReadme==
 

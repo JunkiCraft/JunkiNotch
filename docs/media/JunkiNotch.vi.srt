@@ -1,0 +1,47 @@
+1
+00:00:00,000 --> 00:00:03,000
+JunkiNotch cho Windows 11
+
+2
+00:00:03,000 --> 00:00:06,000
+Mở lời nhạc bên cạnh trình phát.
+
+3
+00:00:06,000 --> 00:00:09,000
+Chọn phiên tập trung hoặc nghỉ giải lao.
+
+4
+00:00:09,000 --> 00:00:12,000
+Ghi lượng nước uống và theo dõi mục tiêu trong ngày.
+
+5
+00:00:12,000 --> 00:00:15,000
+Thả tệp vào Kệ rồi kéo sang ứng dụng khác.
+
+6
+00:00:15,000 --> 00:00:18,000
+Đánh dấu việc đã làm ngay trên thanh.
+
+7
+00:00:18,000 --> 00:00:21,000
+Xem lời nhắc và các việc còn lại trong ngày.
+
+8
+00:00:21,000 --> 00:00:24,000
+Chọn ngày để xem lịch và công việc.
+
+9
+00:00:24,000 --> 00:00:27,000
+Xem mức sử dụng CPU, GPU và RAM.
+
+10
+00:00:27,000 --> 00:00:30,000
+Kiểm tra ứng dụng AI nào đang chạy.
+
+11
+00:00:30,000 --> 00:00:33,000
+Xem thời tiết trước khi ra ngoài.
+
+12
+00:00:33,000 --> 00:00:36,000
+Mở cài đặt bằng Ctrl + Alt + S.

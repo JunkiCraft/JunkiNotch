@@ -1,47 +1,53 @@
 # JunkiNotch
 
-JunkiNotch là mod Windhawk dành cho Windows 11 x64, giúp điều khiển nhạc, xem lời đồng bộ, quản lý công việc và các tiện ích từ cạnh trên màn hình.
+Điều khiển nhạc, xem lời bài hát và kiểm tra lịch trong ngày ngay ở cạnh trên màn hình. JunkiCraft phát triển JunkiNotch dưới dạng mod cho [Windhawk](https://windhawk.net/).
 
-## Cài đặt bản phát triển
+**Windows 11 x64** · **Bản thử nghiệm Pro.314** · [English](../README.md)
 
-1. Cài Windhawk.
-2. Mở trình chỉnh sửa mod, tạo mod mới và thay mã mẫu bằng [junkinotch.wh.cpp](../junkinotch.wh.cpp).
-3. Biên dịch và bật mod. Nếu đã có bản JunkiNotch, sao lưu mã nguồn và cấu hình trước khi cập nhật. Không chạy hai mod notch cùng lúc.
-4. Nhấn **Ctrl + Alt + S** hoặc nút bánh răng trên dock để mở Settings.
+[![Trình phát nhạc và lời đồng bộ trên nền Liquid Glass](media/cover.jpg)](https://raw.githubusercontent.com/JunkiCraft/JunkiNotch/main/docs/media/JunkiNotch.mp4)
 
-## Cài đặt
+[Xem video 36 giây](https://raw.githubusercontent.com/JunkiCraft/JunkiNotch/main/docs/media/JunkiNotch.mp4) · [Video dọc tiếng Việt](https://raw.githubusercontent.com/JunkiCraft/JunkiNotch/main/docs/media/JunkiNotch-vertical-vi.mp4) · [Phụ đề tiếng Việt](media/JunkiNotch.vi.srt) · [Ảnh của cả 10 trang](media/README.md)
 
-- **Chung:** ngôn ngữ, phím tắt, kích thước, trạng thái nghỉ, linh vật, đồng hồ, chuông nhắc, ẩn khi toàn màn hình.
-- **Màn hình:** chọn màn hình hiển thị, vòng trạng thái, định dạng giờ và linh vật.
-- **Giao diện:** Classic/Floating, Glass, sắc độ kính, **Theme bổ sung** (Matte Solid, Frosted Acrylic và Clear Liquid Glass); Clear có tùy chọn **Khúc xạ thật (GPU cục bộ)** mặc định tắt, rê chuột hoặc bấm để mở, chuyển động và chế độ giảm chuyển động.
-- **Các trang:** kéo để sắp xếp lại và bật/tắt các trang.
-- **Nhạc và lời:** điều khiển nhạc, ảnh bìa, sóng nhạc, lời thu gọn, độ lệch, karaoke và **Lyrics Source**.
-- **Thông báo, HUD:** xem trước, Today, lịch sử và các chỉ báo hệ thống.
-- **Tiện ích:** Widgets, Hỏi JunkiNotch, Việc cần làm, Pomodoro, Nước và Kệ tệp.
+Video dùng dữ liệu mẫu và shader GPU Liquid Glass của Pro.314. Để xem phụ đề, tải tệp SRT về cùng thư mục với video rồi chọn phụ đề tiếng Việt trong trình phát.
 
-## Nhạc và lời
+## Cài bản phát triển
 
-Phát nhạc trong ứng dụng hỗ trợ phiên đa phương tiện Windows (SMTC). Bấm ảnh bìa để đổi nguồn phát nếu có nhiều nguồn hợp lệ. Nút Next đổi bài trong nguồn hiện tại. Rê chuột lên thanh tua và loa để điều chỉnh. Bấm icon lời nhạc để mở panel. Bật **Lyrics Source > Tự động** và chọn các nguồn cần dùng. Lời cục bộ được ưu tiên. Xem [nguồn lyrics](lyrics-providers.md) để biết định dạng, quyền riêng tư và giới hạn.
+1. Cài [Windhawk](https://windhawk.net/) trên Windows 11 x64.
+2. Nếu đã có bản cũ, sao lưu mã nguồn và cài đặt. Tắt các bản trùng để tránh hiện hai thanh.
+3. Tạo mod trong trình soạn thảo Windhawk. Thay toàn bộ mã mẫu bằng [mã nguồn JunkiNotch](https://raw.githubusercontent.com/JunkiCraft/JunkiNotch/main/junkinotch.wh.cpp).
+4. Biên dịch và bật mod. Bản này chạy trong Windows Explorer.
+5. Nhấn **Ctrl + Alt + S** hoặc chọn bánh răng trong thanh điều hướng để mở cài đặt.
 
-## Tích hợp tùy chọn
+Bản gửi [danh mục Windhawk](https://github.com/ramensoftware/windhawk-mods/pull/9020) có quy trình riêng.
 
-- Gemini: nhập API key tại Hỏi JunkiNotch; yêu cầu được gửi đến Google Gemini.
-- Google Calendar: thêm địa chỉ iCal riêng tại Việc cần làm. Mod chỉ đọc lịch, không chỉnh sửa lịch Google.
-- Thời tiết: chọn vị trí tại Tiện ích > Thời tiết > Vị trí thời tiết; dữ liệu từ Open-Meteo.
-- Thông báo ứng dụng Windows cần Bridge riêng. Nhắc việc nội bộ hoạt động không cần Bridge.
+## Dùng thử
 
-Xem [README tiếng Anh](../README.md) để biết cách biên dịch Bridge, quyền riêng tư và cách xử lý lỗi. Bản phát triển cục bộ không đồng nghĩa với việc bản gửi Windhawk đã được công bố.
+Rê chuột lên thanh để mở. Đưa chuột xuống dãy chấm để chọn trang hoặc dùng mũi tên hai bên. Trong **Các trang**, kéo để sắp xếp và tắt những trang ít dùng.
 
-### Khúc xạ thật và quyền riêng tư
+| Nhạc | Lịch |
+| --- | --- |
+| ![Điều khiển nhạc](media/music.jpg) | ![Lịch tháng và công việc](media/calendar.jpg) |
+| Bấm ảnh bìa để đổi nguồn phát. Nút kế tiếp chuyển bài trong cùng nguồn. | Chọn ngày rồi bấm **+** để tạo sự kiện cục bộ. Lịch iCal chỉ cho đọc. |
 
-Clear Liquid Glass mặc định hiển thị khi chia sẻ toàn màn hình, với lớp kính trong và viền phản sáng theo hình học. Thấu kính phóng đại native Windows đã được tắt do chưa xác minh được tính nhất quán của việc loại trừ nội dung được bảo vệ. Chuyển động Pill Clear vẫn dùng thông số lò xo WacIsland. Chia sẻ riêng một cửa sổ có thể không bao gồm Island. Tùy chọn Khúc xạ thật nâng cao mặc định tắt; khi chủ động bật, hình ảnh được xử lý cục bộ và Island bị loại khỏi capture. Trong mục **Dựng hình nâng cao**, Auto tự chọn GPU nối màn hình và xử lý vùng ảnh trực tiếp trên cùng GPU. Bạn vẫn có thể chọn dGPU hoặc CPU. Auto được khuyên dùng cho máy có nhiều GPU. Nếu Windows từ chối cung cấp ảnh, mod dùng kính trong dự phòng với cùng sắc độ. Các theme khác không đổi.
+| Pomodoro | Tài nguyên |
+| --- | --- |
+| ![Hẹn giờ tập trung](media/pomodoro.jpg) | ![Mức sử dụng CPU, GPU và RAM](media/resources.jpg) |
+| Chọn phiên tập trung hoặc nghỉ rồi bấm bắt đầu. | Chọn kiểu hiển thị thu gọn và GPU cần theo dõi. |
 
-Clear Liquid Glass sử dụng [shader WacIsland](wac-shader-port.md) nguyên bản ở chế độ khúc xạ thật nâng cao; mặc định dùng lớp kính trong cho capture.
+- **Nước** ghi lượng nước uống và nhắc theo mục tiêu ngày.
+- **Kệ tệp** giữ tham chiếu đến tệp để bạn kéo sang ứng dụng khác.
+- **Việc cần làm** lưu công việc và lời nhắc. **Hôm nay** tổng hợp thông báo, lịch tuần và việc dang dở.
+- **AI Agents** hiển thị trạng thái ứng dụng được hỗ trợ. **Thời tiết** hiển thị điều kiện tại địa điểm đã chọn.
 
-### Tài nguyên (Resources)
+## Chỉnh Liquid Glass
 
-Mở Island, rê chuột xuống thanh điều hướng ở dưới rồi chọn **Tài nguyên** (biểu tượng ba cột sau Tiện ích), hoặc dùng nút chuyển trang. Đây là trang riêng được bật mặc định; có thể ẩn hoặc đổi thứ tự trong Cài đặt → Các trang. Thu gọn từ trang này vẫn hiện thống kê, trừ khi lời nhạc trực tiếp, hẹn giờ, tải xuống hoặc sự kiện sắp đến cần ưu tiên. Trong Cài đặt → Tài nguyên có sáu kiểu thu gọn và ba kiểu mở rộng giống WacIsland. Kiểu Cũ giữ các thông tin pin, mạng và ổ đĩa trước đây.
+Chọn màn hình trong **Màn hình**. Mở **Giao diện**, chọn **Liquid Glass** và điều chỉnh sắc độ nền cùng ánh viền. Bật **Khúc xạ thật nâng cao** nếu muốn lấy mẫu nền như video. Tùy chọn này xử lý hình ảnh trong bộ nhớ trên máy và ẩn thanh khi ghi hình. Windows vẫn che nội dung được bảo vệ.
 
-CPU, GPU và RAM được đo bằng bộ đếm Windows; ma trận gom các luồng xử lý thành tối đa 10 cột. GPU hiển thị mức sử dụng engine bận nhất của adapter được tự động chọn (dung lượng chuyên dụng cao nhất) và VRAM chuyên dụng khi có dữ liệu. Dấu gạch ngang nghĩa là chưa có dữ liệu, khác với 0%. Thống kê chỉ xử lý trên máy, không gửi đi. GPU dùng để dựng kính và GPU được đo là hai thiết lập độc lập.
+## Nguồn dữ liệu và quyền riêng tư
 
-Giao diện Tài nguyên tham khảo WacIsland (MIT, Ryenryen), commit 1cd5c82.
+- **Nhạc và lời** ưu tiên tệp cục bộ. Tra lời trực tuyến gửi thông tin bài hát đến nguồn đã chọn. Tính năng này mặc định tắt. [Chi tiết nguồn lời](lyrics-providers.md)
+- **Nghe tiếp (Beta)** mặc định tắt. Khả năng đọc hàng đợi tùy trình phát. BitChord cần [cầu nối riêng](../BitChord/README.md).
+- Thông báo ứng dụng cần [Bridge](../Bridge) và quyền Windows. Lời nhắc trong mod hoạt động độc lập. Kiểm tra nội dung xem trước và lịch sử clipboard trước khi chia sẻ màn hình.
+- Tra thời tiết có thể gửi địa điểm cho nhà cung cấp. Chế độ tự động theo IP dùng ipwho.is. Hỏi JunkiNotch gửi yêu cầu tới Gemini. Giữ kín khóa API và liên kết lịch riêng.
+
+Xem [cách cài Bridge, xử lý lỗi và ghi công](guide.md) và [giấy phép](licenses).

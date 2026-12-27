@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Calendar, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.311
+// @version         3.9.0-rc.3-pro.312
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -32564,6 +32564,13 @@ static bool WantsWacClearShaderPath(const JunkiNotchUiController& ui,const ModSe
        mp.clearGlass()&&mp.transparencyEnabled&&mp.materialOpacity>=.999f&&g.h>=12.f&&(!(g.isFlushNotch&&g.earR>.5f)||gpu.wacShader->supportsClassic())&&
        ui.activeBackdropKind==BackdropProviderKind::DesktopDuplication;
 }
+static junki_wac::RoundedPillPx IslandShaderPill(const MaterialGeometry& g){
+    return {g.left*g.dpiScale,g.topY*g.dpiScale,g.w*g.dpiScale,g.h*g.dpiScale,g.botR*g.dpiScale,g.dpiScale,
+        g.isFlushNotch&&g.earR>.5f?g.earR*g.dpiScale:0.f};
+}
+static junki_wac::GlassStyle IslandShaderStyle(const MaterialParameters& mp){
+    return {!mp.isLight,mp.tintOpacity,mp.specularStrength,mp.refractionStrength,mp.glassMagnification};
+}
 static bool RenderWacClearShader(JunkiNotchUiController& ui,const ModSettings& cfg,const MaterialGeometry& g,
                                  const MaterialParameters& mp,ID2D1Bitmap* source,uint64_t sourceGen,float* presentedMix=nullptr){
     auto& gpu=ui.clearGpu;auto& bp=ui.backdrop;
@@ -32584,9 +32591,8 @@ static bool RenderWacClearShader(JunkiNotchUiController& ui,const ModSettings& c
     if(!source||source!=bp.snapBmp.Get()||sourceGen!=bp.snapGen)return reject(WacShaderReject::Identity);
     const auto worker=bp.worker;
     const junki_wac::PacketKey key{worker->generation,bp.workerEpoch,ui.lastWinX,ui.lastWinY,ui.canvasPxW,ui.canvasPxH,bp.snapGen};
-    const junki_wac::RoundedPillPx pill{g.left*g.dpiScale,g.topY*g.dpiScale,g.w*g.dpiScale,g.h*g.dpiScale,g.botR*g.dpiScale,g.dpiScale,
-        g.isFlushNotch&&g.earR>.5f?g.earR*g.dpiScale:0.f};
-    const junki_wac::GlassStyle style{!mp.isLight,mp.tintOpacity,mp.specularStrength,mp.refractionStrength,mp.glassMagnification};
+    const auto pill=IslandShaderPill(g);
+    const auto style=IslandShaderStyle(mp);
     // Advance only after all controller-side current capture guards passed.
     // The renderer independently verifies the exact uploaded PacketKey/ROI.
     float freshMix=1.f;
@@ -52615,7 +52621,60 @@ struct View : SettingsUI::SettingsBase {
    sky=mix(sky,{22,29,53},.5f+55*(y-std::min(.65f+1.2f*x,.49f+1.22f*(1.f-x))-rock));
    return sky;
   }
+  // Render only the owned landscape. Use the Island's adapter when active,
+  // but never touch its immediate context, capture queue or swap chain.
+  struct PreviewGpu {
+   ComPtr<ID3D11Device> device;
+   ComPtr<ID3D11DeviceContext> context;
+   junki_wac::ShaderRenderer shader;
+   struct Surface {
+    ComPtr<ID3D11Texture2D> output,staging;
+    ComPtr<ID3D11RenderTargetView> view;
+    int w=0,h=0;
+   };
+   std::array<Surface,3> surfaces;
+   uint64_t serial=0;
+   bool init(ID3D11Device* island){
+    ComPtr<IDXGIDevice> dxgi;ComPtr<IDXGIAdapter> adapter;
+    if(island&&(FAILED(island->QueryInterface(__uuidof(IDXGIDevice),reinterpret_cast<void**>(dxgi.Put())))||
+        FAILED(dxgi->GetAdapter(adapter.Put()))))return false;
+    if(FAILED(D3D11CreateDevice(adapter.Get(),adapter?D3D_DRIVER_TYPE_UNKNOWN:D3D_DRIVER_TYPE_HARDWARE,
+        nullptr,D3D11_CREATE_DEVICE_BGRA_SUPPORT,nullptr,0,D3D11_SDK_VERSION,device.Put(),nullptr,context.Put())))return false;
+    return SUCCEEDED(shader.init(device.Get()));
+   }
+   bool paint(int group,int w,int h,const std::vector<uint32_t>& scene,const MaterialGeometry& g,
+              const MaterialParameters& mp,ID2D1RenderTarget* target,ID2D1Bitmap** result){
+    auto& surface=surfaces[group];
+    if(surface.w!=w||surface.h!=h){
+     Surface next;
+     D3D11_TEXTURE2D_DESC desc{};
+     desc.Width=w;desc.Height=h;desc.MipLevels=desc.ArraySize=desc.SampleDesc.Count=1;
+     desc.Format=DXGI_FORMAT_B8G8R8A8_UNORM;desc.BindFlags=D3D11_BIND_RENDER_TARGET;
+     if(FAILED(device->CreateTexture2D(&desc,nullptr,next.output.Put()))||
+        FAILED(device->CreateRenderTargetView(next.output.Get(),nullptr,next.view.Put())))return false;
+     desc.BindFlags=0;desc.Usage=D3D11_USAGE_STAGING;desc.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
+     if(FAILED(device->CreateTexture2D(&desc,nullptr,next.staging.Put())))return false;
+     next.w=w;next.h=h;surface=std::move(next);
+    }
+    const RECT roi{0,0,w,h};
+    const junki_wac::PacketKey key{1,1,0,0,w,h,++serial};
+    if(FAILED(shader.upload(key,roi,reinterpret_cast<const uint8_t*>(scene.data()),scene.size()*sizeof(uint32_t)))||
+       !shader.render(surface.view.Get(),key,roi,IslandShaderPill(g),IslandShaderStyle(mp),1.f,0.f,{}))return false;
+    context->CopyResource(surface.staging.Get(),surface.output.Get());
+    D3D11_MAPPED_SUBRESOURCE pixels{};
+    if(FAILED(context->Map(surface.staging.Get(),0,D3D11_MAP_READ,0,&pixels)))return false;
+    const auto props=D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED));
+    const auto hr=target->CreateBitmap(D2D1::SizeU(w,h),pixels.pData,pixels.RowPitch,props,result);
+    context->Unmap(surface.staging.Get(),0);
+    return SUCCEEDED(hr);
+   }
+  };
+  std::unique_ptr<PreviewGpu> gpu;
+  ULONGLONG retryGpu=0;
+  int gpuMode=-1;
+  ID3D11Device* adapterSource=nullptr; // Identity only. Never dereferenced.
   struct Tile {
+   bool shaderUsed=false;
    std::vector<int> key;
    ComPtr<ID2D1Bitmap> bitmap;
   };
@@ -52685,11 +52744,19 @@ struct View : SettingsUI::SettingsBase {
    const int h=std::max(cfg.compactHeight+28,int(std::round(float(w)*(bounds.bottom-bounds.top)/std::max(1L,bounds.right-bounds.left))));
    std::vector<int> key={w,h,int(theme),int(cfg.alternatePreset),int(cfg.themeAppearance),int(cfg.islandStyle),
     light,trans,cfg.compactHeight,cfg.compactWidth,cfg.topOffset,cfg.islandOpacity,cfg.blurStrength,cfg.appearanceTint,
-    cfg.clearGlassTint,cfg.clearGlassSpecular,cfg.clearGlassRefraction,cfg.clearGlassMagnify,cfg.clearGlassRealOptics,
+    cfg.clearGlassRealOptics,
     cfg.liveBackdrop,cfg.eyesEnabled,cfg.showDateTime,cfg.clockRing,cfg.clock24Hour,live.hasClock24Override,live.clock24HourOverride};
    if(clock)key.insert(key.end(),{int(std::time(nullptr)/60),int(hw.hasBattery),int(hw.batteryPercent),int(hw.charging),
      int(live.water),int(live.goal),done,int(live.tasks.size())});
-   if(!tile.bitmap||tile.key!=key){
+   const bool clear=theme==JunkiNotchTheme::LiquidGlass&&cfg.alternatePreset==AlternateMaterialPreset::ClearGlass;
+   const bool wantGpu=clear&&trans&&cfg.clearGlassRealOptics&&cfg.liveBackdrop&&UsesClearGpuRenderer(cfg.clearGlassRenderer);
+   if(clear)key.insert(key.end(),{cfg.clearGlassTint,cfg.clearGlassSpecular,cfg.clearGlassRefraction,cfg.clearGlassMagnify});
+   if(wantGpu&&(gpuMode!=int(cfg.clearGlassRenderer)||adapterSource!=live.clearGpu.device.Get())){
+    gpu.reset();retryGpu=0;gpuMode=int(cfg.clearGlassRenderer);adapterSource=live.clearGpu.device.Get();
+    for(auto& entry:tiles)if(entry.shaderUsed)entry.bitmap.Reset();
+   }
+   key.push_back(wantGpu);
+   if(!tile.bitmap||tile.key!=key||(wantGpu&&!tile.shaderUsed&&GetTickCount64()>=retryGpu)){
     ComPtr<ID2D1BitmapRenderTarget> target;
     if(FAILED(canvas.target->CreateCompatibleRenderTarget(D2D1::SizeF(float(w),float(h)),target.Put())))return false;
     auto scratch=std::make_unique<JunkiNotchUiController>();auto& s=*scratch;
@@ -52717,14 +52784,27 @@ struct View : SettingsUI::SettingsBase {
     auto mp=ResolveMaterialParameters(theme,cfg,trans,light,float(lum/(255*std::max(1,count))),g.h,&s);
     auto pal=BuildMaterialPalette(mp,cfg,MediaState{},1.f);SyncPaletteBrushes(mc,pal);
     D2D1_RECT_F area{0,0,float(w),float(h)};
+    ComPtr<ID2D1Bitmap> optical;
+    if(wantGpu&&GetTickCount64()>=retryGpu){
+     if(!gpu){
+      gpu=std::make_unique<PreviewGpu>();
+      if(!gpu->init(live.clearGpu.device.Get()))gpu.reset();
+     }
+     if(!gpu||!gpu->paint(slot<4?0:slot<6?1:2,w,h,pixels,g,mp,target.Get(),optical.Put())){
+      optical.Reset();gpu.reset();retryGpu=GetTickCount64()+5000;
+     }
+    }
     target->BeginDraw();target->DrawBitmap(bg,area);
-    DrawShadowIfEnabled(s,body.Get(),g,mp);
+    if(optical)target->DrawBitmap(optical.Get(),area);
+    else DrawShadowIfEnabled(s,body.Get(),g,mp);
     target->PushLayer(D2D1::LayerParameters(area,body.Get()),mc.clipLayer.Get());
-    if(theme==JunkiNotchTheme::Solid)RenderSolidSurface(s,body.Get(),mp);
-    else if(theme==JunkiNotchTheme::Acrylic)RenderAcrylicSurface(s,cfg,mp,bg,1,area);
-    else if(theme==JunkiNotchTheme::Mica)RenderMicaSurface(s,cfg,mp,area);
-    else if(mp.clearGlass()&&(!cfg.clearGlassRealOptics||!cfg.liveBackdrop))RenderCaptureFreeClearSurface(s,g,mp,area);
-    else RenderLiquidGlassSurface(s,cfg,g,mp,bg,1,area);
+    if(!optical){
+     if(theme==JunkiNotchTheme::Solid)RenderSolidSurface(s,body.Get(),mp);
+     else if(theme==JunkiNotchTheme::Acrylic)RenderAcrylicSurface(s,cfg,mp,bg,1,area);
+     else if(theme==JunkiNotchTheme::Mica)RenderMicaSurface(s,cfg,mp,area);
+     else if(mp.clearGlass()&&(!cfg.clearGlassRealOptics||!cfg.liveBackdrop))RenderCaptureFreeClearSurface(s,g,mp,area);
+     else RenderLiquidGlassSurface(s,cfg,g,mp,bg,1,area);
+    }
     UiDrawCtx ctx{s,cfg,mc,pal,s.rt.Get()};
     if(clock){
      s.water=live.water;s.goal=live.goal;s.tasks.resize(live.tasks.size());
@@ -52733,7 +52813,7 @@ struct View : SettingsUI::SettingsBase {
     }else if(cfg.eyesEnabled)DrawRestingEyes(ctx,g.cx,g.topY,g.w,g.h,true);
     target->PopLayer();
     if(FAILED(target->EndDraw())||FAILED(target->GetBitmap(tile.bitmap.Put())))return false;
-    tile.key=std::move(key);
+    tile.shaderUsed=bool(optical);tile.key=std::move(key);
    }
    canvas.target->DrawBitmap(tile.bitmap.Get(),SettingsUI::FloatRect(bounds));
    return true;
@@ -53099,9 +53179,23 @@ struct View : SettingsUI::SettingsBase {
    previewHw.hasBattery=g_hwState.hasBattery;previewHw.batteryPercent=g_hwState.batteryPercent;
    previewHw.charging=g_hwState.charging;
   }
+  // Dragging changes the sample only. The original model remains the
+  // baseline for validation, capture loss and the single mouse-up commit.
+  std::optional<ModSettings> previewConfig;
+  if(!activeSlider.empty()){
+   const auto it=sliderMotions.find(activeSlider);
+   if(it!=sliderMotions.end()&&sliderStillValid(findSlider(activeSlider))){
+    previewConfig=cfg;
+    const int value=it->second.preview(activeSliderRange,activeSliderCurrent);
+    if(activeSlider==L"materials.clearGlassTint")previewConfig->clearGlassTint=value;
+    else if(activeSlider==L"materials.clearGlassSpecular")previewConfig->clearGlassSpecular=value;
+    else if(activeSlider==L"materials.clearGlassRefraction")previewConfig->clearGlassRefraction=value;
+    else if(activeSlider==L"materials.clearGlassMagnify")previewConfig->clearGlassMagnify=value;
+   }
+  }
   auto previewBody=[&](RECT r,int slot){
    if(!RectVisible(dc,&r))return;
-   if(!drawing||!materialPreview.draw(*drawing,r,slot,*owner,cfg,previewHw))
+   if(!drawing||!materialPreview.draw(*drawing,r,slot,*owner,previewConfig?*previewConfig:cfg,previewHw))
     text(dc,r,tr(L"Unavailable",L"Không khả dụng"),10,RGB(160,160,160),400,DT_CENTER);
   };
   targets.clear();switchVisuals.clear();sliderVisuals.clear();auto now=GetTickCount64();
@@ -54019,7 +54113,7 @@ struct View : SettingsUI::SettingsBase {
        theme==JunkiNotchTheme::LiquidGlass?(current==AlternateMaterialPreset::ClearGlass?3:2):-1;
    const wchar_t* ids[]={L"wac_matte",L"wac_frosted",L"original",L"wac_clear_glass"};
    const S labels[]={L"Solid",L"Acrylic",L"Glass",L"Liquid Glass"};
-   const S descriptions[]={tr(L"Color fill",L"Nền màu"),tr(L"Soft blur",L"Nền mờ"),tr(L"Soft tint",L"Kính nền"),tr(L"Refraction",L"Khúc xạ")};
+   const S descriptions[]={tr(L"Color fill",L"Nền màu"),tr(L"Soft blur",L"Nền mờ"),tr(L"Soft tint",L"Kính nền"),tr(L"Direct2D",L"Direct2D")};
    for(int i=0;i<4;++i){
     const int x=214+i*106;
     const bool selected=i==selectedMaterial;
@@ -54031,7 +54125,7 @@ struct View : SettingsUI::SettingsBase {
     OffsetRect(&tile,rc(x+5,y+5,90,46).left-tile.left,0);
     previewBody(tile,i);
     txt(x+8,y+56,82,18,labels[i],12,white,600);
-    txt(x+8,y+75,82,16,descriptions[i],10,gray);
+    txt(x+8,y+75,82,16,i==3&&materialPreview.tiles[3].shaderUsed?tr(L"GPU refraction",L"Khúc xạ GPU"):descriptions[i],10,gray);
     if(selected)icon(dc,rc(x+78,y+58,14,14),0xe73e,accent,10);
    }
    y+=104;

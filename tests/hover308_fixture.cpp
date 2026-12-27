@@ -74,6 +74,43 @@ static int Cursor269Fixture(){
      printf("material %d changed %d\n",i,changed);
      check(changed>20,"material setting changes rendered pixels");
     }
+    // Exercise the same hardware path used in Settings without sampling the desktop.
+    ComPtr<ID3D11Device> hardware;
+    if(SUCCEEDED(D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_HARDWARE,nullptr,D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                                 nullptr,0,D3D11_SDK_VERSION,hardware.Put(),nullptr,nullptr))){
+     sample->clearGpu.device=hardware;
+     opts.clearGlassRenderer=ClearGlassRenderer::Auto;opts.liveBackdrop=true;opts.clearGlassRealOptics=true;
+     auto renderSample=[&](const ModSettings& option){
+      std::vector<uint32_t> pixels;
+      if(!canvas.begin(factory.Get(),frame.dc,area,false))return pixels;
+      const bool ok=preview.draw(canvas,{0,0,180,64},3,*sample,option,HwState{});
+      if(!canvas.end()||!ok)return pixels;
+      GdiFlush();
+      for(int y=0;y<64;++y)pixels.insert(pixels.end(),frame.pixels+y*frame.width,frame.pixels+y*frame.width+180);
+      return pixels;
+     };
+     for(auto style:{JunkiNotchStyle::Notch,JunkiNotchStyle::Pill}){
+      opts.islandStyle=style;opts.clearGlassTint=0;opts.clearGlassSpecular=70;
+      opts.clearGlassRefraction=80;opts.clearGlassMagnify=112;
+      const auto base=renderSample(opts);
+      check(!base.empty()&&preview.tiles[3].shaderUsed,"Settings hardware shader rendered");
+      auto serial=preview.gpu?preview.gpu->serial:0;
+      check(renderSample(opts)==base&&preview.gpu&&preview.gpu->serial==serial,"cache hit skips GPU pass");
+      for(int i=0;i<4;++i){
+       auto changed=opts;
+       if(i==0)changed.clearGlassTint=75;
+       if(i==1)changed.clearGlassSpecular=0;
+       if(i==2)changed.clearGlassRefraction=0;
+       if(i==3)changed.clearGlassMagnify=150;
+       const auto next=renderSample(changed);int diff=0;
+       if(next.size()==base.size())for(size_t j=0;j<next.size();++j)diff+=next[j]!=base[j];
+       printf("GPU preview style=%d control=%d changed=%d\n",int(style),i,diff);
+       check(diff>0&&preview.tiles[3].shaderUsed,"optical control changes hardware output");
+      }
+     }
+     opts.clearGlassRenderer=ClearGlassRenderer::CpuGdi;
+     check(!renderSample(opts).empty()&&!preview.tiles[3].shaderUsed,"CPU selection drops GPU sample");
+    }else printf("SKIP no D3D11 hardware for preview\n");
     if(!check(canvas.begin(factory.Get(),frame.dc,area,false),"badge pass"))break;
     for(int i=0;i<6;++i){
      opts.sysMonCompactStyle=ParseResourceCompactStyle(i);

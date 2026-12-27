@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Calendar, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.309
+// @version         3.9.0-rc.3-pro.310
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -51483,6 +51483,7 @@ struct PaintBuffer {
 };
 
 struct VectorCanvas {
+ uint64_t targetGeneration=0;
  bool acrylic=false;
  ComPtr<ID2D1DCRenderTarget> target;
  ComPtr<ID2D1DeviceContext> context;
@@ -51496,6 +51497,7 @@ struct VectorCanvas {
    auto properties=D2D1::RenderTargetProperties(alpha?D2D1_RENDER_TARGET_TYPE_SOFTWARE:D2D1_RENDER_TARGET_TYPE_DEFAULT,
     D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,alpha?D2D1_ALPHA_MODE_PREMULTIPLIED:D2D1_ALPHA_MODE_IGNORE),96.f,96.f);
    if(FAILED(factory->CreateDCRenderTarget(&properties,target.Put())))return false;
+   ++targetGeneration;
    target->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
    target->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
    target->QueryInterface(__uuidof(ID2D1DeviceContext),reinterpret_cast<void**>(context.Put()));
@@ -52661,10 +52663,33 @@ struct View : SettingsUI::SettingsBase {
    }
    width=w;height=h;
   }
-  void draw(HDC dc,RECT bounds,int kind){
+  uint64_t uploadedGeneration=0;
+  std::array<ComPtr<ID2D1Bitmap>,4> images;
+  void draw(HDC dc,RECT bounds,int kind,SettingsUI::VectorCanvas* canvas){
    int w=bounds.right-bounds.left,h=bounds.bottom-bounds.top;
    if(w<=0||h<=0||!RectVisible(dc,&bounds))return;
-   if(w!=width||h!=height)render(w,h);
+   if(w!=width||h!=height){
+    render(w,h);
+    for(auto& image:images)image.Reset();
+   }
+   // EndDraw replaces the bound DC. Submit previews to the same target
+   // as the card, respecting the active scroll clip and transition.
+   if(canvas){
+    if(uploadedGeneration!=canvas->targetGeneration){
+     for(auto& image:images)image.Reset();
+     uploadedGeneration=canvas->targetGeneration;
+    }
+    auto& image=images[kind];
+    if(!image){
+     const auto props=D2D1::BitmapProperties(D2D1::PixelFormat(
+         DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_IGNORE),96.f,96.f);
+     if(FAILED(canvas->target->CreateBitmap(D2D1::SizeU(w,h),tiles[kind].data(),
+         UINT32(w*sizeof(uint32_t)),props,image.Put())))return;
+    }
+    canvas->target->DrawBitmap(image.Get(),SettingsUI::FloatRect(bounds),
+        1.f,D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
+    return;
+   }
    BITMAPINFO bi{};auto& hdr=bi.bmiHeader;hdr.biSize=sizeof(hdr);
    hdr.biWidth=w;hdr.biHeight=-h;hdr.biPlanes=1;hdr.biBitCount=32;
    SetDIBitsToDevice(dc,bounds.left,bounds.top,w,h,0,0,0,h,tiles[kind].data(),&bi,DIB_RGB_COLORS);
@@ -53961,7 +53986,7 @@ struct View : SettingsUI::SettingsBase {
     // Share one raster size even when adjacent DIP edges round differently.
     auto tile=rc(219,y+5,90,46);
     OffsetRect(&tile,rc(x+5,y+5,90,46).left-tile.left,0);
-    materialPreview.draw(dc,tile,i);
+    materialPreview.draw(dc,tile,i,drawing);
     txt(x+8,y+56,82,18,labels[i],12,white,600);
     txt(x+8,y+75,82,16,descriptions[i],10,gray);
     if(selected)icon(dc,rc(x+78,y+58,14,14),0xe73e,accent,10);

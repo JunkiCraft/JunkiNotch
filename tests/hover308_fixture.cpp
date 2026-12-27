@@ -27,6 +27,34 @@ static LRESULT CALLBACK Cursor269Proc(HWND h,UINT m,WPARAM w,LPARAM l){if(m==WM_
 static int Cursor269Fixture(){
  int pass=0,fail=0;auto check=[&](bool ok,const char* message){printf("%s %s\n",ok?"PASS":"FAIL",message);pass+=ok;fail+=!ok;return ok;};
  SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+ {
+  // Render the complete DC pass. A GDI-only preview can look correct in
+  // isolation and still disappear when the enclosing D2D card is committed.
+  GearSettings::View::MaterialPreview preview;
+  SettingsUI::VectorCanvas canvas;
+  SettingsUI::PaintBuffer frame;
+  ComPtr<ID2D1Factory> factory;
+  const RECT area{0,0,416,64};
+  HDC screen=GetDC(nullptr);
+  bool ready=screen&&frame.ensure(screen,416,64,true);
+  if(screen)ReleaseDC(nullptr,screen);
+  ready=ready&&SUCCEEDED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,factory.Put()));
+  for(bool acrylic:{false,true,true}){
+   if(!check(ready&&canvas.begin(factory.Get(),frame.dc,area,acrylic),"Settings preview render target"))break;
+   canvas.fill(SettingsUI::FloatRect(area),RGB(30,30,30),0);
+   for(int i=0;i<4;++i)preview.draw(frame.dc,{6+i*104,8,96+i*104,54},i,&canvas);
+   if(!check(canvas.end(),"Settings preview EndDraw"))break;
+   GdiFlush();
+   for(int i=0;i<4;++i){
+    int matches=0;
+    for(int y=0;y<46;++y)for(int x=0;x<90;++x){
+     auto p=frame.pixels[(8+y)*frame.width+6+i*104+x];
+     if((p&0xffffff)==preview.tiles[i][y*90+x]&&(!acrylic||p>>24==255))++matches;
+    }
+    check(matches>4000,"material pixels survive card composition");
+   }
+  }
+ }
  auto owner=std::make_unique<JunkiNotchUiController>();auto& u=*owner;ModSettings c;c.theme=JunkiNotchTheme::LiquidGlass;c.themeAppearance=ThemeAppearance::Dark;c.alternatePreset=AlternateMaterialPreset::ClearGlass;c.clearGlassRenderer=ClearGlassRenderer::Auto;c.clearGlassRealOptics=true;c.appearanceGlass=true;c.liveBackdrop=true;c.islandStyle=JunkiNotchStyle::Pill;
  MediaState media;media.active=true;u.mode=JunkiNotchVisualMode::Expanded;u.expandedActivity=ActivityId::Media;
  check(!ShowContinuePlaying(u,c,media),"queue off by default");

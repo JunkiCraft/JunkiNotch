@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Calendar, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.308
+// @version         3.9.0-rc.3-pro.309
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -52586,6 +52586,90 @@ struct View : SettingsUI::SettingsBase {
   }
  }
 
+ // One small landscape shared by all samples. Render only on a layout/DPI
+ // change, without taking a desktop capture or starting a material provider.
+ struct MaterialPreview {
+  int width=0,height=0;
+  std::array<std::vector<uint32_t>,4> tiles;
+  struct Color { float r,g,b; };
+  static Color mix(Color a,Color b,float t){
+   t=std::clamp(t,0.f,1.f);
+   return {a.r+(b.r-a.r)*t,a.g+(b.g-a.g)*t,a.b+(b.b-a.b)*t};
+  }
+  static Color landscape(float x,float y){
+   const float dx=x-.135f,dy=y-.34f;
+   Color sky=mix({55,83,151},{255,174,129},y*1.9f-x*.36f);
+   sky=mix(sky,{255,216,148},.9f-3.f*std::abs(dx)-1.1f*std::abs(dy));
+   sky=mix(sky,{255,248,209},(.007f-dx*dx*6.25f-dy*dy)*320.f+.5f);
+   const float rock=.014f*std::sin(96*x)+.009f*std::sin(165*x)+.005f*std::sin(311*x);
+   const float peak=std::abs(x-.72f);
+   const float ridge=.22f+1.05f*peak+rock+.035f*std::sin(x*39);
+   sky=mix(sky,mix({71,64,112},{214,137,135},y-.95f*(x-.55f)),.5f+55*(y-ridge));
+   const float nearRidge=.43f+.46f*x+rock+.045f*std::sin(16*x);
+   sky=mix(sky,mix({82,66,112},{184,107,121},x*1.3f),.5f+55*(y-nearRidge));
+   sky=mix(sky,{42,46,83},.5f+55*(y-.74f+.8f*std::max(0.f,x-.53f)-rock));
+   if(y>.755f){
+    sky=mix({181,134,160},{53,79,128},x+.95f*(y-.76f));
+    sky=mix(sky,{255,199,136},1.f-std::abs(dx)*9.f+.16f*std::sin(y*231));
+   }
+   sky=mix(sky,{22,29,53},.5f+55*(y-std::min(.65f+1.2f*x,.49f+1.22f*(1.f-x))-rock));
+   return sky;
+  }
+  void render(int w,int h){
+   for(auto& tile:tiles)tile.resize(size_t(w)*h);
+   const Color white{255,255,255},ink{17,18,24},base{30,30,30};
+   const float aspect=float(w)/h,r=.22f,halfSpan=aspect*.32f-r;
+   auto pack=[](Color c){return (uint32_t(c.r+.5f)<<16)|(uint32_t(c.g+.5f)<<8)|uint32_t(c.b+.5f);};
+   // Sample the inexpensive shared raster for the frost kernel.
+   std::vector<Color> background(size_t(w)*h);
+   for(int j=0;j<h;++j)for(int i=0;i<w;++i)
+    background[j*w+i]=landscape((i+.5f)/w,(j+.5f)/h);
+   const int stride=std::max(1,int(h*.058f+.5f));
+   for(int j=0;j<h;++j)for(int i=0;i<w;++i){
+    const float x=(i+.5f)/w,y=(j+.5f)/h,X=(x-.5f)*aspect,Y=y-.5f;
+    const float ax=std::abs(X),ay=std::abs(Y);
+    const float edge=.13f-std::hypot(std::max(0.f,ax-aspect*.5f+.13f),std::max(0.f,ay-.37f));
+    const float nx=std::copysign(std::max(0.f,ax-halfSpan),X);
+    const float d=r-std::hypot(nx,Y);
+    const auto scene=background[j*w+i];
+    const auto ground=mix(scene,ink,.44f+std::min(0.f,r-std::hypot(nx,Y-.045f))*4.f);
+    if(d*h<=-.5f){
+     const auto color=pack(mix(base,ground,edge*h+.5f));
+     for(auto& tile:tiles)tile[j*w+i]=color;
+     continue;
+    }
+    Color frost{};
+    {
+     for(int a=-3;a<=3;++a)for(int b=-3;b<=3;++b){
+      const auto& s=background[std::clamp(j+b*stride,0,h-1)*w+std::clamp(i+a*stride,0,w-1)];
+      frost.r+=s.r/49;frost.g+=s.g/49;frost.b+=s.b/49;
+     }
+    }
+    const float bend=.8f*std::exp(-std::max(0.f,d)*23.f);
+    const auto lens=landscape(x-nx*bend/aspect,y-Y*(bend+.13f));
+    const float rim=1.f-std::clamp(d*h*.75f,0.f,1.f);
+    const float eye=.025f-std::hypot(ax-.069f,std::max(0.f,ay-.029f));
+    Color samples[]={ink,mix(frost,white,.32f),mix(frost,{5,10,22},.93f-(Y+r)*1.42f),mix(lens,ink,.19f)};
+    for(int k=0;k<4;++k){
+     auto c=samples[k];
+     if(k)c=mix(c,white,rim*(k==3?.96f:k==2?.23f:.48f)*(.74f-Y));
+     if(k==3)c=mix(c,white,.28f*std::exp(-std::abs(Y+.17f)*36.f));
+     c=mix(c,ink,(eye*h+1.5f)*.24f);
+     c=mix(c,white,eye*h+.5f);
+     tiles[k][j*w+i]=pack(mix(base,mix(ground,c,d*h+.5f),edge*h+.5f));
+    }
+   }
+   width=w;height=h;
+  }
+  void draw(HDC dc,RECT bounds,int kind){
+   int w=bounds.right-bounds.left,h=bounds.bottom-bounds.top;
+   if(w<=0||h<=0||!RectVisible(dc,&bounds))return;
+   if(w!=width||h!=height)render(w,h);
+   BITMAPINFO bi{};auto& hdr=bi.bmiHeader;hdr.biSize=sizeof(hdr);
+   hdr.biWidth=w;hdr.biHeight=-h;hdr.biPlanes=1;hdr.biBitCount=32;
+   SetDIBitsToDevice(dc,bounds.left,bounds.top,w,h,0,0,0,h,tiles[kind].data(),&bi,DIB_RGB_COLORS);
+  }
+ } materialPreview;
  int appearanceScroll=0,appearanceScrollMax=0;
  bool nativeWindow=false,wideLayout=false,nativeCoords=false;
  int layoutWidth=654,layoutHeight=584;
@@ -53871,20 +53955,18 @@ struct View : SettingsUI::SettingsBase {
    for(int i=0;i<4;++i){
     const int x=214+i*106;
     const bool selected=i==selectedMaterial;
-    const int id=hit(rc(x,y,100,82),L"materials.alternatePreset",ids[i]);
-    fill(x,y,100,82,selected?RGB(39,137,224):blend(card,RGB(60,63,70),hover(id)),9);
-    fill(x+2,y+2,96,78,card,8);
-    fill(x+8,y+9,84,29,RGB(43,48,61),6);
-    fill(x+13,y+15,24,17,RGB(88,130,182),5);
-    fill(x+67,y+14,19,18,RGB(173,111,84),5);
-    const COLORREF fillColor[]={RGB(20,22,26),RGB(62,69,83),RGB(70,82,101),RGB(94,107,126)};
-    fill(x+22,y+15,58,16,fillColor[i],8);
-    if(i>0)fill(x+30,y+16,42,1,RGB(167,182,204),1);
-    txt(x+8,y+42,82,18,labels[i],12,white,600);
-    txt(x+8,y+61,82,16,descriptions[i],10,gray);
-    if(selected)icon(dc,rc(x+78,y+44,14,14),0xe73e,accent,10);
+    const int id=hit(rc(x,y,100,96),L"materials.alternatePreset",ids[i]);
+    fill(x,y,100,96,selected?RGB(39,137,224):blend(card,RGB(60,63,70),hover(id)),9);
+    fill(x+2,y+2,96,92,card,8);
+    // Share one raster size even when adjacent DIP edges round differently.
+    auto tile=rc(219,y+5,90,46);
+    OffsetRect(&tile,rc(x+5,y+5,90,46).left-tile.left,0);
+    materialPreview.draw(dc,tile,i);
+    txt(x+8,y+56,82,18,labels[i],12,white,600);
+    txt(x+8,y+75,82,16,descriptions[i],10,gray);
+    if(selected)icon(dc,rc(x+78,y+58,14,14),0xe73e,accent,10);
    }
-   y+=90;
+   y+=104;
    if(selectedMaterial==1){
     step(L"materials.blurStrength",tr(L"Acrylic blur",L"Độ mờ Acrylic"),cfg.blurStrength,40,200,5,L"%");
    }

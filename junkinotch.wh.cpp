@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Calendar, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.313
+// @version         3.9.0-rc.3-pro.314
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -52655,7 +52655,7 @@ struct View : SettingsUI::SettingsBase {
     ComPtr<ID3D11RenderTargetView> view;
     int w=0,h=0;
    };
-   std::array<Surface,3> surfaces;
+   std::array<Surface,6> surfaces;
    uint64_t serial=0;
    bool init(ID3D11Device* island){
     ComPtr<IDXGIDevice> dxgi;ComPtr<IDXGIAdapter> adapter;
@@ -52696,12 +52696,14 @@ struct View : SettingsUI::SettingsBase {
   ULONGLONG retryGpu=0;
   int gpuMode=-1;
   ID3D11Device* adapterSource=nullptr; // Identity only. Never dereferenced.
+  static constexpr int pageShell=10,todayCard=11,agentShell=12,metricShell=13;
   struct Tile {
-   bool shaderUsed=false;
+   bool shaderUsed=false,light=false;
+   float top=0;
    std::vector<int> key;
    ComPtr<ID2D1Bitmap> bitmap;
   };
-  std::array<Tile,10> tiles;
+  std::array<Tile,metricShell+1> tiles;
   std::unique_ptr<JunkiNotchUiController> badges;
   uint64_t generation=0;
   void bind(SettingsUI::VectorCanvas& canvas){
@@ -52713,20 +52715,96 @@ struct View : SettingsUI::SettingsBase {
   static void fonts(JunkiNotchUiController& s,const JunkiNotchUiController& live){
    s.dwriteFactory=live.dwriteFactory;s.tfCompactClock=live.tfCompactClock;
    s.tfCompactPeriod=live.tfCompactPeriod;s.tfMeta=live.tfMeta;
+   s.tfTodayBold=live.tfTodayBold;s.tfUtilityTiny=live.tfUtilityTiny;s.tfPanelTitle=live.tfPanelTitle;
+   s.tfPanelSmall=live.tfPanelSmall;s.tfPanelClockDate=live.tfPanelClockDate;
+   s.tfPanelClockTime=live.tfPanelClockTime;s.tfPanelClockPeriod=live.tfPanelClockPeriod;
    s.tfResourceMicro=live.tfResourceMicro;s.tfResourceSmall=live.tfResourceSmall;
    s.hasClock24Override=live.hasClock24Override;s.clock24HourOverride=live.clock24HourOverride;
   }
   // Use a separate drawing context. Never redirect the live Island render
   // target, request a desktop frame, or change system monitoring permissions.
-  void badge(SettingsUI::VectorCanvas& canvas,RECT r,const JunkiNotchUiController& live,
-             const ModSettings& cfg,bool ai){
-   bind(canvas);
+  bool ensureOverlay(SettingsUI::VectorCanvas& canvas){
    if(!badges){
     badges=std::make_unique<JunkiNotchUiController>();
     canvas.target->GetFactory(badges->d2dFactory.Put());
     canvas.target->QueryInterface(__uuidof(ID2D1RenderTarget),reinterpret_cast<void**>(badges->rt.Put()));
-    if(!EnsureMaterialBrushes(*badges)){badges.reset();return;}
+    if(!EnsureMaterialBrushes(*badges)){badges.reset();return false;}
    }
+   return true;
+  }
+  // The page strip shares a single material pass. Draw its small vector
+  // controls on top, without opening media, files, tasks or notifications.
+  void page(SettingsUI::VectorCanvas& canvas,RECT bounds,int id,UINT32 accent,JunkiNotchUiController& live,const ModSettings& cfg){
+   if(!draw(canvas,bounds,pageShell,live,cfg,HwState{})||!ensureOverlay(canvas))return;
+   const auto& tile=tiles[pageShell];
+   auto rt=canvas.target.Get();auto b=canvas.brush.Get();
+   D2D1_MATRIX_3X2_F old;rt->GetTransform(&old);
+   rt->SetTransform(D2D1::Matrix3x2F::Scale((bounds.right-bounds.left)/176.f,(bounds.bottom-bounds.top)/48.f)*
+     D2D1::Matrix3x2F::Translation(float(bounds.left),bounds.top+tile.top*(bounds.bottom-bounds.top)/48.f)*old);
+   auto ink=D2D1::ColorF(UINT32(tile.light?0x111217:0xffffff));
+   auto tone=D2D1::ColorF(accent);
+   auto bar=[&](float x,float y,float w,float h,D2D1_COLOR_F col,float a=1.f){
+    col.a=a;b->SetColor(col);const float r=std::min(w,h)*.45f;
+    rt->FillRoundedRectangle(D2D1::RoundedRect({x,y,x+w,y+h},r,r),b);
+   };
+   auto icon=[&](IconGlyph glyph,float x,float size,D2D1_COLOR_F color){
+    b->SetColor(color);DrawVectorIcon(rt,badges->matCache,glyph,b,x,17,size);
+   };
+   auto number=[&](const S& text,float x,float width){
+    if(auto* font=live.tfCompactClock.Get()){
+     const auto align=font->GetTextAlignment();font->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+     b->SetColor(ink);rt->DrawTextW(text.c_str(),UINT32(text.size()),font,{x,6,x+width,29},b,D2D1_DRAW_TEXT_OPTIONS_CLIP);
+     font->SetTextAlignment(align);
+    }
+   };
+   if(id==0){
+    icon(IconGlyph::Music,43,22,tone);icon(IconGlyph::Prev,75,12,ink);
+    icon(IconGlyph::Play,98,16,ink);icon(IconGlyph::Next,121,12,ink);
+   }else if(id==1){
+    icon(IconGlyph::Timer,46,19,tone);
+    number(std::to_wstring(cfg.pomodoroFocusMin)+L":00",58,55);
+    icon(IconGlyph::Play,130,14,tone);
+   }else if(id==2){
+    b->SetColor(tone);rt->DrawEllipse(D2D1::Ellipse({46,17},9,9),b,3);
+    number(std::to_wstring(live.water)+L" / "+std::to_wstring(live.goal),57,67);
+    icon(IconGlyph::Plus,131,13,tone);
+   }else if(id==3){
+    icon(IconGlyph::Folder,48,21,tone);icon(IconGlyph::Clipboard,87,18,ink);icon(IconGlyph::Plus,125,15,ink);
+   }else if(id==4){
+    for(int j=0;j<2;++j){
+     b->SetColor(j?ink:tone);rt->DrawEllipse(D2D1::Ellipse({46,11.f+j*12},3,3),b,1.7f);
+     bar(57,10+j*12,j?48:66,3,ink,j?.5f:1.f);
+    }
+    icon(IconGlyph::Plus,135,12,tone);
+   }else if(id==6||id==kCalendarPage){
+    const bool today=id==6;
+    for(int j=0;j<2;++j){
+     float x=today?37:97;bar(x,9+j*11,7,7,j?ink:tone);bar(x+10,11+j*11,j?22:31,3,ink,.8f);
+    }
+    SYSTEMTIME now{};GetLocalTime(&now);
+    for(int j=0;j<7;++j){
+     float x=(today?92:37)+j*7;
+     bar(x,9,4,3,ink,.65f);
+     bar(x,18,5,5,j==(now.wDayOfWeek+(cfg.todayMondayFirst?6:0))%7?tone:ink,.95f);
+    }
+   }else if(id==kResourcesPage){
+    icon(IconGlyph::Cpu,47,20,tone);
+    for(int j=0;j<3;++j)bar(70+j*22,9,16,16,ResourceInk(j,!tile.light));
+   }else if(id==kAiAgentsPage){
+    icon(IconGlyph::Sparkles,49,21,tone);
+    number(L"AI",65,40);b->SetColor(tone);
+    for(float r:{5.f,10.f})rt->DrawEllipse(D2D1::Ellipse({121,17},r,r),b,2);
+   }else{
+    icon(IconGlyph::WeatherSun,55,22,tone);icon(IconGlyph::WeatherCloud,88,23,ink);icon(IconGlyph::WeatherRain,121,20,tone);
+   }
+   rt->SetTransform(old);
+  }
+  void badge(SettingsUI::VectorCanvas& canvas,RECT r,JunkiNotchUiController& live,
+             const ModSettings& cfg,bool ai){
+   const int slot=ai?agentShell:metricShell;
+   if(!draw(canvas,r,slot,live,cfg,HwState{}))return;
+   const auto& tile=tiles[slot];
+   if(!ensureOverlay(canvas))return;
    auto& s=*badges;fonts(s,live);s.highContrastActive=live.highContrastActive;
    if(ai){
     s.aiAgentStatuses=live.aiAgentStatuses;s.aiSelectedProvider=live.aiSelectedProvider;
@@ -52737,13 +52815,12 @@ struct View : SettingsUI::SettingsBase {
     s.resourceCoreBarCount=live.resourceCoreBarCount;s.resourceCoreLoads=live.resourceCoreLoads;
     s.resourceHistoryCount=live.resourceHistoryCount;s.resourceCpuHistory=live.resourceCpuHistory;
    }
-   float w=std::max(80.f,ai?AiCompactWidth(cfg):ResourceCompactWidth(cfg))+16;
-   float k=std::min((r.right-r.left)/w,(r.bottom-r.top)/30.f);
+   const float w=std::max(80.f,ai?AiCompactWidth(cfg):ResourceCompactWidth(cfg))+16;
+   const float k=std::min((r.right-r.left)/208.f,(r.bottom-r.top)/46.f);
    D2D1_MATRIX_3X2_F old;s.rt->GetTransform(&old);
    s.rt->SetTransform(D2D1::Matrix3x2F::Scale(k,k)*D2D1::Matrix3x2F::Translation(
-    (r.left+r.right-w*k)*.5f,(r.top+r.bottom-30*k)*.5f)*(*D2D1::Matrix3x2F::ReinterpretBaseType(&old)));
-   ResourceFill(s,{0,0,w,30},15,D2D1::ColorF(0x0c0c0e));
-   const auto ink=D2D1::ColorF(0xffffff);
+    (r.left+r.right-w*k)*.5f,r.top+(tile.top+16)*(r.bottom-r.top)/46.f-15*k)*old);
+   const auto ink=D2D1::ColorF(UINT32(tile.light?0x111217:0xffffff));
    if(ai)DrawAiAgentsCompact(s,cfg,{8,1,w-8,29},ink);
    else DrawResourceCompact(s,cfg,{8,1,w-8,29},ink);
    s.rt->SetTransform(old);
@@ -52758,18 +52835,26 @@ struct View : SettingsUI::SettingsBase {
      AlternateMaterialPreset::Original,AlternateMaterialPreset::ClearGlass};
     cfg.alternatePreset=presets[slot];cfg.appearanceGlass=true;cfg.theme=JunkiNotchTheme::LiquidGlass;
    }else if(slot<6)cfg.islandStyle=slot==4?JunkiNotchStyle::Notch:JunkiNotchStyle::Pill;
-   else{cfg.clockRing=slot-6;cfg.showDateTime=true;}
+   else if(slot<pageShell){cfg.clockRing=slot-6;cfg.showDateTime=true;}
+   const bool pages=slot==pageShell,today=slot==todayCard,badgeTile=slot>=agentShell;
+   const bool custom=slot>=pageShell;
+   if(custom){
+    cfg.compactWidth=today?396:pages?130:184;
+    cfg.compactHeight=today?172:pages?34:32;
+   }
    const auto theme=AlternatePresetBase(cfg.alternatePreset,cfg.theme,cfg.appearanceGlass);
-   const bool clock=slot>=6||(!cfg.eyesEnabled&&cfg.showDateTime);
+   const bool clock=!custom&&(slot>=6||(!cfg.eyesEnabled&&cfg.showDateTime));
    const bool light=live.systemLightTheme,trans=live.systemTransparencyEnabled&&!live.highContrastActive;
    const int done=clock?int(std::count_if(live.tasks.begin(),live.tasks.end(),[](auto& t){return t.done;})):0;
-   const int w=std::max({224,cfg.compactWidth+64,int(std::ceil(float(cfg.compactHeight+28)*
+   const int w=today?510:pages?176:badgeTile?208:std::max({224,cfg.compactWidth+64,int(std::ceil(float(cfg.compactHeight+28)*
       (bounds.right-bounds.left)/std::max(1L,bounds.bottom-bounds.top)))});
-   const int h=std::max(cfg.compactHeight+28,int(std::round(float(w)*(bounds.bottom-bounds.top)/std::max(1L,bounds.right-bounds.left))));
+   const int h=today?198:pages?48:badgeTile?46:std::max(cfg.compactHeight+28,int(std::round(float(w)*(bounds.bottom-bounds.top)/std::max(1L,bounds.right-bounds.left))));
    std::vector<int> key={w,h,int(theme),int(cfg.alternatePreset),int(cfg.themeAppearance),int(cfg.islandStyle),
     light,trans,cfg.compactHeight,cfg.compactWidth,cfg.topOffset,cfg.islandOpacity,cfg.blurStrength,cfg.appearanceTint,
     cfg.clearGlassRealOptics,
     cfg.liveBackdrop,cfg.eyesEnabled,cfg.showDateTime,cfg.clockRing,cfg.clock24Hour,live.hasClock24Override,live.clock24HourOverride};
+   if(today)key.insert(key.end(),{int(std::time(nullptr)/60),int(cfg.resolvedLang),cfg.showPreview,
+     cfg.todayMondayFirst,cfg.enableHistory,int(hw.hasBattery),int(hw.batteryPercent),int(hw.charging)});
    if(clock)key.insert(key.end(),{int(std::time(nullptr)/60),int(hw.hasBattery),int(hw.batteryPercent),int(hw.charging),
      int(live.water),int(live.goal),done,int(live.tasks.size())});
    const bool clear=theme==JunkiNotchTheme::LiquidGlass&&cfg.alternatePreset==AlternateMaterialPreset::ClearGlass;
@@ -52793,7 +52878,12 @@ struct View : SettingsUI::SettingsBase {
     s.spW.x=float(cfg.compactWidth);s.spH.x=float(cfg.compactHeight);s.spBotR.x=14.f;
     s.systemLightTheme=light;s.systemTransparencyEnabled=trans;s.idleReveal=1.f;
     cfg.topOffset=std::clamp(cfg.topOffset,0,h-cfg.compactHeight-4);
-    auto g=ComputeMaterialGeometry(s,cfg);s.lastGeom=g;
+    auto g=ComputeMaterialGeometry(s,cfg);
+    if(today){
+     s.mode=JunkiNotchVisualMode::Expanded;s.panelPage=6;
+     FinishMaterialGeometry(g,24.f);
+    }
+    s.lastGeom=g;tile.top=g.topY;
     auto body=BuildMaterialPathGeometry(s.d2dFactory.Get(),g,true);if(!body)return false;
     auto pixels=wallpaper.crop(w,h);
     double lum=0;int count=0;
@@ -52807,7 +52897,7 @@ struct View : SettingsUI::SettingsBase {
     if(FAILED(target->CreateBitmap(D2D1::SizeU(w,h),pixels.data(),w*4,props,mc.diagBackdropBmp.Put())))return false;
     auto* bg=mc.diagBackdropBmp.Get();cfg.diagnosticBackdrop=true;
     auto mp=ResolveMaterialParameters(theme,cfg,trans,light,float(lum/(255*std::max(1,count))),g.h,&s);
-    auto pal=BuildMaterialPalette(mp,cfg,MediaState{},1.f);SyncPaletteBrushes(mc,pal);
+    auto pal=BuildMaterialPalette(mp,cfg,MediaState{},1.f);SyncPaletteBrushes(mc,pal);tile.light=pal.isLight;
     D2D1_RECT_F area{0,0,float(w),float(h)};
     ComPtr<ID2D1Bitmap> optical;
     if(wantGpu&&GetTickCount64()>=retryGpu){
@@ -52815,7 +52905,7 @@ struct View : SettingsUI::SettingsBase {
       gpu=std::make_unique<PreviewGpu>();
       if(!gpu->init(live.clearGpu.device.Get()))gpu.reset();
      }
-     if(!gpu||!gpu->paint(slot<4?0:slot<6?1:2,w,h,pixels,g,mp,target.Get(),optical.Put())){
+     if(!gpu||!gpu->paint(pages?3:today?4:badgeTile?5:slot<4?0:slot<6?1:2,w,h,pixels,g,mp,target.Get(),optical.Put())){
       optical.Reset();gpu.reset();retryGpu=GetTickCount64()+5000;
      }
     }
@@ -52831,11 +52921,24 @@ struct View : SettingsUI::SettingsBase {
      else RenderLiquidGlassSurface(s,cfg,g,mp,bg,1,area);
     }
     UiDrawCtx ctx{s,cfg,mc,pal,s.rt.Get()};
-    if(clock){
+    if(today){
+     // Never copy the user's activity log or task names into a Settings card.
+     const bool vi=cfg.resolvedLang==UiLang::Vi;
+     const auto now=GetCurrentUtc100Ns();
+     for(int i=0;i<2;++i){
+      ActivityHistoryEntry e{};e.id=i+1;e.utc100Ns=now;e.category=i;
+      e.title=i?L"JunkiNotch":L"Pomodoro";
+      e.detail=i?(vi?L"Thông báo mẫu":L"Sample notification"):(vi?L"Hết giờ nghỉ":L"Break over");
+      s.history.push_back(std::move(e));
+     }
+     DrawUtility(ctx,g.left,g.topY,hw,0,UtilityPart::Heading);
+     DrawPanelClock(ctx,g.cx,g.topY+28,hw);
+     DrawUtility(ctx,g.left,g.topY,hw,0,UtilityPart::Body);
+    }else if(clock){
      s.water=live.water;s.goal=live.goal;s.tasks.resize(live.tasks.size());
      for(int i=0;i<done;++i)s.tasks[i].done=true;
      DrawCompactMusicClock(ctx,g.cx,g.topY+g.h*.5f,hw,false);
-    }else if(cfg.eyesEnabled)DrawRestingEyes(ctx,g.cx,g.topY,g.w,g.h,true);
+    }else if(!custom&&cfg.eyesEnabled)DrawRestingEyes(ctx,g.cx,g.topY,g.w,g.h,true);
     target->PopLayer();
     if(FAILED(target->EndDraw())||FAILED(target->GetBitmap(tile.bitmap.Put())))return false;
     tile.shaderUsed=bool(optical);tile.key=std::move(key);
@@ -53195,11 +53298,11 @@ struct View : SettingsUI::SettingsBase {
   if(acrylic&&drawing)drawing->target->Clear(SettingsUI::kSettingsAcrylicWindow);
   auto cfg=GetSettingsCopy();vi=cfg.resolvedLang==UiLang::Vi;reduce=IsReducedMotionActive(cfg);
   {std::lock_guard<std::mutex> guard(g_settingsMutex);vals=StudioData::current;}
-  if(!detail&&(page==11||page==1||page==3||page==15||page==16))
+  if(!detail&&(page==11||page==1||page==3||page==15||page==16||page==14))
    SetTimer(win,3,page==15?1500:5000,nullptr);
   else KillTimer(win,3);
   HwState previewHw{};
-  if(page==1||page==3){
+  if(page==1||page==3||page==14){
    std::lock_guard<std::mutex> lock(g_hwMutex);
    previewHw.hasBattery=g_hwState.hasBattery;previewHw.batteryPercent=g_hwState.batteryPercent;
    previewHw.charging=g_hwState.charging;
@@ -53860,11 +53963,11 @@ struct View : SettingsUI::SettingsBase {
     const Options expandedOpts={{L"0",tr(L"Dual View",L"Hai cửa sổ")},{L"1",tr(L"Overview",L"Tổng quan")}};
     const Options refreshOpts={{L"30",tr(L"Every 30s",L"Mỗi 30 giây")},{L"60",tr(L"Every 1 min",L"Mỗi 1 phút")},{L"120",tr(L"Every 2 min",L"Mỗi 2 phút")},{L"300",tr(L"Every 5 min",L"Mỗi 5 phút")}};
     auto aiPreview=[&](int x,int top){
-     if(drawing)materialPreview.badge(*drawing,rc(x,top,120,22),u,cfg,true);
+     if(drawing)materialPreview.badge(*drawing,rc(x,top,120,36),u,cfg,true);
     };
     int aiTriggerIndex=-1;const Options* aiPopupOptions=nullptr;
     auto aiDropdown=[&](const S& key,const S& title,const Options& opts,const S& def,bool preview=false){
-      const int height=preview?48:35;groupRow(y,height,card);
+      const int height=preview?63:35;groupRow(y,height,card);
       txt(228,y+(preview?1:0),157,preview?23:height,title,12);
       if(preview)aiPreview(228,y+24);
       const int id=hit(ComputeWacDropdownTriggerRect(rc(390,y,195,height),rc(214,y,418,height),dpi,opts,false,dropdownMinimum(key,opts)),L"aiDropdown",key);
@@ -53918,19 +54021,19 @@ struct View : SettingsUI::SettingsBase {
     section(tr(L"Compact metrics",L"Chỉ số thu gọn"));
     groupRow(y,38,card);compactToggle(228,y,130,L"CPU",L"systemMonitor.showCpu");compactToggle(358,y,130,L"GPU",L"systemMonitor.showGpu");compactToggle(488,y,130,L"RAM",L"systemMonitor.showRam");y+=38;
     const S compactNames[]={tr(L"Rings",L"Vòng"),tr(L"Stacked",L"Xếp"),tr(L"Bars",L"Thanh"),tr(L"Compact",L"Gọn"),tr(L"Core matrix",L"Ma trận lõi"),tr(L"CPU pulse",L"Sóng CPU")};
-    groupRow(y,148,card);txt(228,y+3,340,20,tr(L"Compact style",L"Kiểu thu gọn"),13);txt(228,y+21,338,17,tr(L"Core matrix and Pulse always show CPU",L"Ma trận và Sóng luôn hiện CPU"),10,gray);
+    groupRow(y,164,card);txt(228,y+3,340,20,tr(L"Compact style",L"Kiểu thu gọn"),13);txt(228,y+21,338,17,tr(L"Core matrix and Pulse always show CPU",L"Ma trận và Sóng luôn hiện CPU"),10,gray);
     resetField(592,y+5,L"systemMonitor.compactStyle",L"0");
     for(int i=0;i<6;++i){
-      const int x=228+130*(i%3),top=y+39+53*(i/3);const S value=std::to_wstring(i);
-      const int id=hit(rc(x,top,124,49),L"systemMonitor.compactStyle",value);const bool sel=vals[L"systemMonitor.compactStyle"]==value;
-      fill(x,top,124,49,sel?RGB(72,166,201):blend(RGB(54,54,57),RGB(79,79,83),hover(id)),7);
-      fill(x+1,top+1,122,47,RGB(33,33,35),6);
+      const int x=228+130*(i%3),top=y+39+61*(i/3);const S value=std::to_wstring(i);
+      const int id=hit(rc(x,top,124,57),L"systemMonitor.compactStyle",value);const bool sel=vals[L"systemMonitor.compactStyle"]==value;
+      fill(x,top,124,57,sel?RGB(72,166,201):blend(RGB(54,54,57),RGB(79,79,83),hover(id)),7);
+      fill(x+1,top+1,122,55,RGB(33,33,35),6);
       if(drawing){
        auto option=cfg;option.sysMonCompactStyle=static_cast<ResourceCompactStyle>(i);
-       materialPreview.badge(*drawing,rc(x+3,top+3,118,28),u,option,false);
+       materialPreview.badge(*drawing,rc(x+3,top+3,118,36),u,option,false);
       }
-      txt(x+2,top+31,120,17,compactNames[i],11,sel?white:gray,sel?600:400,DT_CENTER);
-    }y+=148;
+      txt(x+2,top+39,120,17,compactNames[i],11,sel?white:gray,sel?600:400,DT_CENTER);
+    }y+=164;
     auto resourceOptions=[&](S key,S title,Options opts,S defaultValue){
       groupRow(y,57,card);txt(228,y+3,344,22,title,13);resetField(592,y+2,key,defaultValue);
       fill(228,y+29,390,23,RGB(59,59,62),7);int i=0;
@@ -54058,7 +54161,7 @@ struct View : SettingsUI::SettingsBase {
     y+=24;
     for(int i=0;i<int(kDockPages.size());i++){
       int id=u.dockOrder[i],z=tint[id];
-     COLORREF ink=group?gray:RGB(z>>16,(z>>8)&255,z&255);
+
      bool on=pages.slot(id)>=0;
      if(on!=(group==0))continue;
      pageY[i]=y;
@@ -54066,33 +54169,7 @@ struct View : SettingsUI::SettingsBase {
      groupRow(y,32,drop==i?RGB(50,71,99):card);
      hit(rc(214,y,104,32),L"drag",std::to_wstring(i));
      if(on)txt(218,y,22,32,std::to_wstring(++visible),11,gray,400,DT_CENTER);
-     fill(246,y+5,72,22,on?RGB(125,123,168):RGB(73,73,87),5);
-     fill(253,y+5,58,19,RGB(8,8,11),4);
-     // Draw tiny page layouts without reading media, files or reminders.
-     auto line=[&](int x,int dy,int w,COLORREF c){fill(x,y+dy,w,2,c,1);};
-     if(id==0){
-      fill(257,y+10,9,9,ink,2);line(269,11,19,white);line(269,16,30,gray);
-     }else if(id==1){
-      line(257,9,12,white);line(257,13,14,gray);
-      for(int j=0;j<5;j++)line(270+6*j,16,5,j<2?ink:RGB(60,60,63));
-     }else if(id==2){
-      fill(257,y+9,11,11,ink,6);fill(259,y+11,7,7,RGB(8,8,11),4);
-      line(271,11,13,white);line(271,16,23,gray);
-     }else if(id==3){
-      line(257,8,11,white);
-      for(int j=0;j<4;j++){fill(257+j*13,y+12,11,8,RGB(49,49,55),2);line(259+j*13,14,5,j?gray:ink);}
-     }else if(id==4||id==6){
-      for(int j=0;j<3;j++){line(257,9+j*4,3,j?ink:gray);line(262,9+j*4,17-j*3,j?gray:white);}
-      if(id==6)fill(283,y+10,24,10,RGB(43,43,47),2);
-     }else if(id==kCalendarPage){
-      line(257,8,15,white);
-      for(int j=0;j<14;j++)fill(257+j%7*3,y+12+j/7*4,2,2,j==9?ink:gray);
-      for(int j=0;j<3;j++)line(282,9+j*4,20-j*3,j?gray:ink);
-     }else{
-      line(257,9,14,white);line(257,14,9,gray);
-      fill(284,y+10,9,9,accent,5);fill(286,y+12,5,5,RGB(8,8,11),3);
-      line(296,13,10,gray);
-     }
+     if(drawing)materialPreview.page(*drawing,rc(246,y+2,72,28),id,on?UINT32(z):0x88888b,u,cfg);
      hit(rc(318,y,212,32),L"nav",std::to_wstring(links[id]));
      txt(330,y,196,32,name,13,on?white:gray);
      for(int dir:{-1,1}){
@@ -54367,26 +54444,10 @@ struct View : SettingsUI::SettingsBase {
    section(tr(L"In the notch",L"Trên JunkiNotch"));
    toggle(L"notifications.islandAlerts",tr(L"Show notifications",L"Hiện thông báo"),tr(L"Show a short banner when a notification arrives",L"Hiện thẻ ngắn khi có thông báo mới"));
    toggle(L"notifications.showPreview",tr(L"Show message preview",L"Xem trước nội dung"),tr(L"Hide message and task details in Today when off",L"Tắt để ẩn chi tiết thông báo và việc trong Hôm nay"));
-   section(tr(L"Today page",L"Trang Hôm nay"));
-   groupRow(y,128,card);
-   fill(228,y+8,390,112,RGB(51,55,80),8);
-   fill(268,y+8,310,98,RGB(0,0,0),18);fill(268,y+8,310,19,RGB(0,0,0));
-   for(int j=0;j<2;j++){
-    int top=y+30+j*30;
-    fill(278,top,150,26,RGB(17,17,17),6);
-    fill(284,top+5,16,16,j?RGB(74,161,253):RGB(82,204,105),4);
-    fill(306,top+6,j?40:54,4,RGB(212,212,212),2);
-    fill(306,top+15,j?82:102,4,RGB(108,108,108),2);
-   }
-   fill(436,y+24,1,68,RGB(25,25,25));
-   for(int j=0;j<7;j++){
-    int x=449+j*15;
-    if(j==3)fill(x-6,y+38,12,12,RGB(10,132,255),6);
-    else fill(x-2,y+42,4,4,j==4?white:RGB(112,112,112),2);
-   }
-   fill(448,y+53,3,4,RGB(12,133,252),1);fill(493,y+53,3,4,accent,1);fill(508,y+53,3,4,RGB(246,115,61),1);
-   fill(444,y+66,126,20,RGB(17,17,17),6);fill(450,y+73,6,6,accent,3);fill(461,y+73,68,5,RGB(182,182,182),2);
-   y+=128;pageSwitch(6,tr(L"Show Today page",L"Hiện trang Hôm nay"),tr(L"Recent notifications and this week",L"Thông báo gần đây và lịch tuần"));
+   section(tr(L"Today page · sample",L"Trang Hôm nay · mẫu"));
+   groupRow(y,196,card);
+   previewBody(rc(228,y+8,390,180),MaterialPreview::todayCard);
+   y+=196;pageSwitch(6,tr(L"Show Today page",L"Hiện trang Hôm nay"),tr(L"Recent notifications and this week",L"Thông báo gần đây và lịch tuần"));
    y+=10;
    {
     int top=y,cy=row(tr(L"App notifications",L"Thông báo ứng dụng"),tr(L"Connect or disconnect the Windows listener",L"Kết nối hoặc ngắt nhận thông báo Windows"),292);

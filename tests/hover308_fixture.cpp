@@ -131,6 +131,14 @@ static int Cursor269Fixture(){
      opts.aiCompactStyle=ParseAiCompactStyle(i);
      preview.badge(canvas,{0,32,200,64},*sample,opts,true);
     }
+    for(auto page:kDockPages)preview.page(canvas,{0,0,160,42},page,0x2288ff,*sample,opts);
+    check(preview.tiles[preview.pageShell].bitmap.Get()!=nullptr,"all page miniatures share wallpaper shell");
+    check(preview.tiles[preview.metricShell].bitmap&&preview.tiles[preview.agentShell].bitmap,"metric and agent material shells");
+    for(bool show:{false,true}){
+     opts.showPreview=show;
+     check(preview.draw(canvas,{210,0,411,63},preview.todayCard,*sample,opts,HwState{}),"Today samples and privacy variants");
+    }
+    check(sample->history.empty()&&sample->pendingHits.empty(),"sample notifications and hits remain isolated");
     check(canvas.end(),"resource and AI badges EndDraw");
    }
   }

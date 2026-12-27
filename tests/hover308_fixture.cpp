@@ -31,6 +31,16 @@ static int Cursor269Fixture(){
   // Render the complete DC pass. A GDI-only preview can look correct in
   // isolation and still disappear when the enclosing D2D card is committed.
   GearSettings::View::MaterialPreview preview;
+  // Fully owned BGRA grid. No wallpaper or private screen required.
+  auto& wall=preview.wallpaper;wall.width=320;wall.height=180;
+  wall.bgra.resize(320*180*4);
+  for(int y=0;y<180;y++)for(int x=0;x<320;x++){
+   auto* p=wall.bgra.data()+(y*320+x)*4;
+   p[0]=x%256;p[1]=y;p[2]=(x/14+y/8)%2?170:32;p[3]=255;
+  }
+  const auto square=wall.crop(180,180),wide=wall.crop(320,80);
+  check((square.front()&65535)==70&&(square.back()&65535)==(179*256+249),"wallpaper preserves center across narrow previews");
+  check((wide.front()&65535)==0&&(wide.back()&65535)==(79*256+63),"wide preview samples from the top edge");
   SettingsUI::VectorCanvas canvas;
   SettingsUI::PaintBuffer frame;
   ComPtr<ID2D1Factory> factory;

@@ -2,7 +2,7 @@
 // @id              junkinotch
 // @name            JunkiNotch
 // @description     Interactive top-edge notch for Windows 11 with spring animations, Now Playing media controls, Live Lyrics, Companion, Workspace, Weather, Notes, Calendar, and Native Live Backdrop.
-// @version         3.9.0-rc.3-pro.312
+// @version         3.9.0-rc.3-pro.313
 // @author          JunkiCraft
 // @github          https://github.com/JunkiCraft
 // @include         explorer.exe
@@ -52594,34 +52594,57 @@ struct View : SettingsUI::SettingsBase {
   }
  }
 
- // Only the landscape is synthetic. Cache the actual compact body and
- // invalidate it when the renderer, settings or displayed values change.
+ // Share one monitor thumbnail across Settings. Only the Windows wallpaper
+ // is decoded. No application windows or desktop capture enter this cache.
  struct MaterialPreview {
-  struct Color { float r,g,b; };
-  static Color mix(Color a,Color b,float t){
-   t=std::clamp(t,0.f,1.f);
-   return {a.r+(b.r-a.r)*t,a.g+(b.g-a.g)*t,a.b+(b.b-a.b)*t};
-  }
-  static Color landscape(float x,float y){
-   const float dx=x-.135f,dy=y-.34f;
-   Color sky=mix({55,83,151},{255,174,129},y*1.9f-x*.36f);
-   sky=mix(sky,{255,216,148},.9f-3.f*std::abs(dx)-1.1f*std::abs(dy));
-   sky=mix(sky,{255,248,209},(.007f-dx*dx*6.25f-dy*dy)*320.f+.5f);
-   const float rock=.014f*std::sin(96*x)+.009f*std::sin(165*x)+.005f*std::sin(311*x);
-   const float peak=std::abs(x-.72f);
-   const float ridge=.22f+1.05f*peak+rock+.035f*std::sin(x*39);
-   sky=mix(sky,mix({71,64,112},{214,137,135},y-.95f*(x-.55f)),.5f+55*(y-ridge));
-   const float nearRidge=.43f+.46f*x+rock+.045f*std::sin(16*x);
-   sky=mix(sky,mix({82,66,112},{184,107,121},x*1.3f),.5f+55*(y-nearRidge));
-   sky=mix(sky,{42,46,83},.5f+55*(y-.74f+.8f*std::max(0.f,x-.53f)-rock));
-   if(y>.755f){
-    sky=mix({181,134,160},{53,79,128},x+.95f*(y-.76f));
-    sky=mix(sky,{255,199,136},1.f-std::abs(dx)*9.f+.16f*std::sin(y*231));
+  struct Wallpaper {
+   HMONITOR monitor=nullptr;
+   RECT bounds{};
+   std::wstring path;
+   uint64_t modified=0;
+   int placement=0,width=0,height=0;
+   uint32_t color=0;
+   std::vector<uint8_t> bgra;
+   bool refresh(JunkiNotchUiController& live){
+    if(!live.hMon||live.studioSample||!live.wicFactory)return false;
+    RefreshWallpaperMetadata(live);
+    const auto& mc=live.matCache;
+    const RECT r=live.monRect;
+    const int w=r.right-r.left,h=r.bottom-r.top;
+    if(w<=0||h<=0)return false;
+    if(monitor==live.hMon&&EqualRect(&bounds,&r)&&path==mc.metaWallpaperPath&&
+       modified==mc.metaWallpaperMtime&&placement==mc.metaPlacement&&color==mc.metaDesktopBgColor)return false;
+    monitor=live.hMon;bounds=r;path=mc.metaWallpaperPath;modified=mc.metaWallpaperMtime;
+    placement=mc.metaPlacement;color=mc.metaDesktopBgColor;
+    const double scale=std::min(1.,960./std::max(w,h));
+    width=std::max(1,int(std::round(w*scale)));height=std::max(1,int(std::round(h*scale)));
+    bgra.resize(size_t(width)*height*4);
+    // The sampler initializes the entire buffer to Windows' desktop color
+    // even for a solid desktop or when the wallpaper cannot be decoded.
+    SampleWallpaperIntoPatch(live.wicFactory.Get(),path,placement,color,r,r.left,r.top,w,h,width,height,bgra);
+    return true;
    }
-   sky=mix(sky,{22,29,53},.5f+55*(y-std::min(.65f+1.2f*x,.49f+1.22f*(1.f-x))-rock));
-   return sky;
-  }
-  // Render only the owned landscape. Use the Island's adapter when active,
+   std::vector<uint32_t> crop(int w,int h)const{
+    std::vector<uint32_t> out(size_t(w)*h);
+    if(bgra.empty()){
+     const auto bg=GetSysColor(COLOR_BACKGROUND);
+     std::fill(out.begin(),out.end(),0xff000000u|uint32_t(GetRValue(bg))<<16|uint32_t(GetGValue(bg))<<8|GetBValue(bg));
+     return out;
+    }
+    // Cover the tile from the top center, keeping the Island at the bezel.
+    const double step=std::min(double(width)/w,double(height)/h);
+    const double left=(width-step*w)*.5;
+    for(int y=0;y<h;++y){
+     const int sy=std::min(height-1,int((y+.5)*step));
+     for(int x=0;x<w;++x){
+      const int sx=std::min(width-1,int(left+(x+.5)*step));
+      std::memcpy(&out[size_t(y)*w+x],bgra.data()+4*(size_t(sy)*width+sx),4);
+     }
+    }
+    return out;
+   }
+  } wallpaper;
+  // Use the Island's adapter when active,
   // but never touch its immediate context, capture queue or swap chain.
   struct PreviewGpu {
    ComPtr<ID3D11Device> device;
@@ -52728,6 +52751,7 @@ struct View : SettingsUI::SettingsBase {
   bool draw(SettingsUI::VectorCanvas& canvas,RECT bounds,int slot,JunkiNotchUiController& live,
             ModSettings cfg,const HwState& hw){
    bind(canvas);
+   if(wallpaper.refresh(live))for(auto& item:tiles)item.bitmap.Reset();
    auto& tile=tiles[slot];
    if(slot<4){
     constexpr AlternateMaterialPreset presets[]={AlternateMaterialPreset::Matte,AlternateMaterialPreset::Frosted,
@@ -52771,11 +52795,12 @@ struct View : SettingsUI::SettingsBase {
     cfg.topOffset=std::clamp(cfg.topOffset,0,h-cfg.compactHeight-4);
     auto g=ComputeMaterialGeometry(s,cfg);s.lastGeom=g;
     auto body=BuildMaterialPathGeometry(s.d2dFactory.Get(),g,true);if(!body)return false;
-    std::vector<uint32_t> pixels(size_t(w)*h);double lum=0;int count=0;
+    auto pixels=wallpaper.crop(w,h);
+    double lum=0;int count=0;
     for(int j=0;j<h;++j)for(int i=0;i<w;++i){
-     auto c=landscape((i+.5f)/w,(j+.5f)/h);
-     pixels[j*w+i]=0xff000000u|(uint32_t(c.r)<<16)|(uint32_t(c.g)<<8)|uint32_t(c.b);
-     if(i>=g.left&&i<g.right&&j>=g.topY&&j<g.bottom){lum+=.2126*c.r+.7152*c.g+.0722*c.b;++count;}
+     if(i<g.left||i>=g.right||j<g.topY||j>=g.bottom)continue;
+     const auto c=pixels[j*w+i];
+     lum+=.2126*((c>>16)&255)+.7152*((c>>8)&255)+.0722*(c&255);++count;
     }
     const auto props=D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED));
     auto& mc=s.matCache;
